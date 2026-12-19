@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      3.0
-// @description  الإصدار 3.0: تثبيت الأداة في الطرف الأيمن، شريط خطوات تفاعلي (1–5) مع حركة نقاط داخل الحصة، دعم القوائم المنسدلة المخصصة للمسار والوحدة والدرس، افتراضي غير متزامن، ومزامنة الأسبوع.
+// @version      4.0
+// @description  الإصدار 4.0: محرك أتمتة جديد (انتظار حقيقي + تحقق + إعادة محاولة + زر إيقاف) —  تثبيت الأداة في الطرف الأيمن، شريط خطوات تفاعلي (1–5) مع حركة نقاط داخل الحصة، دعم القوائم المنسدلة المخصصة للمسار والوحدة والدرس، افتراضي غير متزامن، ومزامنة الأسبوع.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
 // @match        https://madrasati.sa/*
@@ -17,8 +17,8 @@
 (function () {
   'use strict';
 
-  if (window.__TD_3_0_LOADED__) return;
-  window.__TD_3_0_LOADED__ = true;
+  if (window.__TD_4_0_LOADED__) return;
+  window.__TD_4_0_LOADED__ = true;
 
   const IS_TOP = (window.top === window.self);
   if (!IS_TOP) return;
@@ -207,117 +207,747 @@
     return Boolean(findScheduleIconOrLink()) || isTimetablePageActive();
   }
 
-  function isLessonPrepStep1() {
-    const txt = document.body ? (document.body.innerText || '') : '';
-    return txt.includes('المسار التعليمي للحصة') || txt.includes('نمط التعليم') || txt.includes('مصدر الحصة');
-  }
 
-  function isLessonPrepStep2() {
-    const txt = document.body ? (document.body.innerText || '') : '';
-    return txt.includes('الأهداف') && (txt.includes('الاستراتيجيات') || txt.includes('إضافة واجب') || txt.includes('حفظ وإنهاء'));
-  }
+  // ======================================================================
+  //  محرك الأتمتة الذكي v4  (استبدل الاختيار القديم بالكامل)
+  //  المبادئ: انتظار حقيقي للعناصر • تحقق بعد كل خطوة • إعادة محاولة بطرق مختلفة
+  //           • حالة محفوظة تتحمل تحميل الصفحة • زر إيقاف • عدم الضغط مرتين على نفس الخيار
+  // ======================================================================
 
-  function findBtn(keywords, rootDoc = document) {
-    const normKeys = keywords.map(compactArabic);
-    return Array.from(rootDoc.querySelectorAll('button, a, input[type="submit"], input[type="button"]')).find(el => {
-      if (el.closest && el.closest('#td-app')) return false;
-      if (!isElementVisible(el)) return false;
-      const t = compactArabic(getControlLabel(el));
-      return normKeys.some(k => t === k || t.includes(k));
-    }) || null;
-  }
+  // ⚙️ إعدادات يمكنك تعديلها بسهولة
+  const CFG = {
+    strategies: ['التعلم الذاتي', 'التعلم بالاكتشاف', 'العصف الذهني', 'التعلم التعاوني'], // بالأولوية
+    strategiesCount: 2,
+    tools: ['الكتاب', 'جهاز الحاسب', 'جهاز عرض البيانات'],
+    toolsCount: 1,
+    // نصوص اختيارية: إذا تركتها فارغة لن تُكتب (تظهر للطالب)
+    texts: { intro: '', vocab: '', think: '', closure: '', notes: '' },
+    assignmentTitle: 'حل تمارين الدرس',
+    assignmentDesc: 'حل تمارين الدرس في الكتاب المدرسي.',
+    assignmentDaysAhead: 2,
+    maxRunMs: 6 * 60 * 1000
+  };
 
-  function clickRadioByText(keywords) {
-    const normKeys = keywords.map(compactArabic);
-    const labels = Array.from(document.querySelectorAll('label, div[role="radio"], .card, .form-check')).filter(el => {
-      if (el.closest('#td-app') || !isElementVisible(el)) return false;
-      const t = compactArabic(el.innerText || el.textContent || '');
-      return normKeys.some(k => t.includes(k));
-    });
-    for (const el of labels) {
-      const radio = el.querySelector('input[type="radio"]') || (el.getAttribute('for') ? document.getElementById(el.getAttribute('for')) : null);
-      if (radio) {
-        if (!radio.checked) {
-          radio.click();
-          radio.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-        return true;
-      }
-      el.click();
-      return true;
+  const HIST_KEY       = 'td_v4_hist';
+  const RUN_KEY        = 'td_v4_run';
+  const PATHMEM_KEY    = 'td_v4_pathmem';
+  const LESSONMODE_KEY = 'td_v4_lessonmode'; // sequential | first | same
+
+  let engineBusy = false;
+  class AbortRun extends Error {}
+
+  const nrm = (s) => String(s || '')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[\s*:：()（）\[\]\-–—_.…،,؛؟?!]/g, '').toLowerCase();
+  const inApp = (el) => !!(el && el.closest && el.closest('#td-app,#td-status,#td-toast-banner'));
+  const txt = (el) => (el && (el.innerText || el.textContent)) || '';
+  const docOrder = (a, b) => (a === b ? 0 : (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  const getLessonMode = () => getStageState(LESSONMODE_KEY) || 'sequential';
+
+  function guard() { if (getStageState(PREP_BUSY_KEY) !== '1') throw new AbortRun('stopped'); }
+  async function waitFor(fn, timeout = 8000, step = 120) {
+    const t0 = Date.now();
+    for (;;) {
+      guard();
+      let v = null;
+      try { v = fn(); } catch (e) { v = null; }
+      if (v) return v;
+      if (Date.now() - t0 >= timeout) return null;
+      await sleep(step);
     }
-    return false;
   }
 
-  function realClick(el) {
+  const getRun = () => safeJsonParse(getStageState(RUN_KEY), null);
+  const setRun = (r) => setStageState(RUN_KEY, r ? JSON.stringify(r) : null);
+  function patchRun(p) { const r = getRun() || {}; Object.assign(r, p); setRun(r); return r; }
+  const getHist = () => safeJsonParse(getStageState(HIST_KEY), {});
+  const saveHist = (h) => setStageState(HIST_KEY, JSON.stringify(h));
+
+  function engineSay(msg) {
+    try { console.log('[TD]', msg); } catch (e) {}
+    if (!document.body) return;
+    let b = document.getElementById('td-status');
+    if (!b) {
+      b = document.createElement('div');
+      b.id = 'td-status';
+      b.style.cssText = `position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483647;background:${C_WHITE};border:2px solid ${C_BLUE_MAIN};border-radius:12px;padding:6px 12px;font:bold 12px Segoe UI,Tahoma,sans-serif;color:${C_BLUE_DARK};direction:rtl;display:flex;gap:10px;align-items:center;box-shadow:0 6px 18px rgba(3,105,161,.3);max-width:92vw;`;
+      b.innerHTML = `<span class="td-dot"></span><span id="td-status-msg"></span><button type="button" id="td-status-stop" style="background:${C_RED_MAIN};color:#fff;border:none;border-radius:8px;padding:3px 10px;font-weight:bold;cursor:pointer;">إيقاف</button>`;
+      document.body.appendChild(b);
+      b.querySelector('#td-status-stop').addEventListener('click', () => abortRun('تم إيقاف الأتمتة يدوياً', 'warn'));
+    }
+    b.style.display = 'flex';
+    b.querySelector('#td-status-msg').textContent = msg;
+  }
+  function hideStatus() { const b = document.getElementById('td-status'); if (b) b.style.display = 'none'; }
+  function abortRun(msg, type) {
+    setStageState(PREP_BUSY_KEY, null);
+    setRun(null);
+    hideStatus();
+    setStepProgress(0);
+    if (msg) showToast(msg, type || 'warn');
+  }
+
+  // ---------- أحداث ونقرات واقعية ----------
+  function setNativeValue(el, v) {
+    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : (el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype);
+    const d = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (d && d.set) d.set.call(el, v); else el.value = v;
+    ['input', 'change', 'blur'].forEach(t => el.dispatchEvent(new Event(t, { bubbles: true })));
+  }
+  function hardClick(el) {
     if (!el) return;
-    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-    el.click();
+    try { el.scrollIntoView({ block: 'center' }); } catch (e) {}
+    const o = { bubbles: true, cancelable: true, view: window };
+    ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(t => {
+      const E = (t.startsWith('pointer') && window.PointerEvent) ? PointerEvent : MouseEvent;
+      el.dispatchEvent(new E(t, o));
+    });
   }
 
-  // اختيار ذكي يدعم <select> والقوائم المنسدلة المخصصة (Custom Dropdown / Select2)
-  async function smartSelectField(labelKeywords, slot) {
-    const subjKey = slot ? compactArabic(slot.subjectName) : '';
-    const gradeKey = slot ? compactArabic(slot.gradeName) : '';
-    const normLabels = labelKeywords.map(compactArabic);
-
-    // 1. محاولة البحث عبر عنصر <select> تقليدي
-    const allSelects = Array.from(document.querySelectorAll('select')).filter(s => !s.closest('#td-app') && isElementVisible(s));
-    for (const sel of allSelects) {
-      const containerTxt = compactArabic((sel.closest('div, fieldset, form') || sel).innerText || '');
-      if (normLabels.some(l => containerTxt.includes(l)) || allSelects.length === 1) {
-        const opts = Array.from(sel.options).filter(o => o.value && !compactArabic(o.text).includes('اختر'));
-        if (opts.length > 0 && (sel.selectedIndex <= 0 || compactArabic(sel.options[sel.selectedIndex].text).includes('اختر'))) {
-          const chosen = opts.find(o => {
-            const ot = compactArabic(o.text);
-            return subjKey && gradeKey && ot.includes(subjKey.slice(0, 6)) && ot.includes(gradeKey.slice(0, 6));
-          }) || opts.find(o => subjKey && compactArabic(o.text).includes(subjKey.slice(0, 6))) || opts[0];
-          if (chosen) {
-            sel.value = chosen.value;
-            sel.dispatchEvent(new Event('change', { bubbles: true }));
-            sel.dispatchEvent(new Event('input', { bubbles: true }));
-            return true;
-          }
+  // ---------- إيجاد العناوين والأزرار ----------
+  function findLabelEl(keys, { extra = 12, maxLen = 60 } = {}) {
+    const ks = keys.map(nrm);
+    let best = null;
+    for (const el of document.querySelectorAll('label,legend,span,div,p,strong,b,h1,h2,h3,h4,h5,h6,th,td,a')) {
+      if (inApp(el) || el.children.length > 4) continue;
+      const t = nrm(txt(el));
+      if (!t || t.length > maxLen) continue;
+      for (const k of ks) {
+        if (t === k || (t.startsWith(k) && t.length <= k.length + extra)) {
+          if ((!best || t.length < best.len) && isElementVisible(el)) best = { el, len: t.length };
         }
       }
     }
+    return best ? best.el : null;
+  }
 
-    // 2. محاولة البحث عبر قائمة منسدلة مخصصة (Custom Dropdown)
-    const triggerCandidates = Array.from(document.querySelectorAll('[role="combobox"], .select2-selection, .dropdown-toggle, button, div[tabindex], span.select2')).filter(el => {
-      if (el.closest('#td-app') || !isElementVisible(el)) return false;
-      const t = compactArabic(el.innerText || el.textContent || '');
-      return t === 'اختر' || t.startsWith('اختر');
+  function findBtn(keywords, opts = {}) {
+    const root = opts.root || document;
+    const keys = keywords.map(nrm);
+    const all = Array.from(root.querySelectorAll('button, a, input[type="submit"], input[type="button"], [role="button"]'))
+      .filter(el => !inApp(el) && isElementVisible(el));
+    const lab = (el) => nrm(getControlLabel(el));
+    return all.find(el => keys.some(k => lab(el) === k))
+      || (opts.exact ? null : all.find(el => keys.some(k => lab(el).includes(k)))) || null;
+  }
+
+  function isLessonPrepStep1() {
+    const t = txt(document.body);
+    return t.includes('المسار التعليمي للحصة') && /مصدر الحصة|نمط التعليم/.test(t) && !!findLabelEl(['المسار التعليمي للحصة'], { extra: 6 });
+  }
+  function isLessonPrepStep2() {
+    const t = txt(document.body);
+    return t.includes('استراتيجيات التدريس') && !!findBtn(['حفظ وإنهاء']);
+  }
+  function isActivityBank() {
+    return txt(document.body).includes('بنك الأنشطة المدرسية') && !!findBtn(['عودة'], { exact: true });
+  }
+  const isLessonPrepPage = () => isLessonPrepStep1() || isLessonPrepStep2() || isActivityBank();
+
+  function realClick(el) { hardClick(el); }
+
+  // ---------- القوائم المنسدلة (native + مخصصة) ----------
+  const DD_SEL = 'select,[role="combobox"],[aria-haspopup="listbox"],.select2-selection,.ng-select,.vs__dropdown-toggle,.p-dropdown,.mat-select,.ant-select,.el-select,.choices,.custom-select,.form-select,.dropdown-toggle';
+  const OPT_SEL = '[role="option"],.select2-results__option,.dropdown-item,.ng-option,.vs__dropdown-option,.ant-select-item-option,.el-select-dropdown__item,.p-dropdown-item,.mat-option,.choices__item--choice,.MuiMenuItem-root,.multiselect__option,.select-option,ul[role="listbox"] li';
+  const BAD_OPT = /^(اختر|لايوجد|لاتوجد|جاريالتحميل|جاري|loading|nodata|noresults|nooptions)/;
+
+  function ddCandidates(root) {
+    root = root || document;
+    const base = Array.from(root.querySelectorAll(DD_SEL)).filter(e => !inApp(e) && isElementVisible(e));
+    const list = base.filter(e => !base.some(o => o !== e && o.contains(e)));
+    root.querySelectorAll('span,div,p,button,a,input').forEach(el => {
+      if (inApp(el) || el.children.length || !isElementVisible(el)) return;
+      const t = nrm(el.tagName === 'INPUT' ? (el.placeholder || '') : txt(el));
+      if (!t || t.length > 14 || !t.startsWith('اختر')) return;
+      if (list.some(o => o.contains(el))) return;
+      list.push(el);
     });
+    return list.sort(docOrder);
+  }
+  function isEmptyDD(el) {
+    if (!el.isConnected) return false;
+    if (el.tagName === 'SELECT') {
+      const o = el.options[el.selectedIndex];
+      return el.selectedIndex <= 0 || !el.value || (o && nrm(o.text).startsWith('اختر'));
+    }
+    const ph = (el.tagName === 'INPUT') ? nrm(el.placeholder || '') : '';
+    const t = nrm(txt(el));
+    if (el.tagName === 'INPUT') return !el.value && ph.startsWith('اختر');
+    if (t.startsWith('اختر')) return true;
+    if (!t && (el.getAttribute('role') === 'combobox' || el.querySelector('input[placeholder]'))) return true;
+    return false;
+  }
+  function captionOf(el) {
+    // أقرب غلاف للحقل فيه نص إضافي (العنوان) — لا نتجاوزه إلى النموذج كاملاً
+    const own = nrm(txt(el));
+    let node = el;
+    for (let i = 0; i < 5; i++) {
+      const p = node.parentElement;
+      if (!p || p === document.body) break;
+      const t = txt(p).replace(/\s+/g, ' ').trim();
+      const extra = nrm(t).replace(own, '');
+      if (extra.length >= 2 && t.length < 220) return t;
+      node = p;
+    }
+    return '';
+  }
 
-    for (const trig of triggerCandidates) {
-      const parentTxt = compactArabic((trig.parentElement && trig.parentElement.parentElement ? trig.parentElement.parentElement.innerText : '') || '');
-      if (normLabels.length === 0 || normLabels.some(l => parentTxt.includes(l)) || triggerCandidates.length === 1) {
-        realClick(trig);
-        await sleep(450);
+  function snapshot() {
+    return new Set(Array.from(document.querySelectorAll('li,div,span,a,p,option,button')).filter(e => !inApp(e) && isElementVisible(e)));
+  }
+  function collectOptions(before, ctrl) {
+    const seen = new Set();
+    const out = [];
+    document.querySelectorAll(OPT_SEL).forEach(e => {
+      if (inApp(e) || e === ctrl || e.contains(ctrl) || !isElementVisible(e) || e.children.length > 5) return;
+      const t = nrm(txt(e));
+      if (!t || BAD_OPT.test(t) || seen.has(t)) return;
+      seen.add(t); out.push({ el: e, text: txt(e).replace(/\s+/g, ' ').trim() });
+    });
+    if (out.length) return out;
+    document.querySelectorAll('li,div,span,a,p,button,option').forEach(e => {
+      if (inApp(e) || e === ctrl || e.contains(ctrl) || before.has(e) || e.children.length || !isElementVisible(e)) return;
+      const t = nrm(txt(e));
+      if (!t || t.length > 200 || BAD_OPT.test(t) || seen.has(t)) return;
+      seen.add(t); out.push({ el: e, text: txt(e).replace(/\s+/g, ' ').trim() });
+    });
+    return out;
+  }
+  function openCtrl(ctrl, attempt) {
+    const inner = ctrl.querySelector && ctrl.querySelector('input');
+    if (attempt === 0) { hardClick(ctrl); return; }
+    if (attempt === 1) {
+      const t = inner || ctrl;
+      try { t.focus(); } catch (e) {}
+      ['keydown', 'keyup'].forEach(ty => t.dispatchEvent(new KeyboardEvent(ty, { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, bubbles: true })));
+      if (inner) hardClick(inner);
+      return;
+    }
+    if (attempt === 2) {
+      const chev = ctrl.querySelector && ctrl.querySelector('svg,i,[class*="arrow"],[class*="chevron"],[class*="caret"]');
+      hardClick(chev || ctrl.lastElementChild || ctrl);
+      return;
+    }
+    hardClick(ctrl.parentElement || ctrl);
+  }
+  function closeDropdown() {
+    ['keydown', 'keyup'].forEach(ty => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent(ty, { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true })));
+  }
 
-        const options = Array.from(document.querySelectorAll('[role="option"], .select2-results__option, .dropdown-item, li')).filter(el => {
-          if (el.closest('#td-app') || !isElementVisible(el)) return false;
-          const ot = compactArabic(el.innerText || el.textContent || '');
-          return ot.length > 2 && ot !== 'اختر' && !ot.includes('جاريالتحميل');
-        });
+  // يفتح القائمة ويختار عبر chooser(options) ← يعيد {text, options}
+  async function openAndPick(ctrl, chooser) {
+    if (ctrl.tagName === 'SELECT') {
+      const options = Array.from(ctrl.options).filter(o => o.value && !nrm(o.text).startsWith('اختر')).map(o => ({ el: o, text: o.text.trim() }));
+      if (!options.length) return { text: null, options };
+      const ch = chooser(options);
+      if (!ch) return { text: null, options };
+      setNativeValue(ctrl, ch.el.value);
+      await sleep(300);
+      return { text: ch.text, options };
+    }
+    let lastOpts = [];
+    for (let attempt = 0; attempt < 4; attempt++) {
+      guard();
+      const before = snapshot();
+      openCtrl(ctrl, attempt);
+      await sleep(350);
+      let opts = await waitFor(() => { const o = collectOptions(before, ctrl); return o.length ? o : null; }, 3500);
+      if (opts) { await sleep(300); const again = collectOptions(before, ctrl); if (again.length) opts = again; }
+      if (!opts) { closeDropdown(); await sleep(250); continue; }
+      lastOpts = opts;
+      const ch = chooser(opts);
+      if (!ch) { closeDropdown(); return { text: null, options: opts }; }
+      hardClick(ch.el);
+      await sleep(450);
+      if (!ctrl.isConnected || !isEmptyDD(ctrl)) return { text: ch.text, options: opts };
+      closeDropdown();
+      await sleep(250);
+    }
+    return { text: null, options: lastOpts };
+  }
 
-        if (options.length > 0) {
-          const chosen = options.find(o => {
-            const ot = compactArabic(o.innerText || o.textContent || '');
-            return subjKey && gradeKey && ot.includes(subjKey.slice(0, 6)) && ot.includes(gradeKey.slice(0, 6));
-          }) || options.find(o => subjKey && compactArabic(o.innerText || o.textContent || '').includes(subjKey.slice(0, 6))) || options[0];
+  // ---------- أزرار الاختيار (Radio) ----------
+  function radioItems() {
+    const out = [];
+    document.querySelectorAll('input[type="radio"],[role="radio"]').forEach(r => {
+      if (inApp(r)) return;
+      let node = r;
+      for (let i = 0; i < 6; i++) {
+        const p = node.parentElement;
+        if (!p || p.querySelectorAll('input[type="radio"],[role="radio"]').length > 1) break;
+        node = p;
+      }
+      if (!isElementVisible(node)) return;
+      out.push({ r, node, text: nrm(txt(node)) });
+    });
+    return out;
+  }
+  const isRadioChecked = (it) => it.r.checked === true || it.r.getAttribute('aria-checked') === 'true' || /(^|\s)(active|selected|checked|is-checked)(\s|$)/.test(String(it.node.className || ''));
+  async function setRadio(test) {
+    const it = radioItems().find(i => test(i.text));
+    if (!it) return false;
+    if (isRadioChecked(it)) return true;
+    const tries = [() => hardClick(it.r), () => hardClick(it.node), () => { it.r.checked = true; ['input', 'change'].forEach(t => it.r.dispatchEvent(new Event(t, { bubbles: true }))); }];
+    for (const t of tries) {
+      t(); await sleep(250);
+      const cur = radioItems().find(i => i.r === it.r) || radioItems().find(i => test(i.text));
+      if (cur && isRadioChecked(cur)) return true;
+    }
+    return false;
+  }
 
-          if (chosen) {
-            realClick(chosen);
-            await sleep(400);
-            return true;
-          }
-        }
+  // ---------- مربعات الاختيار (Checkbox) مقسمة حسب العنوان ----------
+  const HEADS = {
+    obj: ['الأهداف'], content: ['قم بتحديد المحتوى', 'المحتوى الرقمي'], strat: ['استراتيجيات التدريس'],
+    tools: ['الوسائل التعليمية'], think: ['مهارات التفكير'], closure: ['إغلاق الدرس'], intro: ['التهيئة'],
+    vocab: ['مفردات الدرس'], notes: ['تعليمات المعلم'], assign: ['تكليفات الحصة']
+  };
+  function getHeads() {
+    const hs = [];
+    for (const [k, keys] of Object.entries(HEADS)) {
+      const el = findLabelEl(keys, { extra: 70, maxLen: 110 });
+      if (el) hs.push({ key: k, el });
+    }
+    return hs;
+  }
+  function sectionOf(node, heads) {
+    for (let a = node.parentElement; a && a !== document.body; a = a.parentElement) {
+      const hs = heads.filter(h => a.contains(h.el));
+      if (hs.length === 1) return hs[0].key;
+      if (hs.length > 1) {
+        const prec = hs.filter(h => h.el.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return prec.length ? prec[prec.length - 1].key : hs[0].key;
+      }
+    }
+    return null;
+  }
+  function checkItems() {
+    const out = [];
+    document.querySelectorAll('input[type="checkbox"],[role="checkbox"]').forEach(c => {
+      if (inApp(c)) return;
+      let node = c;
+      for (let i = 0; i < 6; i++) {
+        const p = node.parentElement;
+        if (!p || p.querySelectorAll('input[type="checkbox"],[role="checkbox"]').length > 1) break;
+        node = p;
+      }
+      if (!isElementVisible(node)) return;
+      out.push({ c, node, text: nrm(txt(node)), raw: txt(node).trim() });
+    });
+    return out;
+  }
+  const isCbChecked = (it) => it.c.checked === true || it.c.getAttribute('aria-checked') === 'true';
+  function secItems(section) {
+    const heads = getHeads();
+    return checkItems().filter(i => sectionOf(i.node, heads) === section);
+  }
+  async function setCheck(it) {
+    if (isCbChecked(it)) return true;
+    for (const t of [() => hardClick(it.c), () => hardClick(it.node)]) {
+      t(); await sleep(230);
+      const cur = checkItems().find(x => x.c === it.c) || checkItems().find(x => x.text === it.text);
+      if (cur && isCbChecked(cur)) return true;
+    }
+    return false;
+  }
+  async function pickCheckboxes(section, prefs, count) {
+    let need = count - secItems(section).filter(isCbChecked).length;
+    for (const p of prefs) {
+      if (need <= 0) break;
+      const k = nrm(p);
+      const cur = secItems(section).find(i => i.text.includes(k) && !isCbChecked(i));
+      if (cur && await setCheck(cur)) need--;
+    }
+    if (need > 0) {
+      for (const cur of secItems(section)) {
+        if (need <= 0) break;
+        if (!isCbChecked(cur) && cur.text !== 'اخري' && await setCheck(cur)) need--;
+      }
+    }
+    return need <= 0;
+  }
+
+  function areaFor(key, heads) {
+    const h = heads.find(x => x.key === key);
+    if (!h) return null;
+    for (let a = h.el.parentElement; a && a !== document.body; a = a.parentElement) {
+      const others = heads.filter(x => x.key !== key && a.contains(x.el));
+      if (others.length) return null;
+      const ta = Array.from(a.querySelectorAll('textarea,[contenteditable="true"]')).filter(e => !inApp(e) && isElementVisible(e));
+      if (ta.length) return ta[0];
+    }
+    return null;
+  }
+
+  // ---------- أخطاء التحقق والنوافذ ----------
+  function visibleErrors() {
+    const out = new Set();
+    document.querySelectorAll('[class*="error"],[class*="invalid"],[class*="danger"],[role="alert"]').forEach(e => {
+      if (inApp(e) || !isElementVisible(e) || e.children.length > 3) return;
+      const t = txt(e).replace(/\s+/g, ' ').trim();
+      if (t.length > 3 && t.length < 160 && /لا يمكن|مطلوب|إلزامي|الزامي|يجب|يتعين|خطأ/.test(t)) out.add(t);
+    });
+    document.querySelectorAll('span,div,p,small').forEach(e => {
+      if (inApp(e) || e.children.length || !isElementVisible(e)) return;
+      const t = txt(e).replace(/\s+/g, ' ').trim();
+      if (t.length < 160 && /^لا يمكن ترك/.test(t)) out.add(t);
+    });
+    return Array.from(out);
+  }
+  const MODAL_SEL = '[role="dialog"],[aria-modal="true"],dialog[open],.modal.show,.modal.in,.swal2-popup,.ant-modal-content,.el-dialog,.p-dialog,.mat-dialog-container,.MuiDialog-paper,.modal-dialog,[class*="modal-content"]';
+  function findTopModal() {
+    const c = Array.from(document.querySelectorAll(MODAL_SEL)).filter(e => !inApp(e) && isElementVisible(e) && e.querySelector('input,textarea,select,button'));
+    const outer = c.filter(e => !c.some(o => o !== e && o.contains(e)));
+    return outer[outer.length - 1] || null;
+  }
+
+  // ---------- اختيار المسار / الوحدة / الدرس ----------
+  const ORD = { 'اول': ['اول'], 'ثاني': ['ثاني'], 'ثالث': ['ثالث'] };
+  function scorePath(opts, slot) {
+    const g = nrm(slot ? slot.gradeName : '');
+    const sName = slot ? slot.subjectName : '';
+    const subj = nrm(sName).replace(/^ال/, '');
+    const memAll = safeJsonParse(getStageState(PATHMEM_KEY), {});
+    const mem = memAll[nrm(`${sName}${slot ? slot.gradeName : ''}`)];
+    const sd = (sName.match(/\d+/) || [])[0];
+    let best = null;
+    for (const o of opts) {
+      const t = nrm(o.text);
+      let sc = 0;
+      if (subj && t.includes(subj)) sc += 8;
+      else sName.split(/\s+/).map(nrm).filter(w => w.length > 2).forEach(w => { if (t.includes(w.replace(/^ال/, ''))) sc += 3; });
+      if (sd) { const ds = o.text.match(/\d+/g) || []; if (ds.length && !ds.includes(sd)) sc -= 4; }
+      if (/ثانوي/.test(g) && /ثانوي/.test(t)) sc += 3;
+      if (/متوسط/.test(g) && /متوسط/.test(t)) sc += 3;
+      if (/ابتدائ/.test(g) && /ابتدائ/.test(t)) sc += 3;
+      for (const [k, forms] of Object.entries(ORD)) if (g.includes(k) && forms.some(f => t.includes(f))) sc += 4;
+      if (mem && t === mem) sc += 5;
+      if (!best || sc > best.sc) best = { o, sc };
+    }
+    return best;
+  }
+  function chooseFor(kind, opts, slot, ctx) {
+    if (kind === 'path') {
+      const b = scorePath(opts, slot);
+      ctx.pathKey = nrm(b.o.text);
+      ctx.pathWeak = b.sc < 8 && opts.length > 1;
+      return b.o;
+    }
+    const hist = (getHist()[ctx.pathKey]) || { units: {}, unitDone: [] };
+    const mode = getLessonMode();
+    if (kind === 'unit') {
+      if (mode === 'first') return opts[0];
+      const done = new Set(hist.unitDone || []);
+      const notDone = opts.filter(o => !done.has(nrm(o.text)));
+      const last = hist.lastUnit ? nrm(hist.lastUnit) : '';
+      return notDone.find(o => nrm(o.text) === last) || notDone[0] || opts[0];
+    }
+    if (kind === 'lesson') {
+      if (mode === 'first') return opts[0];
+      const used = (hist.units && hist.units[nrm(ctx.unit || '')]) || [];
+      if (mode === 'same' && hist.lastLesson) {
+        const same = opts.find(o => nrm(o.text) === nrm(hist.lastLesson));
+        if (same) return same;
+      }
+      return opts.find(o => !used.includes(nrm(o.text))) || opts[0];
+    }
+    return opts[0];
+  }
+  const kindOfCaption = (cap, idx) => {
+    const c = nrm(cap);
+    if (c.includes('مسار')) return 'path';
+    if (c.includes('وحده')) return 'unit';
+    if (c.includes('درس')) return 'lesson';
+    if (c.includes('فصل')) return 'term';
+    return ['path', 'unit', 'lesson'][idx] || 'other';
+  };
+
+  // ======================================================================
+  //  الخطوة الأولى: المسار + الوحدة + الدرس + نمط التعليم + مصدر الحصة + التالي
+  // ======================================================================
+  async function runStep1(run) {
+    const attempts = (run.step1Attempts || 0) + 1;
+    run = patchRun({ step1Attempts: attempts });
+    if (attempts > 5) { abortRun('تعذّر إكمال الخطوة الأولى (المسار/الوحدة/الدرس). أكملها يدوياً أو أرسل لي لقطة للمشكلة.', 'error'); return; }
+    const slot = liveSlots.find(s => s.id === run.slotId) || null;
+    const ctx = run.ctx || {};
+    setStepProgress(1);
+    engineSay('بانتظار تحميل نموذج إعداد الدرس…');
+    await waitFor(() => ddCandidates().length || radioItems().length, 12000);
+    await sleep(500);
+
+    let idx = 0, fails = 0;
+    for (let n = 0; n < 12; n++) {
+      guard();
+      let empties = ddCandidates().filter(isEmptyDD);
+      if (!empties.length) { await sleep(800); empties = ddCandidates().filter(isEmptyDD); if (!empties.length) break; }
+      const d = empties[0];
+      const kind = kindOfCaption(captionOf(d), idx);
+      if (kind === 'unit' || kind === 'lesson') setStepProgress(2);
+      engineSay(kind === 'path' ? 'اختيار المسار التعليمي…' : kind === 'unit' ? 'اختيار الوحدة…' : kind === 'lesson' ? 'اختيار الدرس…' : 'اختيار قائمة…');
+      const res = await openAndPick(d, (opts) => chooseFor(kind, opts, slot, ctx));
+      idx++;
+      if (!res.text) { if (++fails >= 3) break; continue; }
+      ctx[kind] = res.text;
+      if (kind === 'lesson') ctx.lessonOpts = res.options.map(o => nrm(o.text));
+      if (kind === 'path') {
+        const mem = safeJsonParse(getStageState(PATHMEM_KEY), {});
+        mem[nrm(`${slot ? slot.subjectName : ''}${slot ? slot.gradeName : ''}`)] = nrm(res.text);
+        setStageState(PATHMEM_KEY, JSON.stringify(mem));
+        if (ctx.pathWeak) showToast('تنبيه: اختيار المسار غير مؤكد 100% — راجعه', 'warn');
+      }
+      await sleep(700);
+    }
+
+    setStepProgress(3);
+    engineSay('ضبط نوع الحصة ونمط التعليم ومصدر الحصة…');
+    const okType = await setRadio(t => t === 'درس');
+    const okMode = await setRadio(t => t.includes('غيرمتزامن'));
+    const okSrc = await setRadio(t => t.includes('انشاءجديد'));
+    await sleep(300);
+    // تحقق نهائي: لا قوائم فارغة
+    const leftEmpty = ddCandidates().filter(isEmptyDD).length;
+    if (leftEmpty || !okMode) {
+      engineSay(`محاولة إصلاح (${attempts}/5): ${leftEmpty ? 'قائمة فارغة' : ''} ${okMode ? '' : 'نمط التعليم'}`);
+      patchRun({ ctx });
+      return; // التيك القادم يعيد المحاولة (idempotent)
+    }
+    patchRun({ ctx });
+    const next = findBtn(['التالي', 'التالى'], { exact: true }) || findBtn(['التالي']);
+    if (!next) { engineSay('لم أجد زر «التالي»'); return; }
+    engineSay('الانتقال إلى الأهداف والمحتوى…');
+    hardClick(next);
+    const moved = await waitFor(() => isLessonPrepStep2(), 15000);
+    if (moved) patchRun({ step1Attempts: 0, sawStep2: true });
+  }
+
+  // ======================================================================
+  //  الخطوة الثانية: أهداف + محتوى + استراتيجيات + وسائل + تكليف + حفظ وإنهاء
+  // ======================================================================
+  const ASSIGN_BTN = {
+    homework: ['إضافة واجب', 'اضافة واجب'], enrichment: ['إضافة إثراء', 'اضافة اثراء'],
+    test: ['إضافة اختبار', 'اضافة اختبار'], activity: ['إضافة نشاط', 'اضافة نشاط']
+  };
+  function assignOrder() {
+    const m = {
+      homework: ['homework', 'enrichment', 'test', 'activity'], activity: ['activity', 'homework', 'enrichment', 'test'],
+      enrichment: ['enrichment', 'homework', 'test', 'activity'], none: ['homework', 'enrichment', 'test', 'activity']
+    };
+    return m[addonMode] || m.homework;
+  }
+
+  async function ensureContent(run) {
+    const heads = getHeads();
+    const h = heads.find(x => x.key === 'content');
+    if (!h) return;
+    const cbs = secItems('content');
+    if (cbs.length && !cbs.some(isCbChecked)) await setCheck(cbs[0]);
+    const hasViewer = Array.from(document.querySelectorAll('iframe,canvas,embed,object,[class*="viewer"],[class*="flip"],[class*="reader"]'))
+      .some(e => !inApp(e) && isElementVisible(e) && sectionOf(e, heads) === 'content');
+    if (hasViewer || run.contentClicked) return;
+    const tile = Array.from(document.querySelectorAll('div,span,label,button,a,li')).find(e =>
+      !inApp(e) && isElementVisible(e) && e.children.length <= 2 && nrm(txt(e)) === 'الدرس' && (h.el.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING));
+    if (tile) { hardClick(tile); patchRun({ contentClicked: true }); await sleep(900); }
+  }
+
+  async function pickDateWidget(inp, daysAhead) {
+    hardClick(inp);
+    await sleep(450);
+    const cells = Array.from(document.querySelectorAll('[class*="day"],td[role="gridcell"],button[role="gridcell"],.datepicker td,.flatpickr-day'))
+      .filter(e => !inApp(e) && isElementVisible(e) && /^\d{1,2}$/.test(txt(e).trim()) && !/disabled|outside|other|old|new/.test(String(e.className)));
+    if (!cells.length) { closeDropdown(); return false; }
+    let i = cells.findIndex(e => /today|current|now/.test(String(e.className)));
+    const target = cells[Math.min(cells.length - 1, (i >= 0 ? i : 0) + daysAhead)];
+    hardClick(target);
+    await sleep(350);
+    return true;
+  }
+
+  async function fillModal(modal, run) {
+    engineSay('تعبئة نافذة الإضافة تلقائياً…');
+    await sleep(500);
+    const M = () => (modal.isConnected ? modal : (findTopModal() || modal));
+    const d = new Date(); d.setDate(d.getDate() + CFG.assignmentDaysAhead);
+    const p2 = (n) => String(n).padStart(2, '0');
+    const iso = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+    const title = CFG.assignmentTitle + ((run.ctx && run.ctx.lesson) ? ` — ${run.ctx.lesson}` : '');
+
+    for (let i = 0; i < 4; i++) {
+      const e = ddCandidates(M()).filter(isEmptyDD)[0];
+      if (!e) break;
+      const r = await openAndPick(e, o => o[0]);
+      if (!r.text) break;
+      await sleep(400);
+    }
+    for (const inp of Array.from(M().querySelectorAll('input'))) {
+      const ty = (inp.type || 'text').toLowerCase();
+      if (['hidden', 'checkbox', 'radio', 'button', 'submit', 'file', 'search', 'url', 'password', 'email'].includes(ty)) continue;
+      if (inp.disabled || inp.value || !isElementVisible(inp)) continue;
+      const ph = nrm(inp.placeholder || '');
+      if (ty === 'date') setNativeValue(inp, iso);
+      else if (ty === 'datetime-local') setNativeValue(inp, iso + 'T12:00');
+      else if (ty === 'time') setNativeValue(inp, '12:00');
+      else if (ty === 'number') { const mn = Number(inp.min || 1), mx = Number(inp.max || 10); setNativeValue(inp, String(Math.min(Math.max(10, mn), mx))); }
+      else if (inp.readOnly || /تاريخ|date|yyyy|هجري/.test(ph)) await pickDateWidget(inp, CFG.assignmentDaysAhead);
+      else setNativeValue(inp, title);
+    }
+    for (const ta of Array.from(M().querySelectorAll('textarea'))) {
+      if (!ta.disabled && !ta.value && isElementVisible(ta)) setNativeValue(ta, CFG.assignmentDesc);
+    }
+    const seenNames = new Set();
+    for (const r of Array.from(M().querySelectorAll('input[type="radio"]'))) {
+      const nm = r.name || ('_' + Math.random());
+      if (seenNames.has(nm)) continue;
+      seenNames.add(nm);
+      const grp = r.name ? Array.from(M().querySelectorAll(`input[type="radio"]`)).filter(x => x.name === r.name) : [r];
+      if (!grp.some(x => x.checked)) hardClick(grp[0]);
+    }
+    await sleep(300);
+    const btns = Array.from(M().querySelectorAll('button,a,input[type="submit"],[role="button"]')).filter(b => isElementVisible(b));
+    const pri = ['حفظ', 'اضافه', 'تاكيد', 'موافق', 'ارسال', 'انشاء', 'تم'];
+    let submit = null;
+    for (const k of pri) { submit = btns.find(b => { const t = nrm(getControlLabel(b)); return t.includes(k) && !/الغاء|اغلاق|رجوع/.test(t); }); if (submit) break; }
+    if (!submit) return await waitManualModal();
+    hardClick(submit);
+    const closed = await waitFor(() => !findTopModal(), 7000);
+    if (closed) return true;
+    return await waitManualModal();
+  }
+  async function waitManualModal() {
+    showToast('أكمل نافذة الإضافة يدوياً واحفظها — سأتابع تلقائياً بعد إغلاقها', 'warn');
+    engineSay('بانتظارك لإكمال نافذة الإضافة (حتى 90 ثانية)…');
+    return !!(await waitFor(() => !findTopModal(), 90000));
+  }
+
+  async function doAssignment(run) {
+    if (run.assignDone) return true;
+    if (addonMode === 'none' && !run.forceAssign) return true;
+    setStepProgress(5);
+    for (const type of assignOrder()) {
+      run = getRun() || run;
+      if ((run.tried || []).includes(type)) continue;
+      const btn = findBtn(ASSIGN_BTN[type]);
+      patchRun({ tried: (run.tried || []).concat([type]) });
+      if (!btn) continue;
+      engineSay(`إضافة تكليف (${type})…`);
+      hardClick(btn);
+      const res = await waitFor(() => { const m = findTopModal(); if (m) return { modal: m }; if (isActivityBank()) return { bank: true }; return null; }, 5000);
+      if (res && res.modal) {
+        if (await fillModal(res.modal, getRun() || run)) { patchRun({ assignDone: true, assignType: type }); return true; }
+      } else if (res && res.bank) {
+        return false; // سيتولاها runActivityBank
       }
     }
     return false;
   }
+
+  async function confirmIfAsked() {
+    const m = await waitFor(() => { const x = findTopModal(); return x && findBtn(['نعم', 'تأكيد', 'موافق', 'حفظ', 'متابعة'], { root: x }) ? x : null; }, 2000);
+    if (m) { const b = findBtn(['نعم', 'تأكيد', 'موافق', 'حفظ', 'متابعة'], { root: m }); hardClick(b); await sleep(500); }
+  }
+
+  async function runStep2(run) {
+    const attempts = (run.step2Attempts || 0) + 1;
+    run = patchRun({ step2Attempts: attempts, sawStep2: true });
+    if (attempts > 6) { abortRun('تعذّر إكمال صفحة الأهداف والمحتوى. تحقق من الحقول الحمراء ثم اضغط «حفظ وإنهاء» يدوياً.', 'error'); return; }
+    setStepProgress(4);
+    engineSay('تحميل صفحة الأهداف والمحتوى…');
+    await waitFor(() => checkItems().length > 0, 15000);
+    await sleep(700);
+
+    engineSay('تحديد الأهداف…');
+    const nObj = secItems('obj').length;
+    for (let k = 0; k < nObj; k++) { const it = secItems('obj')[k]; if (it) await setCheck(it); }
+    await ensureContent(run);
+    engineSay('اختيار الاستراتيجيات والوسائل…');
+    await pickCheckboxes('strat', CFG.strategies, CFG.strategiesCount);
+    await pickCheckboxes('tools', CFG.tools, CFG.toolsCount);
+    const heads = getHeads();
+    for (const key of ['intro', 'vocab', 'think', 'closure', 'notes']) {
+      const val = CFG.texts[key];
+      if (!val) continue;
+      const area = areaFor(key, heads);
+      if (area && !(area.value || area.textContent)) setNativeValue(area, val);
+    }
+
+    const okAssign = await doAssignment(getRun() || run);
+    if (isActivityBank()) return;
+    if (!okAssign && !((getRun() || {}).assignDone) && !(addonMode === 'none' && !(getRun() || {}).forceAssign)) {
+      engineSay('لم أستطع إضافة تكليف تلقائياً — سأحاول الحفظ على كل حال');
+    }
+
+    setStepProgress(5);
+    engineSay('حفظ وإنهاء الدرس…');
+    const save = findBtn(['حفظ وإنهاء', 'حفظ وانهاء']);
+    if (!save) { engineSay('لم أجد زر «حفظ وإنهاء»'); return; }
+    hardClick(save);
+    await sleep(600);
+    await confirmIfAsked();
+    const ok = await waitFor(() => !isLessonPrepStep2() || /تم (حفظ|الحفظ|إعداد|اعداد|إنهاء)/.test(Array.from(document.querySelectorAll('[class*="toast"],[role="alert"],.swal2-popup,[class*="notif"]')).map(txt).join(' ')), 15000);
+    if (ok) { finishSuccess(getRun() || run); return; }
+    const errs = visibleErrors();
+    engineSay('فشل الحفظ: ' + (errs[0] || 'تحقق من الحقول المطلوبة'));
+    patchRun({ forceAssign: true, assignDone: false, tried: [] });
+  }
+
+  async function runActivityBank(run) {
+    engineSay('بنك الأنشطة: محاولة اختيار نشاط…');
+    await sleep(1200);
+    const pick = Array.from(document.querySelectorAll('button,a')).find(b => !inApp(b) && isElementVisible(b) && /(اختيار|اختر|استخدام|اضافهللدرس|ربط|تحديد)/.test(nrm(txt(b))));
+    if (pick) { hardClick(pick); await sleep(1500); patchRun({ assignDone: true, assignType: 'activity' }); }
+    if (isActivityBank()) {
+      const back = findBtn(['عودة'], { exact: true });
+      if (back) { hardClick(back); await sleep(1200); }
+      if (!pick) showToast('بنك الأنشطة فارغ — سأستخدم واجباً/إثراءً بدلاً منه', 'warn');
+    }
+  }
+
+  function finishSuccess(run) {
+    const c = (run && run.ctx) || {};
+    if (c.pathKey && c.unit && c.lesson) {
+      const h = getHist();
+      const e = h[c.pathKey] = h[c.pathKey] || { units: {}, unitDone: [] };
+      const u = nrm(c.unit), l = nrm(c.lesson);
+      e.units[u] = e.units[u] || [];
+      if (!e.units[u].includes(l)) e.units[u].push(l);
+      e.lastUnit = c.unit; e.lastLesson = c.lesson;
+      if (c.lessonOpts && c.lessonOpts.length && c.lessonOpts.every(x => e.units[u].includes(x))) {
+        e.unitDone = e.unitDone || [];
+        if (!e.unitDone.includes(u)) e.unitDone.push(u);
+      }
+      saveHist(h);
+    }
+    const slot = liveSlots.find(s => s.id === (run && run.slotId));
+    if (slot) { slot.lessonPrepared = true; setStageState(LIVE_SLOTS_KEY, JSON.stringify(liveSlots)); }
+    setStageState(PREP_BUSY_KEY, null);
+    setRun(null);
+    hideStatus();
+    setStepProgress(0);
+    showToast(`تم إعداد الدرس وحفظه ✓${c.lesson ? ' — ' + c.lesson : ''}`);
+  }
+
+  async function handleLessonPrepFlow() {
+    if (getStageState(PREP_BUSY_KEY) !== '1' || engineBusy) return;
+    const run = getRun();
+    if (!run) { abortRun(null); return; }
+    if (Date.now() - run.started > CFG.maxRunMs) { abortRun('انتهت مهلة التحضير التلقائي. أعد المحاولة.', 'error'); return; }
+    engineBusy = true;
+    try {
+      if (isLessonPrepStep1()) await runStep1(run);
+      else if (isLessonPrepStep2()) await runStep2(run);
+      else if (isActivityBank()) await runActivityBank(run);
+      else if (isTimetablePageActive() && run.sawStep2) finishSuccess(run);
+      else if (isTimetablePageActive() && Date.now() - run.started > 30000) abortRun('تعذّر فتح صفحة إعداد الدرس من الجدول.', 'error');
+    } catch (e) {
+      if (!(e instanceof AbortRun)) {
+        console.error('[TD] engine error', e);
+        const r = patchRun({ errors: ((getRun() || {}).errors || 0) + 1 });
+        if (r.errors > 4) abortRun('توقفت الأتمتة بسبب أخطاء متكررة: ' + (e && e.message), 'error');
+      }
+    } finally { engineBusy = false; }
+  }
+
 
   const LIVE_SLOTS_KEY      = 'td_v3_live_slots';
   const WEEK_OFFSET_KEY     = 'td_v3_week_offset';
@@ -346,7 +976,7 @@
   }
 
   function autoOpenSchoolScheduleLink() {
-    if (isTimetablePageActive() || isLessonPrepStep1() || isLessonPrepStep2()) return;
+    if (getStageState(PREP_BUSY_KEY) === '1' || isTimetablePageActive() || isLessonPrepPage()) return;
     if (getStageState(AUTO_NAV_KEY) === '1') return;
     const schedLink = findScheduleIconOrLink();
     if (schedLink) {
@@ -448,82 +1078,6 @@
       renderScheduleDashboard(false);
     }
     return extracted;
-  }
-
-  async function handleLessonPrepFlow() {
-    if (getStageState(PREP_BUSY_KEY) !== '1') return;
-    const slotId = getStageState(CURRENT_SLOT_ID_KEY);
-    const slot = liveSlots.find(s => s.id === slotId) || null;
-
-    if (isLessonPrepStep1() && !step1Done) {
-      step1Done = true;
-      setStepProgress(1);
-      await smartSelectField(['المسار التعليمي', 'مسار الدرس'], slot);
-      await sleep(600);
-
-      setStepProgress(2);
-      await smartSelectField(['الوحدة', 'الفصل الدراسي'], slot);
-      await sleep(450);
-      await smartSelectField(['الدرس'], slot);
-      await sleep(450);
-
-      setStepProgress(3);
-      clickRadioByText(['درس']);
-      await sleep(300);
-      clickRadioByText(['افتراضي غير متزامن', 'تعلم ذاتي']);
-      await sleep(300);
-      clickRadioByText(['إنشاء جديد', 'انشاء جديد']);
-      await sleep(500);
-
-      const nextBtn = findBtn(['التالي', 'التالى']);
-      if (nextBtn) {
-        realClick(nextBtn);
-        showToast('جاري الانتقال لخطوة الأهداف والاستراتيجيات...');
-      }
-      return;
-    }
-
-    if (isLessonPrepStep2() && !step2Done) {
-      step2Done = true;
-      setStepProgress(4);
-
-      const checkboxes = Array.from(document.querySelectorAll('input[type="checkbox"]')).filter(cb => !cb.closest('#td-app') && isElementVisible(cb));
-      let picked = 0;
-      for (const cb of checkboxes) {
-        if (!cb.checked && picked < 8) {
-          realClick(cb);
-          picked++;
-          await sleep(110);
-        }
-      }
-
-      setStepProgress(5);
-      if (addonMode === 'homework') {
-        const hwBtn = findBtn(['إضافة واجب', 'اضافة واجب']);
-        if (hwBtn) {
-          realClick(hwBtn);
-          showToast('تم فتح «إضافة واجب» — اختر الواجب وحدد التاريخ ثم احفظ', 'warn');
-        }
-      } else if (addonMode === 'activity') {
-        const actBtn = findBtn(['إضافة نشاط', 'اضافة نشاط']);
-        if (actBtn) {
-          realClick(actBtn);
-          showToast('تم فتح «إضافة نشاط» — حدد المدة (5 أيام) ثم احفظ', 'warn');
-        }
-      } else {
-        const finishBtn = findBtn(['حفظ وإنهاء', 'حفظ وانهاء']);
-        if (finishBtn) {
-          realClick(finishBtn);
-          if (slot) {
-            slot.lessonPrepared = true;
-            setStageState(LIVE_SLOTS_KEY, JSON.stringify(liveSlots));
-          }
-          showToast('تم إعداد الدرس وحفظه بنجاح ✓');
-        }
-      }
-      setStageState(PREP_BUSY_KEY, null);
-      setStepProgress(0);
-    }
   }
 
   function clickMadrasatiWeekArrow(direction) {
@@ -682,12 +1236,12 @@
 
     app.innerHTML = `
       <div id="td-mini-card" data-action="expand-app" style="display:${startFull ? 'none' : 'flex'};align-items:center;gap:10px;padding:9px 14px;color:${C_WHITE};cursor:pointer;">
-        <div><div style="font-weight:bold;font-size:13.5px;">أداة تحضير الدروس 3.0</div><div style="font-size:10.5px;">تصميم: عبد الرحمن الثقفي</div></div>
+        <div><div style="font-weight:bold;font-size:13.5px;">أداة تحضير الدروس 4.0</div><div style="font-size:10.5px;">تصميم: عبد الرحمن الثقفي</div></div>
         <button data-action="expand-app" type="button" style="background:${C_WHITE};color:${C_BLUE_DARK};border:none;padding:6px 12px;border-radius:8px;font-weight:bold;cursor:pointer;">+ فتح</button>
       </div>
       <div id="td-full-wrap" style="display:${startFull ? 'flex' : 'none'};flex-direction:column;width:100%;height:100%;background:${C_WHITE};">
         <div style="background:linear-gradient(135deg,${C_BLUE_DARK},${C_BLUE_MAIN},${C_SKY_LIGHT});color:${C_WHITE};padding:10px 16px;display:flex;justify-content:space-between;align-items:center;">
-          <div><div style="font-weight:bold;font-size:15.5px;">أداة تحضير الدروس — 3.0</div><div style="font-size:11px;">تصميم: عبد الرحمن الثقفي</div></div>
+          <div><div style="font-weight:bold;font-size:15.5px;">أداة تحضير الدروس — 4.0</div><div style="font-size:11px;">تصميم: عبد الرحمن الثقفي</div></div>
           <button data-action="minimize-app" type="button" style="background:${C_WHITE};color:${C_BLUE_DARK};border:none;width:36px;height:36px;border-radius:10px;font-size:20px;font-weight:bold;cursor:pointer;">—</button>
         </div>
         <div style="width:100%;height:4px;background:${C_SKY_SOFT};"><div id="td-top-week-progress" style="width:0%;height:100%;background:linear-gradient(90deg,${C_SKY_LIGHT},${C_BLUE_DARK});transition:width 0.35s ease;"></div></div>
@@ -704,9 +1258,17 @@
               <select id="td-addon-mode" style="padding:4px 8px;border-radius:8px;border:1.5px solid ${C_SKY_BDR};color:${C_BLUE_DARK};font-weight:bold;font-size:11.5px;background:${C_SKY_SOFT};cursor:pointer;">
                 <option value="homework" ${addonMode === 'homework' ? 'selected' : ''}>واجب (موصى به)</option>
                 <option value="activity" ${addonMode === 'activity' ? 'selected' : ''}>نشاط (5 أيام)</option>
+                <option value="enrichment" ${addonMode === 'enrichment' ? 'selected' : ''}>إثراء المعلم</option>
                 <option value="none" ${addonMode === 'none' ? 'selected' : ''}>بدون إضافة</option>
               </select>
               <button data-action="sync-schedule" type="button" style="background:linear-gradient(135deg,${C_BLUE_DARK},${C_BLUE_MAIN});color:${C_WHITE};border:none;padding:6px 12px;border-radius:8px;font-weight:bold;font-size:12px;cursor:pointer;">🔄 تحديث الجدول</button>
+              <label style="font-size:11.5px;font-weight:bold;color:${C_BLUE_DARK};">اختيار الدرس:</label>
+              <select id="td-lesson-mode" style="padding:4px 8px;border-radius:8px;border:1.5px solid ${C_SKY_BDR};color:${C_BLUE_DARK};font-weight:bold;font-size:11.5px;background:${C_SKY_SOFT};cursor:pointer;">
+                <option value="sequential" ${getLessonMode() === 'sequential' ? 'selected' : ''}>تسلسلي (الدرس التالي)</option>
+                <option value="same" ${getLessonMode() === 'same' ? 'selected' : ''}>نفس آخر درس (شعبة أخرى)</option>
+                <option value="first" ${getLessonMode() === 'first' ? 'selected' : ''}>أول درس دائماً</option>
+              </select>
+              <button data-action="reset-progress" type="button" title="تصفير تقدّم الدروس المحفوظ" style="background:${C_WHITE};color:${C_BLUE_DARK};border:1.5px solid ${C_BLUE_MAIN};padding:6px 10px;border-radius:8px;font-weight:bold;font-size:12px;cursor:pointer;">🧹 تصفير التقدّم</button>
             </div>
           </div>
           <div id="td-week-columns-wrap"></div>
@@ -724,6 +1286,9 @@
       });
     }
 
+    const lm = document.getElementById('td-lesson-mode');
+    if (lm) lm.addEventListener('change', () => { setStageState(LESSONMODE_KEY, lm.value); showToast('تم حفظ طريقة اختيار الدرس'); });
+
     app.addEventListener('click', (e) => {
       const target = e.target.closest('[data-action]');
       if (!target) return;
@@ -732,6 +1297,7 @@
       else if (action === 'minimize-app') { setStageState(MANUAL_LOCK_KEY, 'minimized'); applyUiMode('minimized'); }
       else if (action === 'nav-prev') { currentWeekOffset--; setStageState(WEEK_OFFSET_KEY, String(currentWeekOffset)); clickMadrasatiWeekArrow('prev'); }
       else if (action === 'nav-next') { currentWeekOffset++; setStageState(WEEK_OFFSET_KEY, String(currentWeekOffset)); clickMadrasatiWeekArrow('next'); }
+      else if (action === 'reset-progress') { setStageState(HIST_KEY, null); showToast('تم تصفير تقدّم الدروس'); }
       else if (action === 'sync-schedule') {
         const list = scrapeLiveScheduleFromMadrasati();
         showToast(list.length > 0 ? `تم استيراد ${list.length} حصة بنجاح ✓` : 'افتح الجدول المدرسي أولاً', list.length > 0 ? 'success' : 'warn');
@@ -739,25 +1305,22 @@
       else if (action === 'prepare-slot') {
         const slot = liveSlots.find(s => s.id === target.getAttribute('data-slot-id'));
         if (!slot) return;
-        step1Done = false;
-        step2Done = false;
+        if (getStageState(PREP_BUSY_KEY) === '1') { showToast('هناك تحضير قيد التنفيذ — اضغط «إيقاف» أولاً', 'warn'); return; }
+        const liveCell = findLiveCellForSlot(slot);
+        if (!liveCell) { showToast('افتح نفس الأسبوع في منصة مدرستي أولاً', 'warn'); return; }
+        setRun({ slotId: slot.id, started: Date.now(), tried: [], assignDone: false, ctx: {} });
         setStageState(CURRENT_SLOT_ID_KEY, slot.id);
         setStageState(PREP_BUSY_KEY, '1');
         setStepProgress(1);
-
-        const liveCell = findLiveCellForSlot(slot);
-        if (liveCell) {
-          showToast('جاري تحضير الحصة في الخلفية...');
-          (liveCell.querySelector('a, button, div[onclick]') || liveCell).click();
-          setTimeout(() => {
-            const prepBtn = findBtn(['إعداد الدرس', 'اعداد الدرس', 'قم بإعداد الدرس', 'تعديل محتويات الدرس', 'تحضير الدرس']);
-            if (prepBtn) prepBtn.click();
-          }, 900);
-        } else {
-          setStageState(PREP_BUSY_KEY, null);
-          setStepProgress(0);
-          showToast('افتح نفس الأسبوع في منصة مدرستي أولاً', 'warn');
-        }
+        applyUiMode('minimized');
+        engineSay('فتح الحصة من الجدول…');
+        (liveCell.querySelector('a, button, div[onclick]') || liveCell).click();
+        (async () => {
+          try {
+            const prepBtn = await waitFor(() => findBtn(['إعداد الدرس', 'اعداد الدرس', 'قم بإعداد الدرس', 'تعديل محتويات الدرس', 'تحضير الدرس']), 8000, 250);
+            if (prepBtn) hardClick(prepBtn);
+          } catch (e) {}
+        })();
       }
     });
 
@@ -768,7 +1331,10 @@
   setInterval(() => {
     try {
       buildAppUI();
-      if (isTeacherDashboardReady() && getStageState(MANUAL_LOCK_KEY) !== 'minimized') {
+      const busy = getStageState(PREP_BUSY_KEY) === '1';
+      if (busy || isLessonPrepPage()) {
+        applyUiMode('minimized');
+      } else if (isTeacherDashboardReady() && getStageState(MANUAL_LOCK_KEY) !== 'minimized') {
         applyUiMode('full');
       }
       autoOpenSchoolScheduleLink();
