@@ -1,9 +1,8 @@
-
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      1.0
-// @description  الإصدار 1.0: مخصص بالكامل لتحضير الدروس فقط — هوية زرقاء سماوية، فتح تلقائي للجدول ومزامنته مع الخلفية، كشف حالة التحضير، وخيار إضافة واجب (افتراضي) أو إثراء.
+// @version      2.0
+// @description  الإصدار 2.0: أتمتة خطوات إعداد الدرس (المسار التعليمي، درس، افتراضي غير متزامن، إنشاء جديد، التالي، الأهداف، المحتوى، الاستراتيجيات، وواجب/نشاط مع حفظ وإنهاء).
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
 // @match        https://madrasati.sa/*
@@ -18,21 +17,19 @@
 (function () {
   'use strict';
 
-  if (window.__TD_1_0_LOADED__) return;
-  window.__TD_1_0_LOADED__ = true;
+  if (window.__TD_2_0_LOADED__) return;
+  window.__TD_2_0_LOADED__ = true;
 
   const IS_TOP = (window.top === window.self);
   if (!IS_TOP) return;
 
-  // الهوية الجديدة: أزرق متدرج إلى سماوي متدرج إلى أبيض
+  // الهوية: أزرق متدرج إلى سماوي متدرج إلى أبيض
   const C_BLUE_DARK  = '#0369a1';
   const C_BLUE_MAIN  = '#0284c7';
   const C_SKY_LIGHT  = '#38bdf8';
   const C_SKY_SOFT   = '#f0f9ff';
   const C_SKY_BDR    = '#bae6fd';
   const C_WHITE      = '#ffffff';
-  const C_DONE_DARK  = '#075985';
-  const C_PEND_MAIN  = '#0ea5e9';
   const C_WARN_MAIN  = '#d97706';
   const C_RED_MAIN   = '#dc2626';
   const C_SLATE_DARK = '#1e293b';
@@ -57,7 +54,7 @@
   ];
 
   const sleep = (ms) => new Promise(res => setTimeout(res, ms));
-  const compactArabic = (str) => String(str || '').replace(/\s+/g, '').trim();
+  const compactArabic = (str) => String(str || '').replace(/\s+/g, '').replace(/[إأآا]/g, 'ا').replace(/ة/g, 'ه').trim();
 
   function safeJsonParse(raw, fallback) {
     try {
@@ -79,7 +76,7 @@
     t.textContent = msg;
     t.style.opacity = '1';
     clearTimeout(t.__hideTimer);
-    t.__hideTimer = setTimeout(() => { t.style.opacity = '0'; }, 4000);
+    t.__hideTimer = setTimeout(() => { t.style.opacity = '0'; }, 4200);
   }
 
   function getDefaultWeekOffsetForNextWorkday() {
@@ -202,9 +199,14 @@
     return Boolean(findScheduleIconOrLink()) || isTimetablePageActive();
   }
 
-  function isLessonPrepPageActive() {
+  function isLessonPrepStep1() {
     const txt = document.body ? (document.body.innerText || '') : '';
-    return txt.includes('إعداد الدرس') || txt.includes('مسار الدرس') || txt.includes('إضافة واجب') || txt.includes('إضافة إثراء');
+    return txt.includes('المسار التعليمي للحصة') || txt.includes('نمط التعليم') || txt.includes('مصدر الحصة');
+  }
+
+  function isLessonPrepStep2() {
+    const txt = document.body ? (document.body.innerText || '') : '';
+    return txt.includes('الأهداف') && (txt.includes('الاستراتيجيات') || txt.includes('إضافة واجب') || txt.includes('حفظ وإنهاء'));
   }
 
   function findBtn(keywords, rootDoc = document) {
@@ -217,24 +219,76 @@
     }) || null;
   }
 
-  const LIVE_SLOTS_KEY      = 'td_v1_live_slots';
-  const WEEK_OFFSET_KEY     = 'td_v1_week_offset';
-  const MANUAL_LOCK_KEY     = 'td_v1_manual_lock';
-  const CURRENT_SLOT_ID_KEY = 'td_v1_current_slot_id';
-  const AUTO_NAV_KEY        = 'td_v1_did_auto_nav_sched';
-  const PREP_BUSY_KEY       = 'td_v1_prep_busy';
-  const ADDON_MODE_KEY      = 'td_v1_addon_mode'; // 'homework' | 'enrichment' | 'none'
+  function clickRadioByText(keywords) {
+    const normKeys = keywords.map(compactArabic);
+    const labels = Array.from(document.querySelectorAll('label, div[role="radio"], .card, .form-check')).filter(el => {
+      if (el.closest('#td-app') || !isElementVisible(el)) return false;
+      const t = compactArabic(el.innerText || el.textContent || '');
+      return normKeys.some(k => t.includes(k));
+    });
+    for (const el of labels) {
+      const radio = el.querySelector('input[type="radio"]') || (el.getAttribute('for') ? document.getElementById(el.getAttribute('for')) : null);
+      if (radio) {
+        if (!radio.checked) {
+          radio.click();
+          radio.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        return true;
+      }
+      el.click();
+      return true;
+    }
+    return false;
+  }
+
+  function autoSelectEducationPath(slot) {
+    const selects = Array.from(document.querySelectorAll('select')).filter(s => !s.closest('#td-app') && isElementVisible(s));
+    if (selects.length === 0) return false;
+    const subjKey = slot ? compactArabic(slot.subjectName) : '';
+    const gradeKey = slot ? compactArabic(slot.gradeName) : '';
+
+    for (const sel of selects) {
+      const opts = Array.from(sel.options).filter(o => o.value && !compactArabic(o.text).includes('اختر'));
+      if (opts.length === 0) continue;
+      if (sel.selectedIndex > 0 && !compactArabic(sel.options[sel.selectedIndex].text).includes('اختر')) continue;
+
+      let chosen = opts.find(o => {
+        const ot = compactArabic(o.text);
+        return subjKey && gradeKey && ot.includes(subjKey.slice(0, 6)) && ot.includes(gradeKey.slice(0, 6));
+      }) || opts.find(o => {
+        const ot = compactArabic(o.text);
+        return subjKey && ot.includes(subjKey.slice(0, 6));
+      }) || opts[0];
+
+      if (chosen) {
+        sel.value = chosen.value;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      }
+    }
+    return false;
+  }
+
+  const LIVE_SLOTS_KEY      = 'td_v2_live_slots';
+  const WEEK_OFFSET_KEY     = 'td_v2_week_offset';
+  const MANUAL_LOCK_KEY     = 'td_v2_manual_lock';
+  const CURRENT_SLOT_ID_KEY = 'td_v2_current_slot_id';
+  const AUTO_NAV_KEY        = 'td_v2_did_auto_nav_sched';
+  const PREP_BUSY_KEY       = 'td_v2_prep_busy';
+  const ADDON_MODE_KEY      = 'td_v2_addon_mode'; // 'homework' | 'activity' | 'none'
 
   const savedOffsetRaw = getStageState(WEEK_OFFSET_KEY);
   let currentWeekOffset = (savedOffsetRaw !== null) ? Number(savedOffsetRaw) : getDefaultWeekOffsetForNextWorkday();
-  let addonMode = getStageState(ADDON_MODE_KEY) || 'homework'; // الافتراضي: واجب
+  let addonMode = getStageState(ADDON_MODE_KEY) || 'homework';
   let liveSlots = safeJsonParse(getStageState(LIVE_SLOTS_KEY), []);
   if (!Array.isArray(liveSlots)) liveSlots = [];
   let lastScheduleRenderKey = '';
   let didAutoSyncWeekOnce = false;
+  let step1Done = false;
+  let step2Done = false;
 
   function autoOpenSchoolScheduleLink() {
-    if (isTimetablePageActive() || isLessonPrepPageActive()) return;
+    if (isTimetablePageActive() || isLessonPrepStep1() || isLessonPrepStep2()) return;
     if (getStageState(AUTO_NAV_KEY) === '1') return;
     const schedLink = findScheduleIconOrLink();
     if (schedLink) {
@@ -338,15 +392,75 @@
     return extracted;
   }
 
-  // مساعد خطوة إعداد الدرس (انتظار ظهور الأزرار في منصة مدرستي)
+  // أتمتة الخطوة الأولى والثانية من إعداد الدرس
   async function handleLessonPrepFlow() {
     if (getStageState(PREP_BUSY_KEY) !== '1') return;
-    if (!isLessonPrepPageActive()) return;
+    const slotId = getStageState(CURRENT_SLOT_ID_KEY);
+    const slot = liveSlots.find(s => s.id === slotId) || null;
 
-    const modeLabel = addonMode === 'homework' ? 'واجب' : (addonMode === 'enrichment' ? 'إثراء' : 'بدون إضافة');
-    applyUiMode('minimized');
-    setStageState(PREP_BUSY_KEY, null);
-    showToast(`تم فتح صفحة إعداد الدرس — الخيار المحدد: ${modeLabel}`, 'success');
+    if (isLessonPrepStep1() && !step1Done) {
+      step1Done = true;
+      applyUiMode('minimized');
+      showToast('جاري ضبط المسار التعليمي ونمط التعلم (افتراضي غير متزامن)...');
+
+      autoSelectEducationPath(slot);
+      await sleep(500);
+      clickRadioByText(['درس']);
+      await sleep(300);
+      clickRadioByText(['افتراضي غير متزامن', 'تعلم ذاتي']);
+      await sleep(300);
+      clickRadioByText(['إنشاء جديد', 'انشاء جديد']);
+      await sleep(500);
+
+      const nextBtn = findBtn(['التالي', 'التالى']);
+      if (nextBtn) {
+        nextBtn.click();
+        showToast('تم الضغط على التالي — جاري فتح الأهداف والاستراتيجيات...');
+      }
+      return;
+    }
+
+    if (isLessonPrepStep2() && !step2Done) {
+      step2Done = true;
+      applyUiMode('minimized');
+      showToast('جاري تحديد الأهداف والمحتوى والاستراتيجيات...');
+
+      const checkboxes = Array.from(document.querySelectorAll('input[type="checkbox"]')).filter(cb => !cb.closest('#td-app') && isElementVisible(cb));
+      // تحديد أول 8 مربعات (تشمل أهداف الدرس، محتوى رقمي، واستراتيجيات)
+      let picked = 0;
+      for (const cb of checkboxes) {
+        if (!cb.checked && picked < 8) {
+          cb.click();
+          picked++;
+          await sleep(120);
+        }
+      }
+
+      if (addonMode === 'homework') {
+        const hwBtn = findBtn(['إضافة واجب', 'اضافة واجب']);
+        if (hwBtn) {
+          hwBtn.click();
+          showToast('تم فتح «إضافة واجب» — اختر الواجب وحدد التاريخ ثم اضغط حفظ وإنهاء', 'warn');
+        }
+      } else if (addonMode === 'activity') {
+        const actBtn = findBtn(['إضافة نشاط', 'اضافة نشاط']);
+        if (actBtn) {
+          actBtn.click();
+          showToast('تم فتح «إضافة نشاط» — حدد المدة (5 أيام) ثم احفظ واضغط حفظ وإنهاء', 'warn');
+        }
+      } else {
+        const finishBtn = findBtn(['حفظ وإنهاء', 'حفظ وانهاء']);
+        if (finishBtn) {
+          finishBtn.click();
+          if (slot) {
+            slot.lessonPrepared = true;
+            setStageState(LIVE_SLOTS_KEY, JSON.stringify(liveSlots));
+          }
+          showToast('تم إعداد الدرس وحفظه بنجاح ✓');
+        }
+      }
+      setStageState(PREP_BUSY_KEY, null);
+    }
   }
 
   function clickMadrasatiWeekArrow(direction) {
@@ -477,12 +591,12 @@
 
     app.innerHTML = `
       <div id="td-mini-card" data-action="expand-app" style="display:${startFull ? 'none' : 'flex'};align-items:center;gap:10px;padding:9px 14px;color:${C_WHITE};cursor:pointer;">
-        <div><div style="font-weight:bold;font-size:13.5px;">أداة تحضير الدروس 1.0</div><div style="font-size:10.5px;">تصميم: عبد الرحمن الثقفي</div></div>
+        <div><div style="font-weight:bold;font-size:13.5px;">أداة تحضير الدروس 2.0</div><div style="font-size:10.5px;">تصميم: عبد الرحمن الثقفي</div></div>
         <button data-action="expand-app" type="button" style="background:${C_WHITE};color:${C_BLUE_DARK};border:none;padding:6px 12px;border-radius:8px;font-weight:bold;cursor:pointer;">+ فتح</button>
       </div>
       <div id="td-full-wrap" style="display:${startFull ? 'flex' : 'none'};flex-direction:column;width:100%;height:100%;background:${C_WHITE};">
         <div style="background:linear-gradient(135deg,${C_BLUE_DARK},${C_BLUE_MAIN},${C_SKY_LIGHT});color:${C_WHITE};padding:10px 16px;display:flex;justify-content:space-between;align-items:center;">
-          <div><div style="font-weight:bold;font-size:15.5px;">أداة تحضير الدروس — 1.0</div><div style="font-size:11px;">تصميم: عبد الرحمن الثقفي</div></div>
+          <div><div style="font-weight:bold;font-size:15.5px;">أداة تحضير الدروس — 2.0</div><div style="font-size:11px;">تصميم: عبد الرحمن الثقفي</div></div>
           <button data-action="minimize-app" type="button" style="background:${C_WHITE};color:${C_BLUE_DARK};border:none;width:36px;height:36px;border-radius:10px;font-size:20px;font-weight:bold;cursor:pointer;">—</button>
         </div>
         <div style="width:100%;height:4px;background:${C_SKY_SOFT};"><div id="td-top-week-progress" style="width:0%;height:100%;background:linear-gradient(90deg,${C_SKY_LIGHT},${C_BLUE_DARK});transition:width 0.35s ease;"></div></div>
@@ -498,7 +612,7 @@
               <label style="font-size:11.5px;font-weight:bold;color:${C_BLUE_DARK};">المرفق مع الدرس:</label>
               <select id="td-addon-mode" style="padding:4px 8px;border-radius:8px;border:1.5px solid ${C_SKY_BDR};color:${C_BLUE_DARK};font-weight:bold;font-size:11.5px;background:${C_SKY_SOFT};cursor:pointer;">
                 <option value="homework" ${addonMode === 'homework' ? 'selected' : ''}>واجب (موصى به)</option>
-                <option value="enrichment" ${addonMode === 'enrichment' ? 'selected' : ''}>إثراء</option>
+                <option value="activity" ${addonMode === 'activity' ? 'selected' : ''}>نشاط (5 أيام)</option>
                 <option value="none" ${addonMode === 'none' ? 'selected' : ''}>بدون إضافة</option>
               </select>
               <button data-action="sync-schedule" type="button" style="background:linear-gradient(135deg,${C_BLUE_DARK},${C_BLUE_MAIN});color:${C_WHITE};border:none;padding:6px 12px;border-radius:8px;font-weight:bold;font-size:12px;cursor:pointer;">🔄 تحديث الجدول</button>
@@ -515,7 +629,7 @@
       modeSelect.addEventListener('change', () => {
         addonMode = modeSelect.value;
         setStageState(ADDON_MODE_KEY, addonMode);
-        showToast(addonMode === 'homework' ? 'تم اختيار: واجب' : (addonMode === 'enrichment' ? 'تم اختيار: إثراء' : 'تم اختيار: بدون إضافة'));
+        showToast(addonMode === 'homework' ? 'تم اختيار: واجب' : (addonMode === 'activity' ? 'تم اختيار: نشاط' : 'تم اختيار: بدون إضافة'));
       });
     }
 
@@ -534,6 +648,8 @@
       else if (action === 'prepare-slot') {
         const slot = liveSlots.find(s => s.id === target.getAttribute('data-slot-id'));
         if (!slot) return;
+        step1Done = false;
+        step2Done = false;
         setStageState(CURRENT_SLOT_ID_KEY, slot.id);
         setStageState(PREP_BUSY_KEY, '1');
 
