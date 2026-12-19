@@ -232,6 +232,9 @@
   const RUN_KEY        = 'td_v4_run';
   const PATHMEM_KEY    = 'td_v4_pathmem';
   const LESSONMODE_KEY = 'td_v4_lessonmode'; // sequential | first | same
+  const PREPMAP_KEY    = 'td_v4_prepared';
+  let runMsg = '';
+  function currentWeekKey() { const r = syncRealWeekDateFromMadrasati(); return r ? r.rawStart : getWeekDatesMap(currentWeekOffset)['الأحد']; }
 
   let engineBusy = false;
   class AbortRun extends Error {}
@@ -246,7 +249,7 @@
   const getLessonMode = () => getStageState(LESSONMODE_KEY) || 'sequential';
 
   function guard() { if (getStageState(PREP_BUSY_KEY) !== '1') throw new AbortRun('stopped'); }
-  async function waitFor(fn, timeout = 8000, step = 120) {
+  async function waitFor(fn, timeout = 8000, step = 80) {
     const t0 = Date.now();
     for (;;) {
       guard();
@@ -266,20 +269,35 @@
 
   function engineSay(msg) {
     try { console.log('[TD]', msg); } catch (e) {}
-    if (!document.body) return;
-    let b = document.getElementById('td-status');
-    if (!b) {
-      b = document.createElement('div');
-      b.id = 'td-status';
-      b.style.cssText = `position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:2147483647;background:${C_WHITE};border:2px solid ${C_BLUE_MAIN};border-radius:12px;padding:6px 12px;font:bold 12px Segoe UI,Tahoma,sans-serif;color:${C_BLUE_DARK};direction:rtl;display:flex;gap:10px;align-items:center;box-shadow:0 6px 18px rgba(3,105,161,.3);max-width:92vw;`;
-      b.innerHTML = `<span class="td-dot"></span><span id="td-status-msg"></span><button type="button" id="td-status-stop" style="background:${C_RED_MAIN};color:#fff;border:none;border-radius:8px;padding:3px 10px;font-weight:bold;cursor:pointer;">إيقاف</button>`;
-      document.body.appendChild(b);
-      b.querySelector('#td-status-stop').addEventListener('click', () => abortRun('تم إيقاف الأتمتة يدوياً', 'warn'));
-    }
-    b.style.display = 'flex';
-    b.querySelector('#td-status-msg').textContent = msg;
+    runMsg = msg;
+    renderRunBanner();
   }
-  function hideStatus() { const b = document.getElementById('td-status'); if (b) b.style.display = 'none'; }
+  function hideStatus() { runMsg = ''; renderRunBanner(); }
+  function renderRunBanner() {
+    const el = document.getElementById('td-run-banner');
+    if (!el) return;
+    if (getStageState(PREP_BUSY_KEY) !== '1') { el.style.display = 'none'; return; }
+    const run = getRun() || {};
+    const slot = liveSlots.find(x => x.id === run.slotId);
+    const chips = [1, 2, 3, 4, 5].map(n => {
+      const st = n < activeStep ? 'done' : (n === activeStep ? 'cur' : 'todo');
+      const bg = st === 'todo' ? C_WHITE : (st === 'cur' ? C_BLUE_MAIN : C_BLUE_DARK);
+      const fg = st === 'todo' ? C_BLUE_DARK : C_WHITE;
+      return `<div style="display:flex;flex-direction:column;align-items:center;gap:3px;flex:1;min-width:0;">
+        <div style="width:30px;height:30px;border-radius:50%;background:${bg};color:${fg};border:2px solid ${C_BLUE_MAIN};display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:13px;${st === 'cur' ? 'box-shadow:0 0 0 5px rgba(56,189,248,.35);' : ''}">${st === 'done' ? '✓' : n}</div>
+        <div style="font-size:10px;font-weight:bold;color:${C_BLUE_DARK};text-align:center;line-height:1.2;">${STEP_LABELS[n]}</div></div>`;
+    }).join('');
+    const pct = Math.min(100, Math.round((Math.max(activeStep, 1) / 5) * 100));
+    el.style.display = 'block';
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <div style="font-weight:bold;font-size:14px;color:${C_BLUE_DARK};">⏳ جاري تحضير الحصة تلقائياً${slot ? ' — ' + slot.subjectName + ' (' + slot.gradeName + ' / ' + slot.sectionCode + ')' : ''}</div>
+        <button data-action="stop-run" type="button" style="background:${C_RED_MAIN};color:#fff;border:none;border-radius:8px;padding:5px 14px;font-weight:bold;cursor:pointer;">إيقاف</button>
+      </div>
+      <div style="display:flex;gap:4px;align-items:flex-start;">${chips}</div>
+      <div style="width:100%;height:6px;background:${C_WHITE};border-radius:99px;overflow:hidden;margin:9px 0 6px;"><div style="width:${pct}%;height:100%;background:linear-gradient(90deg,${C_SKY_LIGHT},${C_BLUE_DARK});transition:width .35s ease;"></div></div>
+      <div style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:bold;color:${C_BLUE_DARK};"><span style="display:inline-flex;gap:3px;"><i class="td-dot"></i><i class="td-dot"></i><i class="td-dot"></i></span><span>${runMsg || 'جاري العمل…'}</span></div>`;
+  }
   function abortRun(msg, type) {
     setStageState(PREP_BUSY_KEY, null);
     setRun(null);
@@ -340,10 +358,17 @@
     const t = txt(document.body);
     return t.includes('استراتيجيات التدريس') && !!findBtn(['حفظ وإنهاء']);
   }
-  function isActivityBank() {
-    return txt(document.body).includes('بنك الأنشطة المدرسية') && !!findBtn(['عودة'], { exact: true });
+  const BANKS = [
+    { k: 'enrichment', title: 'بنك الإثراءات' }, { k: 'homework', title: 'بنك الواجبات' },
+    { k: 'activity', title: 'بنك الأنشطة' }, { k: 'test', title: 'بنك الاختبارات' }
+  ];
+  function currentBank() {
+    const t = txt(document.body);
+    const b = BANKS.find(x => t.includes(x.title));
+    return (b && findBtn(['عودة'], { exact: true })) ? b.k : null;
   }
-  const isLessonPrepPage = () => isLessonPrepStep1() || isLessonPrepStep2() || isActivityBank();
+  const isBankPage = () => !!currentBank();
+  const isLessonPrepPage = () => isLessonPrepStep1() || isLessonPrepStep2() || isBankPage();
 
   function realClick(el) { hardClick(el); }
 
@@ -451,15 +476,15 @@
       guard();
       const before = snapshot();
       openCtrl(ctrl, attempt);
-      await sleep(350);
+      await sleep(200);
       let opts = await waitFor(() => { const o = collectOptions(before, ctrl); return o.length ? o : null; }, 3500);
-      if (opts) { await sleep(300); const again = collectOptions(before, ctrl); if (again.length) opts = again; }
+      if (opts) { await sleep(150); const again = collectOptions(before, ctrl); if (again.length) opts = again; }
       if (!opts) { closeDropdown(); await sleep(250); continue; }
       lastOpts = opts;
       const ch = chooser(opts);
       if (!ch) { closeDropdown(); return { text: null, options: opts }; }
       hardClick(ch.el);
-      await sleep(450);
+      await sleep(250);
       if (!ctrl.isConnected || !isEmptyDD(ctrl)) return { text: ch.text, options: opts };
       closeDropdown();
       await sleep(250);
@@ -490,7 +515,7 @@
     if (isRadioChecked(it)) return true;
     const tries = [() => hardClick(it.r), () => hardClick(it.node), () => { it.r.checked = true; ['input', 'change'].forEach(t => it.r.dispatchEvent(new Event(t, { bubbles: true }))); }];
     for (const t of tries) {
-      t(); await sleep(250);
+      t(); await sleep(150);
       const cur = radioItems().find(i => i.r === it.r) || radioItems().find(i => test(i.text));
       if (cur && isRadioChecked(cur)) return true;
     }
@@ -545,7 +570,7 @@
   async function setCheck(it) {
     if (isCbChecked(it)) return true;
     for (const t of [() => hardClick(it.c), () => hardClick(it.node)]) {
-      t(); await sleep(230);
+      t(); await sleep(140);
       const cur = checkItems().find(x => x.c === it.c) || checkItems().find(x => x.text === it.text);
       if (cur && isCbChecked(cur)) return true;
     }
@@ -675,7 +700,7 @@
     setStepProgress(1);
     engineSay('بانتظار تحميل نموذج إعداد الدرس…');
     await waitFor(() => ddCandidates().length || radioItems().length, 12000);
-    await sleep(500);
+    await sleep(250);
 
     let idx = 0, fails = 0;
     for (let n = 0; n < 12; n++) {
@@ -697,7 +722,7 @@
         setStageState(PATHMEM_KEY, JSON.stringify(mem));
         if (ctx.pathWeak) showToast('تنبيه: اختيار المسار غير مؤكد 100% — راجعه', 'warn');
       }
-      await sleep(700);
+      await sleep(350);
     }
 
     setStepProgress(3);
@@ -832,7 +857,7 @@
       if (!btn) continue;
       engineSay(`إضافة تكليف (${type})…`);
       hardClick(btn);
-      const res = await waitFor(() => { const m = findTopModal(); if (m) return { modal: m }; if (isActivityBank()) return { bank: true }; return null; }, 5000);
+      const res = await waitFor(() => { const m = findTopModal(); if (m) return { modal: m }; if (isBankPage()) return { bank: true }; return null; }, 5000);
       if (res && res.modal) {
         if (await fillModal(res.modal, getRun() || run)) { patchRun({ assignDone: true, assignType: type }); return true; }
       } else if (res && res.bank) {
@@ -850,11 +875,11 @@
   async function runStep2(run) {
     const attempts = (run.step2Attempts || 0) + 1;
     run = patchRun({ step2Attempts: attempts, sawStep2: true });
-    if (attempts > 6) { abortRun('تعذّر إكمال صفحة الأهداف والمحتوى. تحقق من الحقول الحمراء ثم اضغط «حفظ وإنهاء» يدوياً.', 'error'); return; }
+    if (attempts > 8) { abortRun('تعذّر إكمال صفحة الأهداف والمحتوى. تحقق من الحقول الحمراء ثم اضغط «حفظ وإنهاء» يدوياً.', 'error'); return; }
     setStepProgress(4);
     engineSay('تحميل صفحة الأهداف والمحتوى…');
     await waitFor(() => checkItems().length > 0, 15000);
-    await sleep(700);
+    await sleep(300);
 
     engineSay('تحديد الأهداف…');
     const nObj = secItems('obj').length;
@@ -872,7 +897,7 @@
     }
 
     const okAssign = await doAssignment(getRun() || run);
-    if (isActivityBank()) return;
+    if (isBankPage() || !isLessonPrepStep2()) return;
     if (!okAssign && !((getRun() || {}).assignDone) && !(addonMode === 'none' && !(getRun() || {}).forceAssign)) {
       engineSay('لم أستطع إضافة تكليف تلقائياً — سأحاول الحفظ على كل حال');
     }
@@ -891,15 +916,32 @@
     patchRun({ forceAssign: true, assignDone: false, tried: [] });
   }
 
-  async function runActivityBank(run) {
-    engineSay('بنك الأنشطة: محاولة اختيار نشاط…');
-    await sleep(1200);
-    const pick = Array.from(document.querySelectorAll('button,a')).find(b => !inApp(b) && isElementVisible(b) && /(اختيار|اختر|استخدام|اضافهللدرس|ربط|تحديد)/.test(nrm(txt(b))));
-    if (pick) { hardClick(pick); await sleep(1500); patchRun({ assignDone: true, assignType: 'activity' }); }
-    if (isActivityBank()) {
+  const bankPickBtn = () => Array.from(document.querySelectorAll('button,a,[role="button"]')).find(b => {
+    if (inApp(b) || !isElementVisible(b)) return false;
+    const t = nrm(txt(b));
+    return /^(اختر|اختيار|استخدام|تحديد|ربط)/.test(t) && t.length > 4 && !t.startsWith('استعراض');
+  });
+  const bankEmpty = () => /لا ?يوجد|لا ?توجد/.test(txt(document.body));
+  async function runBankPage(run) {
+    const kind = currentBank();
+    setStepProgress(5);
+    engineSay(kind === 'enrichment' ? 'بنك الإثراءات: اختيار أول إثراء…' : 'بنك التكليفات: البحث عن عنصر جاهز…');
+    let btn = await waitFor(() => bankPickBtn() || (bankEmpty() ? 'empty' : null), 8000, 150);
+    if (!btn || btn === 'empty') {
+      const s2 = findBtn(['بحث'], { exact: true });
+      if (btn !== 'empty' && s2) { hardClick(s2); btn = await waitFor(() => bankPickBtn() || (bankEmpty() ? 'empty' : null), 5000, 150); }
+    }
+    if (btn && btn !== 'empty') {
+      hardClick(btn);
+      await sleep(500);
+      await confirmIfAsked();
+      patchRun({ assignDone: true, assignType: kind });
+      await waitFor(() => !isBankPage(), 5000);
+    }
+    if (isBankPage()) {
       const back = findBtn(['عودة'], { exact: true });
-      if (back) { hardClick(back); await sleep(1200); }
-      if (!pick) showToast('بنك الأنشطة فارغ — سأستخدم واجباً/إثراءً بدلاً منه', 'warn');
+      if (back) { hardClick(back); await sleep(800); }
+      if (!(btn && btn !== 'empty')) showToast('لا توجد عناصر جاهزة في هذا البنك — سأجرب خياراً آخر', 'warn');
     }
   }
 
@@ -918,6 +960,7 @@
       }
       saveHist(h);
     }
+    if (run && run.slotId) { const pm = safeJsonParse(getStageState(PREPMAP_KEY), {}); pm[(run.weekKey || currentWeekKey()) + '|' + run.slotId] = true; setStageState(PREPMAP_KEY, JSON.stringify(pm)); }
     const slot = liveSlots.find(s => s.id === (run && run.slotId));
     if (slot) { slot.lessonPrepared = true; setStageState(LIVE_SLOTS_KEY, JSON.stringify(liveSlots)); }
     setStageState(PREP_BUSY_KEY, null);
@@ -936,7 +979,7 @@
     try {
       if (isLessonPrepStep1()) await runStep1(run);
       else if (isLessonPrepStep2()) await runStep2(run);
-      else if (isActivityBank()) await runActivityBank(run);
+      else if (isBankPage()) await runBankPage(run);
       else if (isTimetablePageActive() && run.sawStep2) finishSuccess(run);
       else if (isTimetablePageActive() && Date.now() - run.started > 30000) abortRun('تعذّر فتح صفحة إعداد الدرس من الجدول.', 'error');
     } catch (e) {
@@ -955,12 +998,12 @@
   const CURRENT_SLOT_ID_KEY = 'td_v3_current_slot_id';
   const AUTO_NAV_KEY        = 'td_v3_did_auto_nav_sched';
   const PREP_BUSY_KEY       = 'td_v3_prep_busy';
-  const ADDON_MODE_KEY      = 'td_v3_addon_mode';
+  const ADDON_MODE_KEY      = 'td_v4_addon_mode';
   const ACTIVE_STEP_KEY     = 'td_v3_active_step';
 
   const savedOffsetRaw = getStageState(WEEK_OFFSET_KEY);
   let currentWeekOffset = (savedOffsetRaw !== null) ? Number(savedOffsetRaw) : getDefaultWeekOffsetForNextWorkday();
-  let addonMode = getStageState(ADDON_MODE_KEY) || 'homework';
+  let addonMode = getStageState(ADDON_MODE_KEY) || 'enrichment';
   let activeStep = Number(getStageState(ACTIVE_STEP_KEY) || '0');
   let liveSlots = safeJsonParse(getStageState(LIVE_SLOTS_KEY), []);
   if (!Array.isArray(liveSlots)) liveSlots = [];
@@ -973,6 +1016,7 @@
     activeStep = stepNum;
     setStageState(ACTIVE_STEP_KEY, String(stepNum));
     renderScheduleDashboard(true);
+    renderRunBanner();
   }
 
   function autoOpenSchoolScheduleLink() {
@@ -990,7 +1034,7 @@
   function detectLessonPreparedStatus(cell) {
     const html = (cell.innerHTML || '').toLowerCase();
     const txt = (cell.innerText || '').trim();
-    return txt.includes('تم إعداد') ||
+    return txt.includes('محضر') || txt.includes('تم تحضير') || txt.includes('تم الإعداد') || txt.includes('تم إعداد') ||
       txt.includes('تم اعداد') ||
       txt.includes('تم التحضير') ||
       txt.includes('تعديل الدرس') ||
@@ -1072,6 +1116,9 @@
       });
     });
 
+    const pmap = safeJsonParse(getStageState(PREPMAP_KEY), {});
+    const wk = currentWeekKey();
+    extracted.forEach(s => { if (!s.lessonPrepared && pmap[wk + '|' + s.id]) s.lessonPrepared = true; });
     if (extracted.length > 0) {
       liveSlots = extracted;
       setStageState(LIVE_SLOTS_KEY, JSON.stringify(liveSlots));
@@ -1188,14 +1235,14 @@
       const cardsHtml = daySlots.length === 0 ? `<div style="text-align:center;font-size:11px;color:${C_BLUE_DARK};padding:8px;">لا توجد حصص</div>` : daySlots.map(slot => {
         const isActiveSlot = isBusy && currentActiveId === slot.id;
         return `
-        <div style="background:${slot.lessonPrepared ? '#e0f2fe' : C_WHITE};border:2px solid ${slot.lessonPrepared ? C_BLUE_MAIN : C_SKY_BDR};border-radius:11px;padding:8px;display:flex;flex-direction:column;gap:5px;">
+        <div style="background:${slot.lessonPrepared ? `linear-gradient(135deg,${C_BLUE_DARK},${C_BLUE_MAIN})` : C_SKY_SOFT};border:2px solid ${slot.lessonPrepared ? C_BLUE_DARK : C_SKY_BDR};border-radius:11px;padding:8px;display:flex;flex-direction:column;gap:5px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:10px;font-weight:bold;color:${C_BLUE_DARK};">${slot.periodNum} (${shortSlotDate(datesMap[dayObj.key])})</span>
-            <span style="font-size:9.5px;font-weight:bold;color:${slot.lessonPrepared ? C_WHITE : C_BLUE_DARK};background:${slot.lessonPrepared ? C_BLUE_MAIN : C_SKY_SOFT};border:1px solid ${slot.lessonPrepared ? C_BLUE_MAIN : C_SKY_BDR};padding:2px 7px;border-radius:99px;">${slot.lessonPrepared ? 'محضّر ✓' : 'غير محضّر'}</span>
+            <span style="font-size:10px;font-weight:bold;color:${slot.lessonPrepared ? C_WHITE : C_BLUE_DARK};">${slot.periodNum} (${shortSlotDate(datesMap[dayObj.key])})</span>
+            <span style="font-size:9.5px;font-weight:bold;color:${slot.lessonPrepared ? C_BLUE_DARK : C_BLUE_DARK};background:${slot.lessonPrepared ? C_WHITE : C_SKY_SOFT};border:1px solid ${slot.lessonPrepared ? C_WHITE : C_SKY_BDR};padding:2px 7px;border-radius:99px;">${slot.lessonPrepared ? '✓ الدرس محضّر' : 'غير محضّر'}</span>
           </div>
-          <div style="font-size:13px;font-weight:bold;color:${C_BLUE_DARK};">${slot.subjectName}</div>
-          <div style="font-size:10.5px;color:${C_SLATE_DARK};">${slot.gradeName} • فصل ${slot.sectionCode}</div>
-          <button data-action="prepare-slot" data-slot-id="${slot.id}" type="button" style="background:linear-gradient(135deg,${slot.lessonPrepared ? C_BLUE_DARK : C_BLUE_MAIN},${slot.lessonPrepared ? C_BLUE_MAIN : C_SKY_LIGHT});color:${C_WHITE};border:none;padding:7px 4px;border-radius:8px;font-size:11px;font-weight:bold;cursor:pointer;">${slot.lessonPrepared ? '✓ تعديل / فتح التحضير' : '📘 إعداد الدرس'}</button>
+          <div style="font-size:13px;font-weight:bold;color:${slot.lessonPrepared ? C_WHITE : C_BLUE_DARK};">${slot.subjectName}</div>
+          <div style="font-size:10.5px;color:${slot.lessonPrepared ? C_WHITE : C_SLATE_DARK};">${slot.gradeName} • فصل ${slot.sectionCode}</div>
+          <button data-action="prepare-slot" data-slot-id="${slot.id}" type="button" style="background:${slot.lessonPrepared ? C_WHITE : `linear-gradient(135deg,${C_BLUE_MAIN},${C_SKY_LIGHT})`};color:${slot.lessonPrepared ? C_BLUE_DARK : C_WHITE};border:none;padding:7px 4px;border-radius:8px;font-size:11px;font-weight:bold;cursor:pointer;">${slot.lessonPrepared ? '✓ تعديل / فتح التحضير' : '📘 إعداد الدرس'}</button>
           ${buildSlotStepperHtml(isActiveSlot)}
         </div>`;
       }).join('');
@@ -1245,6 +1292,7 @@
           <button data-action="minimize-app" type="button" style="background:${C_WHITE};color:${C_BLUE_DARK};border:none;width:36px;height:36px;border-radius:10px;font-size:20px;font-weight:bold;cursor:pointer;">—</button>
         </div>
         <div style="width:100%;height:4px;background:${C_SKY_SOFT};"><div id="td-top-week-progress" style="width:0%;height:100%;background:linear-gradient(90deg,${C_SKY_LIGHT},${C_BLUE_DARK});transition:width 0.35s ease;"></div></div>
+        <div id="td-run-banner" style="display:none;margin:8px 12px 0;background:${C_SKY_SOFT};border:2px solid ${C_BLUE_MAIN};border-radius:14px;padding:12px 14px;"></div>
         <div id="td-pane-schedule" style="display:flex;flex-direction:column;gap:8px;padding:9px 12px;overflow-y:auto;flex:1;background:linear-gradient(180deg,${C_SKY_SOFT},${C_WHITE});">
           <div style="display:flex;justify-content:center;align-items:center;gap:14px;background:${C_WHITE};border:1.5px solid ${C_SKY_BDR};border-radius:12px;padding:7px;direction:rtl;">
             <button data-action="nav-prev" title="الأسبوع السابق" type="button" style="background:${C_SKY_SOFT};border:1.5px solid ${C_BLUE_MAIN};color:${C_BLUE_DARK};width:34px;height:34px;border-radius:9px;font-size:17px;font-weight:bold;cursor:pointer;">→</button>
@@ -1256,9 +1304,9 @@
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <label style="font-size:11.5px;font-weight:bold;color:${C_BLUE_DARK};">المرفق مع الدرس:</label>
               <select id="td-addon-mode" style="padding:4px 8px;border-radius:8px;border:1.5px solid ${C_SKY_BDR};color:${C_BLUE_DARK};font-weight:bold;font-size:11.5px;background:${C_SKY_SOFT};cursor:pointer;">
-                <option value="homework" ${addonMode === 'homework' ? 'selected' : ''}>واجب (موصى به)</option>
-                <option value="activity" ${addonMode === 'activity' ? 'selected' : ''}>نشاط (5 أيام)</option>
-                <option value="enrichment" ${addonMode === 'enrichment' ? 'selected' : ''}>إثراء المعلم</option>
+                <option value="enrichment" ${addonMode === 'enrichment' ? 'selected' : ''}>إثراء (أول إثراء — موصى به)</option>
+                <option value="homework" ${addonMode === 'homework' ? 'selected' : ''}>واجب</option>
+                <option value="activity" ${addonMode === 'activity' ? 'selected' : ''}>نشاط</option>
                 <option value="none" ${addonMode === 'none' ? 'selected' : ''}>بدون إضافة</option>
               </select>
               <button data-action="sync-schedule" type="button" style="background:linear-gradient(135deg,${C_BLUE_DARK},${C_BLUE_MAIN});color:${C_WHITE};border:none;padding:6px 12px;border-radius:8px;font-weight:bold;font-size:12px;cursor:pointer;">🔄 تحديث الجدول</button>
@@ -1282,7 +1330,7 @@
       modeSelect.addEventListener('change', () => {
         addonMode = modeSelect.value;
         setStageState(ADDON_MODE_KEY, addonMode);
-        showToast(addonMode === 'homework' ? 'تم اختيار: واجب' : (addonMode === 'activity' ? 'تم اختيار: نشاط' : 'تم اختيار: بدون إضافة'));
+        showToast(({ enrichment: 'تم اختيار: إثراء', homework: 'تم اختيار: واجب', activity: 'تم اختيار: نشاط', none: 'تم اختيار: بدون إضافة' })[addonMode]);
       });
     }
 
@@ -1297,6 +1345,7 @@
       else if (action === 'minimize-app') { setStageState(MANUAL_LOCK_KEY, 'minimized'); applyUiMode('minimized'); }
       else if (action === 'nav-prev') { currentWeekOffset--; setStageState(WEEK_OFFSET_KEY, String(currentWeekOffset)); clickMadrasatiWeekArrow('prev'); }
       else if (action === 'nav-next') { currentWeekOffset++; setStageState(WEEK_OFFSET_KEY, String(currentWeekOffset)); clickMadrasatiWeekArrow('next'); }
+      else if (action === 'stop-run') { abortRun('تم إيقاف الأتمتة يدوياً', 'warn'); }
       else if (action === 'reset-progress') { setStageState(HIST_KEY, null); showToast('تم تصفير تقدّم الدروس'); }
       else if (action === 'sync-schedule') {
         const list = scrapeLiveScheduleFromMadrasati();
@@ -1308,11 +1357,11 @@
         if (getStageState(PREP_BUSY_KEY) === '1') { showToast('هناك تحضير قيد التنفيذ — اضغط «إيقاف» أولاً', 'warn'); return; }
         const liveCell = findLiveCellForSlot(slot);
         if (!liveCell) { showToast('افتح نفس الأسبوع في منصة مدرستي أولاً', 'warn'); return; }
-        setRun({ slotId: slot.id, started: Date.now(), tried: [], assignDone: false, ctx: {} });
+        setRun({ slotId: slot.id, started: Date.now(), tried: [], assignDone: false, ctx: {}, weekKey: currentWeekKey() });
         setStageState(CURRENT_SLOT_ID_KEY, slot.id);
         setStageState(PREP_BUSY_KEY, '1');
         setStepProgress(1);
-        applyUiMode('minimized');
+        applyUiMode('full');
         engineSay('فتح الحصة من الجدول…');
         (liveCell.querySelector('a, button, div[onclick]') || liveCell).click();
         (async () => {
@@ -1332,7 +1381,10 @@
     try {
       buildAppUI();
       const busy = getStageState(PREP_BUSY_KEY) === '1';
-      if (busy || isLessonPrepPage()) {
+      renderRunBanner();
+      if (busy) {
+        applyUiMode('full');
+      } else if (isLessonPrepPage()) {
         applyUiMode('minimized');
       } else if (isTeacherDashboardReady() && getStageState(MANUAL_LOCK_KEY) !== 'minimized') {
         applyUiMode('full');
