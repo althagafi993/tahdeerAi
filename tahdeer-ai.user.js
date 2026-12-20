@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      5.3
+// @version      5.4
 // @description  الإصدار 5.0: تحضير تلقائي حسب توزيع المنهج الأسبوعي واليومي والتقويم الدراسي (مكة/جدة/الطائف/المدينة أو باقي المناطق)، قوالب قابلة للتكرار، تحضير دفعي، ومعاينة قبل الحفظ.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -461,6 +461,19 @@
   const txt = (el) => (el && (el.innerText || el.textContent)) || '';
   const escHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+  const prepRecent = (pm, k) => typeof pm[k] === 'number' && (Date.now() - pm[k]) < 240000;
+  // نوافذ الأداة المنبثقة (كشف الطلاب، سبب التأخير) تُعرض فوق واجهة الأداة نفسها
+  function mountOverlay(el) {
+    const app = document.getElementById('td-app');
+    const full = !!(app && app.classList.contains('td-full'));
+    el.style.position = full ? 'absolute' : 'fixed';
+    el.style.zIndex = '2147483647';
+    (full ? app : (document.body || document.documentElement)).appendChild(el);
+  }
+  function remountOverlays() {
+    ['td-att-panel', 'td-dialog'].forEach(id => { const el = document.getElementById(id); if (el) mountOverlay(el); });
+  }
+
   function palette() {
     const dark = getCfg().theme === 'slate';
     return {
@@ -517,30 +530,63 @@
     s.setDate(now.getDate() - now.getDay() + (weekOffset * 7));
     return s;
   }
-  function getWeekDatesMap(weekOffset) {
-    const sun = getSundayOfWeekOffset(weekOffset);
-    const map = {};
-    WEEK_DAYS.forEach(d => { const x = new Date(sun); x.setDate(sun.getDate() + d.offset); map[d.key] = formatHijriDate(x); });
-    return map;
+  let realCache = { t: 0, val: null };
+  function extractHijriDates(raw) {
+    const t = toLatinDigits(String(raw || '')).replace(/[\u200e\u200f\u202a-\u202e]/g, '');
+    const re = /(14\d{2})\s*[\/.\-]\s*(\d{1,2})\s*[\/.\-]\s*(\d{1,2})/g;
+    const out = []; let m;
+    while ((m = re.exec(t))) out.push(m[1] + '/' + String(m[2]).padStart(2, '0') + '/' + String(m[3]).padStart(2, '0'));
+    return out;
   }
-  function syncRealWeekDateFromMadrasati() {
-    const re = /(14\d{2}\/\d{2}\/\d{2})\s*[-–—]\s*(14\d{2}\/\d{2}\/\d{2})/;
-    const els = document.querySelectorAll('div,span,p,h1,h2,h3,h4,h5,b,strong,label');
+  // قراءة نطاق الأسبوع الظاهر فعلياً في مدرستي (يدعم -، ←، →، إلى، أو تاريخين في عنصرين منفصلين)
+  function syncRealWeekDateFromMadrasati(force) {
+    if (!force && Date.now() - realCache.t < 700) return realCache.val;
+    let best = null;
+    const els = document.querySelectorAll('div,span,p,h1,h2,h3,h4,h5,h6,b,strong,label,button,a,li,td,th');
     for (const el of els) {
-      if (el.children.length > 3 || inApp(el)) continue;
-      const t = (el.textContent || '').replace(/\s+/g, ' ');
-      if (t.length > 60) continue;
-      const m = t.match(re);
-      if (m && isVisible(el)) {
-        const arr = [m[1], m[2]].sort();
-        return { rawStart: arr[0], rawEnd: arr[1], label: arr[0] + '  ←  ' + arr[1] };
+      if (el.children.length > 6 || inApp(el)) continue;
+      const raw = el.textContent || '';
+      if (raw.length > 90) continue;
+      const ds = extractHijriDates(raw);
+      if (ds.length !== 2 || !isVisible(el)) continue;
+      if (!best || raw.length < best.len) best = { el, ds, len: raw.length };
+    }
+    let val = null;
+    if (best) {
+      const arr = best.ds.slice().sort();
+      val = { rawStart: arr[0], rawEnd: arr[1], label: arr[0] + '  ←  ' + arr[1], el: best.el };
+    }
+    realCache = { t: Date.now(), val };
+    return val;
+  }
+  const anchorCache = {};
+  // يجد التاريخ الميلادي الذي يطابق بداية أسبوع مدرستي ليبني منه تواريخ أيام الأسبوع
+  function anchorFromRawStart(raw) {
+    if (anchorCache[raw] !== undefined) return anchorCache[raw];
+    let found = null;
+    const base = new Date(); base.setHours(12, 0, 0, 0);
+    for (let k = 0; k <= 420 && !found; k++) {
+      for (const sg of (k === 0 ? [1] : [1, -1])) {
+        const x = new Date(base); x.setDate(base.getDate() + k * sg);
+        if (formatHijriDate(x) === raw) { found = x; break; }
       }
     }
-    return null;
+    anchorCache[raw] = found;
+    return found;
+  }
+  function getWeekDatesMap(weekOffset) {
+    let sun = null;
+    const real = syncRealWeekDateFromMadrasati();
+    if (real) sun = anchorFromRawStart(real.rawStart);
+    if (!sun) sun = getSundayOfWeekOffset(weekOffset);
+    const map = {};
+    WEEK_DAYS.forEach(d => { const x = new Date(sun); x.setDate(sun.getDate() + d.offset); map[d.key] = formatHijriDate(x); });
+    if (real && sun) map['الأحد'] = real.rawStart;
+    return map;
   }
   function syncOffsetFromRange(rawStart) {
     if (!rawStart) return;
-    for (let w = -40; w <= 40; w++) {
+    for (let w = -80; w <= 80; w++) {
       const sun = getSundayOfWeekOffset(w);
       for (const dd of [0, -1, 1]) {
         const x = new Date(sun); x.setDate(sun.getDate() + dd);
@@ -649,15 +695,40 @@
     return r.width > 6 && r.height > 6;
   }
 
+  const ATT_BLOCK_RE = /الحضور|الغياب|حضور|غياب|attendance|absen/i;
   function findScheduleLink() {
     const keys = ['الجدولالمدرسي', 'الجدولالدراسي', 'جدولي', 'جدولالحصص', 'الجدولالاسبوعي'];
     const sel = 'a,button,[role="button"],[title],[aria-label],img[alt]';
-    return Array.from(document.querySelectorAll(sel)).find(el => {
-      if (inApp(el) || !isVisible(el)) return false;
+    let best = null;
+    for (const el of document.querySelectorAll(sel)) {
+      if (inApp(el) || !isVisible(el)) continue;
       const lbl = nrm(getControlLabel(el) + ' ' + (el.getAttribute('title') || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('alt') || ''));
-      if (keys.some(k => lbl.includes(k))) return true;
-      return /schedule|timetable/i.test(el.getAttribute('href') || '');
-    }) || null;
+      if (ATT_BLOCK_RE.test(lbl)) continue;
+      const href = el.getAttribute('href') || '';
+      if (/attend|absen|child|parent|guardian|kid|student/i.test(href)) continue;
+      const card = el.closest && el.closest('a,button,[role="button"],li,[class*="card"],[class*="tile"],[class*="item"]');
+      if (card && ATT_BLOCK_RE.test(nrm(txt(card)).slice(0, 140))) continue;
+      const byLabel = keys.some(k => lbl.includes(k));
+      const byHref = /teacher[^?#]*(schedule|timetable)|(schedule|timetable)[^?#]*teacher/i.test(href);
+      if (!byLabel && !byHref) continue;
+      if (!best || lbl.length < best.len) best = { el, len: lbl.length };
+    }
+    return best ? best.el : null;
+  }
+  let schoolSelCache = { t: 0, v: false };
+  // صفحة اختيار المدرسة/الدور: لا تلمس الأداة شيئاً هنا إطلاقاً
+  function isSchoolSelectionPage() {
+    if (Date.now() - schoolSelCache.t < 1500) return schoolSelCache.v;
+    let v = false;
+    try {
+      if (/(select|choose|switch)[-_]?(school|role|profile)|school[-_]?(select|list|choose)|\/schools?(\/|$)|\/roles?(\/|$)|\/profiles?(\/|$)/i.test(location.pathname + location.hash)) v = true;
+      else if (document.body) {
+        const t = nrm((document.body.innerText || '').slice(0, 5000));
+        v = /اخترالمدرسه|اخترمدرستك|اختيارالمدرسه|حددالمدرسه|الدخولللمدرسه|الدخولالىالمدرسه|الدخولاليالمدرسه|دخولالمدرسه/.test(t) && !findScheduleLink() && !gridScan();
+      }
+    } catch (e) { v = false; }
+    schoolSelCache = { t: Date.now(), v };
+    return v;
   }
   function isTimetablePageActive() {
     return !!gridScan() || location.href.toLowerCase().includes('/teacher/schedule');
@@ -1307,7 +1378,7 @@
     }
     if (run && run.slotId) {
       const pm = safeParse(getState(K_PREPMAP), {});
-      pm[(run.weekKey || currentWeekKey()) + '|' + run.slotId] = true;
+      pm[(run.weekKey || currentWeekKey()) + '|' + run.slotId] = Date.now();
       setState(K_PREPMAP, JSON.stringify(pm));
       const slot = liveSlots.find(s => s.id === run.slotId);
       if (slot) {
@@ -1427,7 +1498,7 @@
     });
     const pm = safeParse(getState(K_PREPMAP), {});
     const wk = currentWeekKey();
-    extracted.forEach(s => { if (!s.lessonPrepared && pm[wk + '|' + s.id]) s.lessonPrepared = true; });
+    extracted.forEach(s => { if (!s.lessonPrepared && prepRecent(pm, wk + '|' + s.id)) s.lessonPrepared = true; });
     if (extracted.length > 0) {
       liveSlots = extracted;
       setState(K_LIVE_SLOTS, JSON.stringify(liveSlots));
@@ -1464,12 +1535,26 @@
     if (h >= 255 && h < 335) return 'purple';
     return null;
   }
+  const parseAttendanceDone = (raw) => {
+    const t = nrm(toLatinDigits(raw));
+    if (/لم(يتم)?(ي)?رصد|غيرمرصود|لميرصد|بانتظارالرصد/.test(t)) return false;
+    return /تمرصد|مرصود|تمتحضيرالطلاب|تمرصدالحضور/.test(t);
+  };
+  function isAttNode(e, box) {
+    for (let n = e; n && n !== box; n = n.parentElement) {
+      const tx = n.textContent || '';
+      if (tx.length < 60 && /رصد|الحضور|الغياب|تحفيز/.test(tx)) return true;
+    }
+    return false;
+  }
   function detectSlotStatus(box, rawTxt) {
-    if (/تم\s*إعداد\s*الدرس|تم\s*تحضير/.test(rawTxt)) return 'prepared';
-    if (/لم\s*يتم\s*إعداد/.test(rawTxt)) return 'missed';
-    // 1) لون إطار المربع (أوضح مؤشر في واجهة مدرستي)
+    const t = nrm(toLatinDigits(rawTxt));
+    if (/لميتم(اعداد|تحضير)|غيرمحضر|لمتحضر|لميحضر/.test(t)) return 'missed';
+    if (/بانتظار(التحضير|الاعداد)/.test(t)) return 'pending';
+    if (/تم(اعداد|تحضير)(الدرس|الحصه)?|محضره?(?!ين)/.test(t)) return 'prepared';
+    // لون إطار المربع أو الأيقونة (مع تجاهل شارات الحضور حتى لا تُحسب كتحضير)
     const pool = [box];
-    box.querySelectorAll('*').forEach((e, i) => { if (i < 40) pool.push(e); });
+    box.querySelectorAll('*').forEach((e, i) => { if (i < 40 && !isAttNode(e, box)) pool.push(e); });
     let a = box.parentElement; for (let i = 0; i < 2 && a; i++, a = a.parentElement) pool.push(a);
     const votes = {};
     for (const el of pool) {
@@ -1481,16 +1566,16 @@
     }
     let best = null;
     Object.keys(votes).forEach(k => { if (!best || votes[k] > votes[best]) best = k; });
-    // 2) لون الأيقونة (svg) إن لم يوجد إطار ملوّن
     if (!best) {
       box.querySelectorAll('svg, svg *, i, img').forEach(e => {
+        if (isAttNode(e, box)) return;
         const st = getComputedStyle(e);
         const k = hueClass(parseRGB(st.fill && st.fill !== 'none' ? st.fill : st.color));
         if (k) votes[k] = (votes[k] || 0) + 1;
       });
       Object.keys(votes).forEach(k => { if (!best || votes[k] > votes[best]) best = k; });
     }
-    if (best === 'green') return 'prepared';
+    if (best === 'green') return (votes.green || 0) >= 2 ? 'prepared' : 'pending';
     if (best === 'orange' || best === 'red') return 'missed';
     if (best === 'purple') return 'active';
     return 'pending';
@@ -1579,7 +1664,7 @@
 
       const lines = String(cell.innerText || cell.textContent || '').split('\n').map(s => s.trim()).filter(Boolean);
       const rawTxt = lines.join(' ');
-      const attendanceDone = /تم\s*رصد\s*الحضور/.test(rawTxt);
+      const attendanceDone = parseAttendanceDone(rawTxt);
       const gm = toLatinDigits(rawTxt).match(GRADE_RE);
       const gradeLine = lines.find(l => GRADE_RE.test(l)) || '';
       const subjLine = lines.find(l => l !== gradeLine && !/رصد\s*الحضور/.test(l) && !GRADE_RE.test(l) && /[ء-ي]/.test(l)) || '';
@@ -1607,7 +1692,7 @@
       extracted = g.map(x => x.slot);
       const pm = safeParse(getState(K_PREPMAP), {});
       const wk = currentWeekKey();
-      extracted.forEach(s => { if (!s.lessonPrepared && s.status !== 'missed' && pm[wk + '|' + s.id]) { s.lessonPrepared = true; s.status = 'prepared'; } });
+      extracted.forEach(s => { if (!s.lessonPrepared && s.status !== 'missed' && prepRecent(pm, wk + '|' + s.id)) { s.lessonPrepared = true; s.status = 'prepared'; } });
       liveSlots = extracted;
       setState(K_LIVE_SLOTS, JSON.stringify(liveSlots));
     } else {
@@ -1625,69 +1710,126 @@
   }
   const clickTargetOf = (cell) => cell.querySelector('a[href], button') || cell;
 
-  // ---------- أسهم التنقل بين الأسابيع ----------
-  function findWeekArrows() {
-    const re = /14\d{2}\/\d{2}\/\d{2}\s*[-–—]\s*14\d{2}\/\d{2}\/\d{2}/;
-    let rangeEl = null;
-    for (const el of document.querySelectorAll('div,span,p,b,strong,h4,h5')) {
-      if (el.children.length > 3 || inApp(el) || (el.textContent || '').length > 60) continue;
-      if (re.test((el.textContent || '').replace(/\s+/g, ' ')) && isVisible(el)) { rangeEl = el; break; }
-    }
-    if (!rangeEl) return null;
-    const rr = rangeEl.getBoundingClientRect();
-    const cy = rr.top + rr.height / 2, cx = rr.left + rr.width / 2;
-    const found = [];
-    document.querySelectorAll('button,a,[role="button"],svg,i,img,span,div').forEach(el => {
-      if (inApp(el) || el === rangeEl || rangeEl.contains(el) || el.contains(rangeEl)) return;
-      const t = (el.textContent || '').trim();
-      if (t.length > 2) return;
-      if (!isVisible(el)) return;
-      const r = el.getBoundingClientRect();
-      if (r.width > 90 || r.height > 90) return;
-      const ey = r.top + r.height / 2, ex = r.left + r.width / 2;
-      if (Math.abs(ey - cy) > 40 || Math.abs(ex - cx) > 380) return;
-      const clickable = el.closest('button,a,[role="button"]') || el;
-      if (!found.includes(clickable)) found.push(clickable);
-    });
-    const uniq = found.filter(a => !found.some(b => b !== a && a.contains(b)));
-    if (uniq.length < 2) return null;
-    uniq.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-    return { left: uniq[0], right: uniq[uniq.length - 1] };
-  }
-  function clickWeekArrow(direction) {
-    const inv = getState('td_v5_arrow_inv') === '1';
-    const arrows = findWeekArrows();
-    const before = (syncRealWeekDateFromMadrasati() || {}).rawStart || '';
-    if (!arrows) {
-      const btn = findBtn(direction === 'prev' ? ['الأسبوع السابق', 'السابق'] : ['الأسبوع التالي', 'التالي']);
-      if (btn) { hardClick(btn); setTimeout(() => { scrapeSchedule(); renderDashboard(); }, 1500); return true; }
-      showToast('افتح الجدول الأسبوعي في مدرستي للتنقل بين الأسابيع', 'warn');
-      return false;
-    }
-    // في الواجهة العربية: السهم الأيمن = الأسبوع السابق
-    const wantRight = (direction === 'prev') !== inv;
-    hardClick(wantRight ? arrows.right : arrows.left);
-    (async () => {
-      const ok = await waitUntilFree(() => { const r = syncRealWeekDateFromMadrasati(); return r && r.rawStart !== before ? r : null; }, 6000);
-      if (ok) {
-        const wentForward = ok.rawStart > before;
-        if ((direction === 'prev') === wentForward) {
-          // الاتجاه معكوس: صحّحه وتذكّره
-          setState('td_v5_arrow_inv', inv ? null : '1');
-          hardClick(wantRight ? arrows.left : arrows.right);
-          await sleep(900);
-          hardClick(wantRight ? arrows.left : arrows.right);
-        }
-      }
-      await sleep(1200);
-      scrapeSchedule(); renderDashboard();
-    })();
-    return true;
-  }
+  // ---------- أسهم التنقل بين الأسابيع (مزامنة فعلية مع مدرستي) ----------
   async function waitUntilFree(fn, timeout) {
     const t0 = Date.now();
     while (Date.now() - t0 < timeout) { let v = null; try { v = fn(); } catch (e) {} if (v) return v; await sleep(150); }
     return null;
+  }
+  const metaOf = (el) => [el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('class'), el.id, el.getAttribute('data-testid'), el.getAttribute('alt'), el.innerText]
+    .filter(Boolean).join(' ').toLowerCase();
+  const isPrevMeta = (m) => /prev|previous|السابق|الماضي/.test(m);
+  const isNextMeta = (m) => /next|التالي|التالى|القادم/.test(m);
+
+  function findWeekArrows() {
+    const real = syncRealWeekDateFromMadrasati(true);
+    if (!real || !real.el) return null;
+    const rangeEl = real.el;
+    const rr = rangeEl.getBoundingClientRect();
+    const cx = rr.left + rr.width / 2, cy = rr.top + rr.height / 2;
+    const sel = 'button,a,[role="button"],[tabindex],svg,i,img,span,div,li';
+    let node = rangeEl;
+    for (let up = 0; up < 6 && node.parentElement; up++) {
+      node = node.parentElement;
+      const nr = node.getBoundingClientRect();
+      if (nr.width > window.innerWidth * 0.97 && nr.height > 260) break;
+      const found = [];
+      node.querySelectorAll(sel).forEach(el => {
+        if (inApp(el) || el === rangeEl || rangeEl.contains(el) || el.contains(rangeEl)) return;
+        if (!isVisible(el)) return;
+        const r = el.getBoundingClientRect();
+        if (r.width > 90 || r.height > 90) return;
+        if (Math.abs(r.top + r.height / 2 - cy) > 50) return;
+        const t = (el.textContent || '').trim();
+        const m = metaOf(el);
+        const hasGlyph = t.length > 0 || el.matches('svg,i,img') || !!el.querySelector('svg,i,img');
+        const looksArrow = (t.length <= 3 && hasGlyph) || isPrevMeta(m) || isNextMeta(m) || /arrow|chevron/.test(m);
+        if (!looksArrow) return;
+        if (extractHijriDates(t).length) return;
+        const clickable = el.closest('button,a,[role="button"],[tabindex]') || el;
+        if (!found.includes(clickable)) found.push(clickable);
+      });
+      const uniq = found.filter(a => !found.some(b => b !== a && a.contains(b)));
+      if (uniq.length < 2) continue;
+      const byPrev = uniq.find(e => isPrevMeta(metaOf(e)));
+      const byNext = uniq.find(e => isNextMeta(metaOf(e)));
+      if (byPrev && byNext && byPrev !== byNext) return { prev: byPrev, next: byNext, geo: false };
+      const withX = uniq.map(e => { const r = e.getBoundingClientRect(); return { e, x: r.left + r.width / 2 }; });
+      const L = withX.filter(o => o.x < cx).sort((a, b) => b.x - a.x)[0];
+      const R = withX.filter(o => o.x >= cx).sort((a, b) => a.x - b.x)[0];
+      let left, right;
+      if (L && R) { left = L.e; right = R.e; }
+      else { withX.sort((a, b) => a.x - b.x); left = withX[0].e; right = withX[withX.length - 1].e; }
+      // الواجهة العربية: السهم الأيمن = الأسبوع السابق (ويُصحَّح تلقائياً ويُتذكَّر إن كان معكوساً)
+      const inv = getState('td_v5_arrow_inv') === '1';
+      const rightIsPrev = !inv;
+      return { prev: rightIsPrev ? right : left, next: rightIsPrev ? left : right, geo: true };
+    }
+    return null;
+  }
+  let navBusy = false;
+  async function stepWeek(direction) {
+    const rangeChanged = (before) => { const x = syncRealWeekDateFromMadrasati(true); return x && x.rawStart !== before ? x : null; };
+    const clickAndWait = async (el, before) => {
+      hardClick(el);
+      let r = await waitUntilFree(() => rangeChanged(before), 2600);
+      if (r) return r;
+      try { el.click(); } catch (e) {}
+      r = await waitUntilFree(() => rangeChanged(before), 2600);
+      if (r) return r;
+      const inner = el.querySelector && el.querySelector('svg,i,img,span');
+      if (inner) { hardClick(inner); r = await waitUntilFree(() => rangeChanged(before), 2600); }
+      return r;
+    };
+    let real = syncRealWeekDateFromMadrasati(true);
+    let arrows = real ? findWeekArrows() : null;
+    if (!arrows) {
+      const wk = findBtn(['الجدول الأسبوعي'], { exact: true });
+      if (wk) { hardClick(wk); await sleep(1800); real = syncRealWeekDateFromMadrasati(true); arrows = real ? findWeekArrows() : null; }
+    }
+    if (!real) return { ok: false, why: 'norange' };
+    if (!arrows) return { ok: false, why: 'noarrows' };
+    const before = real.rawStart;
+    const first = direction === 'prev' ? arrows.prev : arrows.next;
+    let r = await clickAndWait(first, before);
+    if (!r) return { ok: false, why: 'noresponse' };
+    const wentForward = r.rawStart > before;
+    if ((direction === 'prev') === wentForward) {
+      // الاتجاه معكوس: تعلّمه، ثم ارجع خطوة وتقدم خطوة في الاتجاه الصحيح
+      if (arrows.geo) { const inv = getState('td_v5_arrow_inv') === '1'; setState('td_v5_arrow_inv', inv ? null : '1'); }
+      for (let i = 0; i < 2; i++) {
+        const cur = (syncRealWeekDateFromMadrasati(true) || {}).rawStart || '';
+        const a2 = findWeekArrows();
+        if (!a2) break;
+        const el = a2[direction];
+        const rr = await clickAndWait(el, cur);
+        if (!rr) break;
+      }
+    }
+    return { ok: true };
+  }
+  async function clickWeekArrow(direction) {
+    if (navBusy) return false;
+    navBusy = true;
+    showToast('جاري الانتقال في مدرستي…', 'info');
+    try {
+      let res = await stepWeek(direction);
+      if (!res.ok && res.why === 'norange') {
+        const btn = findBtn(direction === 'prev' ? ['الأسبوع السابق', 'السابق'] : ['الأسبوع التالي', 'التالي']);
+        if (btn) { hardClick(btn); await sleep(1500); res = { ok: true }; }
+      }
+      if (!res.ok) {
+        showToast(res.why === 'noarrows' ? 'وجدت الأسبوع لكن لم أجد أسهم التنقل في مدرستي — حدّثت الجدول فقط'
+          : res.why === 'noresponse' ? 'ضغطت السهم في مدرستي لكنه لم يستجب، جرّب مرة أخرى'
+          : 'لم أجد شريط الأسبوع في مدرستي. افتح "الجدول الأسبوعي" ثم أعد المحاولة', 'warn');
+      }
+      await sleep(1300);
+      scrapeSchedule(); renderDashboard();
+      await sleep(1700);
+      scrapeSchedule(); renderDashboard();
+      if (res.ok) showToast('تمت مزامنة الأسبوع مع مدرستي', 'success');
+      return res.ok;
+    } finally { navBusy = false; }
   }
 
   // ---------- المزامنة التلقائية مع جدول مدرستي ----------
@@ -1699,7 +1841,11 @@
     }
     return false;
   }
-  function tryOpenSchedule() {
+  function tryOpenSchedule(manual) {
+    if (isSchoolSelectionPage()) {
+      if (manual) showToast('اختر المدرسة وادخل إليها أولاً، وبعدها تقرأ الأداة الأسبوع والجدول تلقائياً', 'warn');
+      return;
+    }
     if (ssGet(K_MANUAL_LOCK) === 'minimized' && !importRequested) return;
     if (isLessonPrepPage() || Date.now() - lastOpenAt < 6000) return;
     const n = Number(ssGet('td_auto_nav') || 0);
@@ -1715,17 +1861,18 @@
     }
     if (target) { lastOpenAt = Date.now(); ssSet('td_auto_nav', String(n + 1)); hardClick(target); }
   }
-  function autoSyncTick() {
+  function autoSyncTick(fast) {
     if (getState(K_PREP_BUSY) === '1' || document.hidden) return;
-    if (Date.now() - lastTick < 2200) return;
+    if (Date.now() - lastTick < (fast ? 1200 : 2200)) return;
     lastTick = Date.now();
     const g = gridScan(true);
     if (g) {
-      const range = syncRealWeekDateFromMadrasati();
+      const range = syncRealWeekDateFromMadrasati(true);
       const sig = (range ? range.rawStart : '') + '|' + JSON.stringify(g.map(x => [x.slot.id, x.slot.status, x.slot.attendanceDone]));
       if (sig !== lastSig) { lastSig = sig; scrapeSchedule(); renderDashboard(); }
       return;
     }
+    if (isSchoolSelectionPage()) return;
     if (getCfg().autoOpenSchedule !== false) tryOpenSchedule();
   }
 
@@ -1789,7 +1936,7 @@
             '<button type="button" id="td-late-cancel" style="border:1px solid ' + p.red + ';background:' + p.surface + ';color:' + p.red + ';border-radius:9px;padding:10px 14px;font-weight:700;font-size:13px;cursor:pointer;">إلغاء</button>' +
           '</div>' +
         '</div>';
-      document.body.appendChild(d);
+      mountOverlay(d);
       const ta = d.querySelector('#td-late-text');
       d.querySelectorAll('[data-late]').forEach(b => b.onclick = () => { ta.value = LATE_REASONS[b.getAttribute('data-late')]; ta.dataset.key = b.getAttribute('data-late'); });
       ta.addEventListener('input', () => { ta.dataset.key = ''; });
@@ -2127,8 +2274,8 @@
     if (!pane) {
       pane = document.createElement('div');
       pane.id = 'td-att-panel';
-      pane.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:10px;font-family:Tajawal,Segoe UI,sans-serif;direction:rtl;';
-      document.body.appendChild(pane);
+      pane.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:10px;font-family:Tajawal,Segoe UI,sans-serif;direction:rtl;';
+      mountOverlay(pane);
       pane.addEventListener('click', (e) => {
         const el = e.target.closest('[data-att]'); if (!el) return;
         const cur = getAtt(); if (!cur) return;
@@ -2143,7 +2290,7 @@
       });
     }
     const slot = liveSlots.find(s => s.id === a.slotId) || {};
-    const title = 'الحضور والتحفيز — ' + (slot.subjectName || '') + ' · ' + (slot.gradeName || '') + ' ' + (slot.sectionCode || '');
+    const title = 'تحضير الطلاب — ' + (slot.subjectName || '') + ' · ' + (slot.gradeName || '') + ' ' + (slot.sectionCode || '');
     const kinds = (a.kinds && a.kinds.length) ? a.kinds : ['present', 'absent'];
     const counts = { present: 0, absent: 0 };
     (a.students || []).forEach(s => { if (counts[s.status] !== undefined) counts[s.status]++; });
@@ -2242,7 +2389,7 @@
           '</div>' +
           '<div style="font-weight:700;font-size:12.5px;color:' + p.text + ';">' + escHtml(s.subjectName) + '</div>' +
           '<div style="font-size:11px;color:' + p.muted + ';">' + escHtml(s.gradeName) + ' · ' + escHtml(s.sectionCode) + '</div>' +
-          '<div style="font-size:10.5px;color:' + (s.attendanceDone ? p.ok : p.muted) + ';">' + (s.attendanceDone ? '✔ تم رصد الحضور' : 'الحضور: لم يُرصد') + '</div>' +
+          '<div style="font-size:10.5px;color:' + (s.attendanceDone ? p.ok : p.muted) + ';">' + (s.attendanceDone ? '✔ تم تحضير الطلاب في مدرستي' : 'تحضير الطلاب: لم يتم بعد') + '</div>' +
           '<div style="font-size:10.5px;color:' + (isHol ? p.warn : p.brandDark) + ';">' + escHtml(isHol ? cm.label : (cm.rule ? ('الدرس: ' + cm.rule.lessonName) : 'وضع تسلسلي')) + '</div>' +
           '<div style="display:flex;gap:4px;margin-top:2px;">' +
             '<button data-action="prepare-slot" data-slot-id="' + escHtml(s.id) + '" type="button"' + (isHol ? ' disabled' : '') + ' style="flex:1;background:' + (s.lessonPrepared ? p.surfaceSoft : p.brand) + ';color:' + (s.lessonPrepared ? p.brandDark : '#fff') + ';border:' + (s.lessonPrepared ? '1px solid ' + p.border : 'none') + ';border-radius:7px;padding:6px 4px;font-size:11px;font-weight:700;cursor:pointer;">' + (isHol ? 'إجازة' : s.lessonPrepared ? 'تعديل' : 'تحضير') + '</button>' +
@@ -2251,7 +2398,7 @@
               templates.map(t => '<option value="' + escHtml(t.id) + '">' + escHtml(t.name) + '</option>').join('') +
             '</select>' : '') +
           '</div>' +
-          '<button data-action="attendance" data-slot-id="' + escHtml(s.id) + '" type="button" style="border:1px solid ' + p.ok + ';background:' + p.okSoft + ';color:' + p.ok + ';border-radius:7px;padding:5px 4px;font-size:11px;font-weight:700;cursor:pointer;">الحضور والتحفيز</button>' +
+          '<button data-action="attendance" data-slot-id="' + escHtml(s.id) + '" type="button" style="border:1px solid ' + p.ok + ';background:' + p.okSoft + ';color:' + p.ok + ';border-radius:7px;padding:5px 4px;font-size:11px;font-weight:700;cursor:pointer;">' + (s.attendanceDone ? '✔ ' : '') + 'تحضير الطلاب في مدرستي</button>' +
         '</div>';
       }).join('') : '<div style="font-size:11.5px;color:' + p.muted + ';text-align:center;padding:12px 4px;">' + (total ? 'لا توجد حصص' : 'جاري قراءة الجدول من مدرستي…') + '</div>';
 
@@ -2423,8 +2570,9 @@
       mini.style.display = 'none';
       full.style.display = 'flex';
       const p = palette();
-      app.style.cssText = 'position:fixed;inset:1.5dvh 1.5vw;z-index:2147483647;border-radius:14px;background:' + p.surface + ';border:1px solid ' + p.border + ';box-shadow:0 18px 46px rgba(15,23,42,0.25);font-family:Tajawal,Segoe UI,sans-serif;direction:rtl;display:flex;flex-direction:column;overflow:hidden;';
+      app.style.cssText = 'position:fixed;inset:1.5dvh 1.5vw;z-index:2147483000;border-radius:14px;background:' + p.surface + ';border:1px solid ' + p.border + ';box-shadow:0 18px 46px rgba(15,23,42,0.25);font-family:Tajawal,Segoe UI,sans-serif;direction:rtl;display:flex;flex-direction:column;overflow:hidden;';
     }
+      remountOverlays();
   }
 
   function buildUI() {
@@ -2443,7 +2591,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 5.3</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 5.4</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الجدول</button>' +
             '<button data-tab="templates" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">القوالب</button>' +
@@ -2515,7 +2663,7 @@
       else if (act === 'nav-next') { clickWeekArrow('next'); }
       else if (act === 'attendance') { startAttendance(el.getAttribute('data-slot-id')); }
       else if (act === 'stop-run') { abortRun('تم إيقاف الأتمتة', 'warn', true); }
-      else if (act === 'sync-schedule') { const l = scrapeSchedule(); showToast(l.length ? 'تم استيراد ' + l.length + ' حصة' : 'لم أجد الجدول — جاري فتحه…', l.length ? 'success' : 'warn'); if (!l.length) { requestImport(); tryOpenSchedule(); } renderDashboard(); }
+      else if (act === 'sync-schedule') { const l = scrapeSchedule(); showToast(l.length ? 'تم استيراد ' + l.length + ' حصة' : 'لم أجد الجدول — جاري فتحه…', l.length ? 'success' : 'warn'); if (!l.length) { requestImport(); tryOpenSchedule(true); } renderDashboard(); }
       else if (act === 'prepare-slot') { startSlotPreparation(el.getAttribute('data-slot-id'), null); }
       else if (act === 'select-unprepared') { saveSelectedIds(liveSlots.filter(s => !s.lessonPrepared).map(s => s.id)); renderDashboard(); }
       else if (act === 'batch-run') {
@@ -2588,6 +2736,13 @@
   }
 
   buildUI();
+  try {
+    let mt = null;
+    new MutationObserver(() => {
+      if (mt) return;
+      mt = setTimeout(() => { mt = null; try { autoSyncTick(true); } catch (e) {} }, 700);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  } catch (e) {}
   setInterval(() => {
     try {
       buildUI();
