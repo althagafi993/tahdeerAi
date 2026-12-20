@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      5.2
+// @version      5.3
 // @description  الإصدار 5.0: تحضير تلقائي حسب توزيع المنهج الأسبوعي واليومي والتقويم الدراسي (مكة/جدة/الطائف/المدينة أو باقي المناطق)، قوالب قابلة للتكرار، تحضير دفعي، ومعاينة قبل الحفظ.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -376,6 +376,9 @@
   const K_CURRENT_SLOT = 'td_v5_current_slot';
   const K_ACTIVE_STEP = 'td_v5_active_step';
 
+  const ssGet = (k) => { try { return sessionStorage.getItem(k); } catch (e) { return null; } };
+  const ssSet = (k, v) => { try { if (v === null || v === undefined) sessionStorage.removeItem(k); else sessionStorage.setItem(k, String(v)); } catch (e) {} };
+  const K_UI_MODE = 'td_v5_ui_mode';
   const sleep = (ms) => new Promise(res => setTimeout(res, ms));
   const safeParse = (raw, fb) => {
     try {
@@ -1439,7 +1442,7 @@
   const GRADE_RE_G = new RegExp(GRADE_RE.source, 'g');
   const toLatinDigits = (s) => String(s || '').replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
   let gridCache = { t: 0, val: null };
-  let lastSig = '', lastTick = 0, openTries = 0, lastOpenAt = 0, lastOpenUrl = '', attBusy = false;
+  let importRequested = false, pendingSig = '', lastSig = '', lastTick = 0, openTries = 0, lastOpenAt = 0, lastOpenUrl = '', attBusy = false;
 
   function parseRGB(s) {
     const m = String(s || '').match(/rgba?\(([^)]+)\)/);
@@ -1688,12 +1691,29 @@
   }
 
   // ---------- المزامنة التلقائية مع جدول مدرستي ----------
+  function requestImport() { importRequested = true; ssSet('td_auto_nav', '0'); lastOpenAt = 0; }
+  function dailyViewActive() {
+    for (const el of document.querySelectorAll('div,span,p,h2,h3,h4')) {
+      if (el.children.length > 1 || inApp(el)) continue;
+      if (nrm(txt(el)) === 'اليومالحالي' && isVisible(el)) return true;
+    }
+    return false;
+  }
   function tryOpenSchedule() {
-    if (location.href !== lastOpenUrl) { lastOpenUrl = location.href; openTries = 0; }
-    if (isLessonPrepPage() || openTries >= 4 || Date.now() - lastOpenAt < 5000) return;
-    const weekly = findBtn(['الجدول الأسبوعي'], { exact: true });
-    const target = weekly || findScheduleLink();
-    if (target) { lastOpenAt = Date.now(); openTries++; hardClick(target); }
+    if (ssGet(K_MANUAL_LOCK) === 'minimized' && !importRequested) return;
+    if (isLessonPrepPage() || Date.now() - lastOpenAt < 6000) return;
+    const n = Number(ssGet('td_auto_nav') || 0);
+    if (n >= 3) return;
+    const weeklyBtn = findBtn(['الجدول الأسبوعي'], { exact: true });
+    const dailyBtn = findBtn(['الجدول اليومي'], { exact: true });
+    let target = null;
+    if (weeklyBtn || dailyBtn) {
+      // نحن داخل صفحة الجدول: لا نلمس شيئاً أثناء التحميل، ونبدّل للأسبوعي فقط إذا كان العرض يومياً
+      if (dailyViewActive() && weeklyBtn) target = weeklyBtn;
+    } else {
+      target = findScheduleLink();
+    }
+    if (target) { lastOpenAt = Date.now(); ssSet('td_auto_nav', String(n + 1)); hardClick(target); }
   }
   function autoSyncTick() {
     if (getState(K_PREP_BUSY) === '1' || document.hidden) return;
@@ -2390,6 +2410,7 @@
     const mini = document.getElementById('td-mini-card');
     const full = document.getElementById('td-full-wrap');
     if (!app || !mini || !full) return;
+    ssSet(K_UI_MODE, mode === 'minimized' ? 'minimized' : 'full');
     const pos = getCfg().miniPosition === 'left' ? 'left:14px;right:auto;' : 'right:14px;left:auto;';
     const fab = document.getElementById('td-fab-min');
     if (fab) fab.style.display = mode === 'minimized' ? 'none' : 'block';
@@ -2409,18 +2430,20 @@
   function buildUI() {
     if (!document.body || document.getElementById('td-app')) return;
     const p = palette();
-    const lock = getState(K_MANUAL_LOCK);
-    const startFull = lock ? lock === 'full' : isTeacherDashboardReady();
+    const startFull = (ssGet(K_UI_MODE) || 'minimized') === 'full';
     const app = document.createElement('div');
     app.id = 'td-app';
     app.innerHTML =
-      '<div id="td-mini-card" data-action="expand-app" style="display:none;align-items:center;gap:10px;padding:9px 14px;cursor:pointer;">' +
-        '<div style="font-weight:700;font-size:13px;">تحضير الدروس 5.2</div>' +
-        '<button data-action="expand-app" type="button" style="background:#fff;color:#0369a1;border:none;border-radius:7px;padding:4px 10px;font-weight:700;font-size:12px;cursor:pointer;">فتح</button>' +
+      '<div id="td-mini-card" data-action="expand-app" style="display:none;align-items:center;gap:8px;padding:6px 8px 6px 10px;cursor:pointer;">' +
+        '<div style="display:flex;flex-direction:column;line-height:1.25;">' +
+          '<span style="font-weight:800;font-size:12.5px;">تحضير الدروس</span>' +
+          '<span style="font-size:8.5px;opacity:.85;">تصميم عبد الرحمن الثقفي</span>' +
+        '</div>' +
+        '<button data-action="expand-app" type="button" title="فتح الأداة" style="background:#fff;color:#0369a1;border:none;border-radius:50%;width:26px;height:26px;font-weight:800;font-size:17px;line-height:1;cursor:pointer;">+</button>' +
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 5.2</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 5.3</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الجدول</button>' +
             '<button data-tab="templates" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">القوالب</button>' +
@@ -2441,7 +2464,7 @@
     if (!document.getElementById('td-fab-min')) {
       const fab = document.createElement('button');
       fab.id = 'td-fab-min'; fab.type = 'button'; fab.title = 'تصغير الأداة'; fab.textContent = '—';
-      fab.onclick = () => { setState(K_MANUAL_LOCK, 'minimized'); applyUiMode('minimized'); };
+      fab.onclick = () => { ssSet(K_MANUAL_LOCK, 'minimized'); applyUiMode('minimized'); };
       document.body.appendChild(fab);
     }
     document.body.appendChild(app);
@@ -2486,13 +2509,13 @@
       const el = e.target.closest('[data-action]');
       if (!el) return;
       const act = el.getAttribute('data-action');
-      if (act === 'expand-app') { setState(K_MANUAL_LOCK, 'full'); applyUiMode('full'); }
-      else if (act === 'minimize-app') { setState(K_MANUAL_LOCK, 'minimized'); applyUiMode('minimized'); }
+      if (act === 'expand-app') { ssSet(K_MANUAL_LOCK, 'full'); applyUiMode('full'); requestImport(); }
+      else if (act === 'minimize-app') { ssSet(K_MANUAL_LOCK, 'minimized'); applyUiMode('minimized'); }
       else if (act === 'nav-prev') { clickWeekArrow('prev'); }
       else if (act === 'nav-next') { clickWeekArrow('next'); }
       else if (act === 'attendance') { startAttendance(el.getAttribute('data-slot-id')); }
       else if (act === 'stop-run') { abortRun('تم إيقاف الأتمتة', 'warn', true); }
-      else if (act === 'sync-schedule') { const l = scrapeSchedule(); showToast(l.length ? 'تم استيراد ' + l.length + ' حصة' : 'لم أجد الجدول — جاري فتحه…', l.length ? 'success' : 'warn'); if (!l.length) tryOpenSchedule(); renderDashboard(); }
+      else if (act === 'sync-schedule') { const l = scrapeSchedule(); showToast(l.length ? 'تم استيراد ' + l.length + ' حصة' : 'لم أجد الجدول — جاري فتحه…', l.length ? 'success' : 'warn'); if (!l.length) { requestImport(); tryOpenSchedule(); } renderDashboard(); }
       else if (act === 'prepare-slot') { startSlotPreparation(el.getAttribute('data-slot-id'), null); }
       else if (act === 'select-unprepared') { saveSelectedIds(liveSlots.filter(s => !s.lessonPrepared).map(s => s.id)); renderDashboard(); }
       else if (act === 'batch-run') {
@@ -2559,7 +2582,7 @@
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((msg) => {
       if (!msg || !msg.type) return;
-      if (msg.type === 'TD_OPEN_PANEL') { setState(K_MANUAL_LOCK, 'full'); applyUiMode('full'); if (msg.tab) { activeTab = msg.tab; setState(K_TAB, activeTab); renderDashboard(); } }
+      if (msg.type === 'TD_OPEN_PANEL') { ssSet(K_MANUAL_LOCK, 'full'); applyUiMode('full'); if (msg.tab) { activeTab = msg.tab; setState(K_TAB, activeTab); renderDashboard(); } }
       if (msg.type === 'TD_SYNC') { scrapeSchedule(); renderDashboard(); }
     });
   }
@@ -2572,9 +2595,6 @@
       renderRunBanner();
       autoSyncTick();
       attendanceTick();
-      if (!busy && isLessonPrepPage() && getState(K_MANUAL_LOCK) !== 'full') {
-        applyUiMode('minimized');
-      }
       handleLessonPrepFlow();
     } catch (e) {}
   }, 950);
