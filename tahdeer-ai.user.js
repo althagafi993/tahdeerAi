@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      5.6
+// @version      5.7
 // @description  الإصدار 5.0: تحضير تلقائي حسب توزيع المنهج الأسبوعي واليومي والتقويم الدراسي (مكة/جدة/الطائف/المدينة أو باقي المناطق)، قوالب قابلة للتكرار، تحضير دفعي، ومعاينة قبل الحفظ.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -2311,6 +2311,26 @@
     });
     return cands.find(el => el.parentElement && Array.from(el.parentElement.children).filter(c => all.includes(nrm(txt(c)))).length >= 4) || null;
   }
+  // بعد الإرسال لا يُطلب أي إجراء آخر: نُنهي العملية بنجاح حتى لو غادرت مدرستي صفحة الكشف
+  function finalizeAttendance(a, kind) {
+    const wk = a.weekStart || currentWeekKey();
+    if (kind === 'approval') {
+      const sent = safeParse(getState('td_v5_att_sent'), {});
+      sent[wk + '|' + a.slotId] = Date.now();
+      setState('td_v5_att_sent', JSON.stringify(sent));
+    } else {
+      const live = liveSlots.find(x => x.id === a.slotId);
+      if (live) { live.attendanceDone = true; setState(K_LIVE_SLOTS, JSON.stringify(liveSlots)); }
+    }
+    try {
+      const motiv = safeParse(getState('td_v5_motiv'), {});
+      motiv[wk + '|' + a.slotId] = (a.students || []).map(x => [x.name, x.star]);
+      setState('td_v5_motiv', JSON.stringify(motiv));
+    } catch (e) {}
+    lastSig = '';
+    setAtt(null); renderAttPanel(); renderDashboard();
+    showToast(kind === 'approval' ? 'تم الإرسال إلى قائد المدرسة للموافقة' : 'تم حفظ الحضور في مدرستي', 'success');
+  }
   async function attendanceTick() {
     const a = getAtt();
     if (!a || attBusy || getState(K_PREP_BUSY) === '1') return;
@@ -2369,45 +2389,49 @@
         }
       } else if (a.phase === 'apply') {
         const rows = scrapeStudentRows();
-        let changed = 0;
-        for (const s of a.students) {
-          const r = rows.find(x => nrm(x.name) === nrm(s.name));
+        if (a.submitted) {
+          if (!rows.length) { finalizeAttendance(a, a.submitted); return; }
+          if (Date.now() - (a.submittedAt || 0) < 9000) return;
+          a.phase = 'edit'; a.submitted = null; setAtt(a); renderAttPanel();
+          showToast('لم أتأكد من الإرسال — راجع صفحة مدرستي', 'warn');
+          return;
+        }
+        for (const st of a.students) {
+          const r = rows.find(x => nrm(x.name) === nrm(st.name));
           if (!r) continue;
-          if (r.ctrls[s.status] && r.status !== s.status) { hardClick(r.ctrls[s.status]); changed++; await sleep(110); }
-          if (r.stars && s.star !== r.stars.filled) {
-            const n = s.star > 0 ? s.star : r.stars.filled;
-            if (n > 0) { hardClick(r.stars.els[n - 1]); changed++; await sleep(110); }
+          if (r.ctrls[st.status] && r.status !== st.status) { hardClick(r.ctrls[st.status]); await sleep(110); }
+          if (r.stars && st.star !== r.stars.filled) {
+            const n = st.star > 0 ? st.star : r.stars.filled;
+            if (n > 0) { hardClick(r.stars.els[n - 1]); await sleep(110); }
           }
         }
         await sleep(400);
         const cfg = getCfg();
-        const btn = findBtn(['حفظ', 'حفظ الحضور', 'حفظ الرصد', 'حفظ التحضير'], { exact: true }) || findBtn(['إرسال للموافقة', 'ارسال للموافقة'], { exact: true });
+        const saveBtn = findBtn(['حفظ', 'حفظ الحضور', 'حفظ الرصد', 'حفظ التحضير'], { exact: true });
+        const apprBtn = findBtn(['إرسال للموافقة', 'ارسال للموافقة'], { exact: true });
+        const btn = saveBtn || apprBtn;
         if (!btn) {
           a.phase = 'edit'; setAtt(a); renderAttPanel();
           showToast('لم أجد زر الحفظ أو الإرسال في مدرستي', 'error');
           return;
         }
+        a.submitted = saveBtn ? 'save' : 'approval'; a.submittedAt = Date.now(); setAtt(a);
         hardClick(btn);
         await sleep(900);
         const dlg = await waitUntilFree(() => findLateDialog(), 3500);
         if (dlg) {
           const ok = await handleLateReason(dlg, cfg, { noGuard: true, doneFn: () => !findLateDialog() });
           if (!ok) {
-            a.phase = 'edit'; setAtt(a); renderAttPanel();
+            a.submitted = null; a.phase = 'edit'; setAtt(a); renderAttPanel();
             showToast('لم يُرسل الرصد', 'warn');
             return;
           }
+          a.submitted = 'approval'; setAtt(a);
         }
         await sleep(800);
         const er = findErrorToast();
-        if (er) { a.phase = 'edit'; setAtt(a); renderAttPanel(); showToast('رسالة مدرستي: ' + er.text, 'error'); return; }
-        const motiv = safeParse(getState('td_v5_motiv'), {});
-        motiv[currentWeekKey() + '|' + a.slotId] = a.students.map(s => [s.name, s.star]);
-        setState('td_v5_motiv', JSON.stringify(motiv));
-        if (slot) { slot.attendanceDone = true; setState(K_LIVE_SLOTS, JSON.stringify(liveSlots)); }
-        lastSig = '';
-        setAtt(null); renderAttPanel(); renderDashboard();
-        showToast(dlg ? 'تم إرسال الرصد للموافقة' : 'تم حفظ الحضور في مدرستي', 'success');
+        if (er) { a.submitted = null; a.phase = 'edit'; setAtt(a); renderAttPanel(); showToast('رسالة مدرستي: ' + er.text, 'error'); return; }
+        finalizeAttendance(a, dlg ? 'approval' : a.submitted);
       }
     } catch (e) { try { console.error('[TD5][att]', e); } catch (x) {} }
     finally { attBusy = false; }
@@ -2521,6 +2545,8 @@
     const real = syncRealWeekDateFromMadrasati();
     const rangeLabel = real ? real.label : (dates['الأحد'] + '  ←  ' + dates['الخميس']);
     const selected = new Set(getSelectedIds());
+    const sentMap = safeParse(getState('td_v5_att_sent'), {});
+    const wkNow = currentWeekKey();
     const templates = getTemplates();
     const total = liveSlots.length;
     const prepared = liveSlots.filter(s => s.lessonPrepared).length;
@@ -2554,6 +2580,7 @@
           '<div style="font-weight:700;font-size:12.5px;color:' + p.text + ';">' + escHtml(s.subjectName) + '</div>' +
           '<div style="font-size:11px;color:' + p.muted + ';">' + escHtml(s.gradeName) + ' · ' + escHtml(s.sectionCode) + '</div>' +
           '<div style="font-size:10.5px;color:' + (s.attendanceDone ? p.ok : p.muted) + ';">' + (s.attendanceDone ? '✔ تم تحضير الطلاب في مدرستي' : 'تحضير الطلاب: لم يتم بعد') + '</div>' +
+          (sentMap[wkNow + '|' + s.id] && !s.attendanceDone ? '<div style="font-size:10.5px;font-weight:700;color:' + p.ok + ';">تم الإرسال إلى قائد المدرسة للموافقة</div>' : '') +
           '<div style="font-size:10.5px;color:' + (isHol ? p.warn : p.brandDark) + ';">' + escHtml(isHol ? cm.label : (cm.rule ? ('الدرس: ' + cm.rule.lessonName) : 'وضع تسلسلي')) + '</div>' +
           '<div style="display:flex;gap:4px;margin-top:2px;">' +
             '<button data-action="prepare-slot" data-slot-id="' + escHtml(s.id) + '" type="button"' + (noPrep ? ' disabled' : '') + ' style="' + (noPrep ? 'opacity:.55;cursor:not-allowed;' : '') + 'flex:1;background:' + (s.lessonPrepared ? p.surfaceSoft : p.brand) + ';color:' + (s.lessonPrepared ? p.brandDark : '#fff') + ';border:' + (s.lessonPrepared ? '1px solid ' + p.border : 'none') + ';border-radius:7px;padding:6px 4px;font-size:11px;font-weight:700;cursor:pointer;">' + (isHol ? 'إجازة' : s.status === 'missed' ? 'غير قابلة' : s.lessonPrepared ? 'تعديل' : 'تحضير') + '</button>' +
@@ -2757,7 +2784,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 5.6</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 5.7</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الجدول</button>' +
             '<button data-tab="templates" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">القوالب</button>' +
