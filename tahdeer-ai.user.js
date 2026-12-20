@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      5.5
+// @version      5.6
 // @description  الإصدار 5.0: تحضير تلقائي حسب توزيع المنهج الأسبوعي واليومي والتقويم الدراسي (مكة/جدة/الطائف/المدينة أو باقي المناطق)، قوالب قابلة للتكرار، تحضير دفعي، ومعاينة قبل الحفظ.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -1930,6 +1930,7 @@
     return false;
   }
   function tryOpenSchedule(manual) {
+    if (getAtt() || isAttendanceFlowPage()) return;
     if (isSchoolSelectionPage()) {
       if (manual) showToast('اختر المدرسة وادخل إليها أولاً، وبعدها تقرأ الأداة الأسبوع والجدول تلقائياً', 'warn');
       return;
@@ -1965,7 +1966,7 @@
       if (!ssGet('td_auto_shown') && ssGet(K_MANUAL_LOCK) !== 'minimized' && !isLessonPrepPage()) { ssSet('td_auto_shown', '1'); applyUiMode('full'); }
       return;
     }
-    if (isSchoolSelectionPage()) return;
+    if (getAtt() || isSchoolSelectionPage()) return;
     if (getCfg().autoOpenSchedule !== false) tryOpenSchedule();
   }
 
@@ -2167,8 +2168,10 @@
     ['excused', 'مستأذن', ['مستأذن', 'بعذر', 'معذور']]
   ];
   function startAttendance(slotId) {
-    if (!liveSlots.find(s => s.id === slotId)) return;
-    setAtt({ slotId, phase: 'open', started: Date.now(), clicked: false, students: [] });
+    const sl = liveSlots.find(s => s.id === slotId);
+    if (!sl) return;
+    const rg = syncRealWeekDateFromMadrasati(true);
+    setAtt({ slotId, slot: sl, weekStart: rg ? rg.rawStart : currentWeekKey(), phase: 'open', started: Date.now(), clicked: false, clickN: 0, students: [], msg: 'جاري التحضير لفتح الحصة…' });
     renderAttPanel();
   }
   function starsOf(row) {
@@ -2251,21 +2254,51 @@
     }
     return { mode, note };
   }
+  let sessPageCache = { t: 0, v: false };
+  function isSessionManagePage() {
+    if (Date.now() - sessPageCache.t < 900) return sessPageCache.v;
+    let v = false;
+    try { v = !!document.body && nrm((document.body.innerText || '').slice(0, 3500)).includes('ادارهالحصص'); } catch (e) {}
+    sessPageCache = { t: Date.now(), v };
+    return v;
+  }
+  function isAttendanceFlowPage() {
+    if (isSessionManagePage()) return true;
+    return !!(findBtn(['عودة'], { exact: true }) && findBtn(['إرسال للموافقة', 'ارسال للموافقة', 'حفظ'], { exact: true }));
+  }
+  function periodOfText(tx) {
+    const n = nrm(toLatinDigits(tx));
+    let best = 0, pos = 1e9;
+    PERIOD_WORDS.forEach(p => { const i = n.indexOf('الحصه' + p[0]); if (i >= 0 && i < pos) { pos = i; best = p[1]; } });
+    if (!best) { const m = n.match(/حصه(\d)/); if (m) best = Number(m[1]); }
+    return best;
+  }
+  function lessonTabs() {
+    return Array.from(document.querySelectorAll('[role="tab"],.nav-tabs a,.nav-tabs button,.nav-link')).filter(e => !inApp(e) && isVisible(e) && (e.textContent || '').trim().length > 2);
+  }
   function findAttBtnForSlot(slot) {
     const btns = Array.from(document.querySelectorAll('button,a,[role="button"]'))
       .filter(b => !inApp(b) && isVisible(b) && nrm(getControlLabel(b)).includes('الحضوروالتحفيز'));
     if (!btns.length) return null;
-    if (btns.length === 1) return btns[0];
-    const re = new RegExp('حصة\\s*' + slot.periodOrder + '(?!\\d)');
+    const countIn = (n) => Array.from(n.querySelectorAll('button,a,[role="button"]')).filter(x => nrm(getControlLabel(x)).includes('الحضوروالتحفيز')).length;
+    let unlabeled = null;
     for (const b of btns) {
       let n = b.parentElement;
-      for (let i = 0; i < 9 && n; i++, n = n.parentElement) {
-        const same = Array.from(n.querySelectorAll('button,a,[role="button"]')).filter(x => nrm(getControlLabel(x)).includes('الحضوروالتحفيز')).length;
-        if (same > 1) break;
-        if (re.test(toLatinDigits(txt(n)))) return b;
+      for (let i = 0; i < 10 && n; i++, n = n.parentElement) {
+        if (countIn(n) > 1) break;
+        const po = periodOfText(txt(n));
+        if (po) { if (po === slot.periodOrder) return b; break; }
+        if (i === 9 || !n.parentElement) unlabeled = unlabeled || b;
       }
     }
-    return null;
+    return (btns.length === 1 && unlabeled) ? unlabeled : null;
+  }
+  function clickSlotCell(cell, n) {
+    const inner = cell.querySelector('a[href],button,[role="button"]');
+    const subj = Array.from(cell.querySelectorAll('div,span,p')).find(e => !e.children.length && (e.textContent || '').trim().length > 1 && !/رصد/.test(e.textContent));
+    const t = [inner || cell, cell, subj || cell][Math.min(n, 2)];
+    hardClick(t);
+    if (n >= 1) { try { t.click(); } catch (e) {} }
   }
   function findDayTab(dayKey) {
     const day = WEEK_DAYS.find(d => d.key === dayKey);
@@ -2288,23 +2321,43 @@
     }
     attBusy = true;
     try {
-      const slot = liveSlots.find(s => s.id === a.slotId);
+      const slot = liveSlots.find(s => s.id === a.slotId) || a.slot;
+      const say = (m) => { if (a.msg !== m) { a.msg = m; setAtt(a); renderAttPanel(); } };
       if (a.phase === 'open' && slot) {
         const btn = findAttBtnForSlot(slot);
-        if (btn) { hardClick(btn); a.phase = 'scrape'; setAtt(a); }
+        if (btn) { say('فتح كشف الحضور والتحفيز…'); hardClick(btn); a.phase = 'scrape'; a.started = Date.now(); setAtt(a); }
         else if (scrapeStudentRows().length) { a.phase = 'scrape'; setAtt(a); }
-        else if (!a.clicked && gridScan(true)) {
-          const cell = findLiveCellForSlot(slot);
-          if (cell) { hardClick(clickTargetOf(cell)); }
-          a.clicked = true; a.t = Date.now(); setAtt(a);
-        } else if (!a.dailyClicked && (!a.t || Date.now() - a.t > 2500)) {
-          const dailyBtn = findBtn(['الجدول اليومي'], { exact: true });
-          if (dailyBtn) hardClick(dailyBtn);
-          a.dailyClicked = true; a.t = Date.now(); setAtt(a);
-        } else if (!a.tabClicked && (!a.t || Date.now() - a.t > 1500)) {
-          const tab = findDayTab(slot.dayName);
-          if (tab) { hardClick(tab); a.tabClicked = true; a.t = Date.now(); setAtt(a); }
-        }
+        else if (isSessionManagePage()) {
+          // صفحة إدارة الحصص: ابحث عن تبويب/بطاقة الحصة الصحيحة
+          say('البحث عن زر الحضور والتحفيز للحصة الصحيحة…');
+          if (!a.tabT || Date.now() - a.tabT > 1800) {
+            const tabs = lessonTabs(); const i = a.tabIdx || 0;
+            if (tabs.length > 1 && i < tabs.length) { hardClick(tabs[i]); a.tabIdx = i + 1; }
+            a.tabT = Date.now(); setAtt(a);
+          }
+        } else if (gridScan(true)) {
+          const real = syncRealWeekDateFromMadrasati(true);
+          if (real && a.weekStart && real.rawStart !== a.weekStart && (a.weekTries || 0) < 24) {
+            a.weekTries = (a.weekTries || 0) + 1; a.started = Date.now();
+            say('الانتقال إلى أسبوع الحصة في مدرستي…');
+            const r = await stepWeek(real.rawStart > a.weekStart ? 'prev' : 'next');
+            if (!r.ok) { a.weekTries = 99; setAtt(a); }
+            await sleep(1200);
+            return;
+          }
+          if (!a.clicked || (Date.now() - (a.t || 0) > 3500 && (a.clickN || 0) < 3)) {
+            const cell = findLiveCellForSlot(slot);
+            if (cell) { say('فتح الحصة من الجدول…'); clickSlotCell(cell, a.clickN || 0); a.clickN = (a.clickN || 0) + 1; a.clicked = true; a.t = Date.now(); setAtt(a); }
+            else say('لم أجد هذه الحصة في الجدول المعروض حالياً');
+          } else if (!a.dailyClicked && Date.now() - (a.t || 0) > 3500) {
+            const dailyBtn = findBtn(['الجدول اليومي'], { exact: true });
+            if (dailyBtn) hardClick(dailyBtn);
+            a.dailyClicked = true; a.t = Date.now(); setAtt(a);
+          } else if (!a.tabClicked && Date.now() - (a.t || 0) > 1500) {
+            const tab = findDayTab(slot.dayName);
+            if (tab) { hardClick(tab); a.tabClicked = true; a.t = Date.now(); setAtt(a); }
+          }
+        } else { say('بانتظار تحميل صفحة مدرستي…'); }
       } else if (a.phase === 'scrape') {
         const rows = scrapeStudentRows();
         if (rows.length) {
@@ -2328,7 +2381,7 @@
         }
         await sleep(400);
         const cfg = getCfg();
-        const btn = findBtn(['حفظ'], { exact: true }) || findBtn(['إرسال للموافقة', 'ارسال للموافقة'], { exact: true });
+        const btn = findBtn(['حفظ', 'حفظ الحضور', 'حفظ الرصد', 'حفظ التحضير'], { exact: true }) || findBtn(['إرسال للموافقة', 'ارسال للموافقة'], { exact: true });
         if (!btn) {
           a.phase = 'edit'; setAtt(a); renderAttPanel();
           showToast('لم أجد زر الحفظ أو الإرسال في مدرستي', 'error');
@@ -2382,7 +2435,7 @@
         setAtt(cur); renderAttPanel();
       });
     }
-    const slot = liveSlots.find(s => s.id === a.slotId) || {};
+    const slot = liveSlots.find(s => s.id === a.slotId) || a.slot || {};
     const title = 'تحضير الطلاب — ' + (slot.subjectName || '') + ' · ' + (slot.gradeName || '') + ' ' + (slot.sectionCode || '');
     const kinds = (a.kinds && a.kinds.length) ? a.kinds : ['present', 'absent'];
     const counts = { present: 0, absent: 0 };
@@ -2391,7 +2444,7 @@
     let body;
     if (a.phase !== 'edit') {
       body = '<div style="padding:26px;text-align:center;font-size:13px;color:' + p.muted + ';">' +
-        (a.phase === 'apply' ? 'جاري تطبيق الحضور في مدرستي…' : 'جاري فتح كشف الطلاب من مدرستي…') + '</div>';
+        (a.phase === 'apply' ? 'جاري تطبيق الحضور في مدرستي…' : (a.msg || 'جاري فتح كشف الطلاب من مدرستي…')) + '</div>';
     } else {
       body =
         (approval ? '<div style="background:#fffbeb;border:1px solid #f59e0b;color:#92400e;border-radius:9px;padding:8px 10px;font-size:12px;margin-bottom:8px;">' + escHtml(a.note || 'انتهت مهلة رصد هذه الحصة.') + ' سيُطلب منك سبب الرصد المتأخر عند الإرسال.</div>' : '') +
@@ -2704,7 +2757,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 5.5</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 5.6</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الجدول</button>' +
             '<button data-tab="templates" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">القوالب</button>' +
