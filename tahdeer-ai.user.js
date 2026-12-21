@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      5.8
+// @version      5.9
 // @description  الإصدار 5.0: تحضير تلقائي حسب توزيع المنهج الأسبوعي واليومي والتقويم الدراسي (مكة/جدة/الطائف/المدينة أو باقي المناطق)، قوالب قابلة للتكرار، تحضير دفعي، ومعاينة قبل الحفظ.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -1219,10 +1219,11 @@
     setStep(5);
     const order = [mode, 'enrichment', 'homework', 'activity', 'test'].filter((v, i, a) => v !== 'none' && a.indexOf(v) === i);
     for (const type of order) {
-      if ((run.tried || []).includes(type)) continue;
+      const tried = (getRun() || run).tried || [];
+      if (tried.includes(type)) continue;
       const btn = findBtn(ASSIGN_BTN[type]);
-      patchRun({ tried: (run.tried || []).concat([type]) });
-      if (!btn) continue;
+      patchRun({ tried: tried.concat([type]) });
+      if (!btn || btn.disabled) continue;
       engineSay('إضافة ' + (ADDON_LABEL[type] || type) + '…');
       hardClick(btn);
       const res = await waitFor(() => {
@@ -1232,6 +1233,13 @@
       }, 5000);
       if (res && res.modal) {
         if (await fillModal(res.modal, run, cfg, tpl)) { patchRun({ assignDone: true, assignType: type }); return true; }
+        // أغلق النافذة الفاشلة حتى لا تعطّل الخيار التالي
+        const open = findTopModal();
+        if (open) {
+          const x = open.querySelector('.close,.btn-close,[data-dismiss="modal"],[data-bs-dismiss="modal"]') || findBtn(['إغلاق', 'إلغاء'], { root: open });
+          if (x) hardClick(x);
+          if (!(await waitFor(() => !findTopModal(), 4000))) break;
+        }
       } else if (res && res.bank) {
         return false;
       }
@@ -1323,8 +1331,9 @@
       if (area && !area.value) setNativeValue(area, texts[key]);
     }
 
-    await doAssignment(getRun() || run, cfg, tpl);
+    const added = await doAssignment(getRun() || run, cfg, tpl);
     if (currentBank() || !isLessonPrepStep2()) return;
+    if (!added) showToast('لم يُضف واجب أو إثراء أو نشاط أو اختبار. أضف واحداً يدوياً قبل الحفظ.', 'warn');
 
     if (cfg.previewBeforeSave && !run.previewApproved) {
       setStep(5);
@@ -2231,6 +2240,57 @@
     return true;
   }
 
+  // ---------- تعديل وحذف الدرس المحضَّر ----------
+  let lessonActionBusy = false;
+  async function until(fn, timeout = 10000) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeout) { const v = fn(); if (v) return v; await sleep(150); }
+    return null;
+  }
+  // يعيد زر الإجراء الخاص بالحصة المطلوبة فقط (مطابقة رقم الحصة والتاريخ)
+  function lessonBtn(label, slot) {
+    const want = nrm(slot.periodNum);
+    const hits = Array.from(document.querySelectorAll('button,a,[role="button"]')).filter(b => {
+      if (inApp(b) || !isVisible(b) || nrm(getControlLabel(b)) !== nrm(label)) return false;
+      let box = b.parentElement;
+      while (box && !nrm(txt(box)).includes(nrm('الحصة'))) box = box.parentElement;
+      return !!box && nrm(txt(box)).includes(want);
+    });
+    return hits.length === 1 ? hits[0] : null;
+  }
+  const dateKey = (v) => (toLatinDigits(String(v || '')).match(/\d+/g) || []).map(Number).sort((a, b) => a - b).join('-');
+  function pageDateMatches(slot) {
+    const expected = dateKey(slotHijriDate(slot.dayName));
+    const found = toLatinDigits(txt(document.body).replace(txt(document.getElementById('td-app')), '')).match(/14\d\d\/\d{1,2}\/\d{1,2}/);
+    return !expected || !found || dateKey(found[0]) === expected;
+  }
+  async function lessonAction(slotId, kind) {
+    const slot = liveSlots.find(s => s.id === slotId);
+    if (!slot || lessonActionBusy) return;
+    if (getState(K_PREP_BUSY) === '1') { showToast('أوقف التحضير الجاري أولاً', 'warn'); return; }
+    const name = slot.subjectName + ' · ' + slot.gradeName + ' ' + slot.sectionCode + ' · ' + slot.dayName + ' ' + slot.periodNum;
+    if (kind === 'delete' && !window.confirm('هل أنت متأكد من حذف الدرس؟\n' + name + '\nلا يمكن التراجع عن الحذف.')) return;
+    const cell = findLiveCellForSlot(slot);
+    if (!cell) { showToast('افتح الجدول الدراسي ثم أعد المحاولة', 'warn'); tryOpenSchedule(true); return; }
+    lessonActionBusy = true;
+    try {
+      hardClick(clickTargetOf(cell));
+      const label = kind === 'delete' ? 'حذف الدرس' : 'تعديل محتويات الدرس';
+      const btn = await until(() => lessonBtn(label, slot));
+      if (!btn || !pageDateMatches(slot)) { showToast('لم أتأكد من مطابقة الدرس، فلم أنفذ شيئاً. أكمل يدوياً.', 'error'); return; }
+      hardClick(btn);
+      if (kind !== 'delete') return;
+      const yes = await until(() => {
+        const m = findTopModal();
+        return m && nrm(txt(m)).includes(nrm('حذف الدرس')) ? findBtn(['نعم'], { root: m, exact: true }) : null;
+      }, 6000);
+      if (!yes) { showToast('لم تظهر رسالة تأكيد المنصة. أكمل الحذف يدوياً.', 'warn'); return; }
+      hardClick(yes);
+      const closed = await until(() => !findTopModal(), 8000);
+      showToast(closed ? 'أُرسل أمر الحذف. حدّث الجدول للتأكد.' : 'تحقق من نتيجة الحذف في المنصة', closed ? 'success' : 'warn');
+    } finally { lessonActionBusy = false; }
+  }
+
   // ---------- الحضور والتحفيز ----------
   const K_ATT = 'td_v5_att';
   const getAtt = () => safeParse(getState(K_ATT), null);
@@ -2663,6 +2723,9 @@
               templates.map(t => '<option value="' + escHtml(t.id) + '">' + escHtml(t.name) + '</option>').join('') +
             '</select>' : '') +
           '</div>' +
+          (s.lessonPrepared ? '<div style="display:flex;gap:4px;">' +
+            [['edit-lesson', 'تعديل', p.brandDark], ['delete-lesson', 'حذف الدرس', '#d92d20']].map(a => '<button data-action="' + a[0] + '" data-slot-id="' + escHtml(s.id) + '" type="button" style="flex:1;border:1px solid ' + a[2] + ';background:transparent;color:' + a[2] + ';border-radius:7px;padding:5px 4px;font-size:11px;font-weight:700;cursor:pointer;">' + a[1] + '</button>').join('') +
+          '</div>' : '') +
           '<button data-action="attendance" data-slot-id="' + escHtml(s.id) + '" type="button" style="border:1px solid ' + p.ok + ';background:' + p.okSoft + ';color:' + p.ok + ';border-radius:7px;padding:5px 4px;font-size:11px;font-weight:700;cursor:pointer;">' + (s.attendanceDone ? '✔ ' : '') + 'تحضير الطلاب في مدرستي</button>' +
         '</div>';
       }).join('') : '<div style="font-size:11.5px;color:' + p.muted + ';text-align:center;padding:12px 4px;">' + (total ? 'لا توجد حصص' : 'جاري قراءة الجدول من مدرستي…') + '</div>';
@@ -2924,6 +2987,8 @@
       else if (act === 'nav-prev') { clickWeekArrow('prev'); }
       else if (act === 'nav-next') { clickWeekArrow('next'); }
       else if (act === 'attendance') { startAttendance(el.getAttribute('data-slot-id')); }
+      else if (act === 'edit-lesson') { lessonAction(el.getAttribute('data-slot-id'), 'edit'); }
+      else if (act === 'delete-lesson') { lessonAction(el.getAttribute('data-slot-id'), 'delete'); }
       else if (act === 'stop-run') { abortRun('تم إيقاف الأتمتة', 'warn', true); }
       else if (act === 'sync-schedule') { if (getState(K_PREP_BUSY) === '1' && !getRun()) abortRun(null); lastSig = ''; const l = scrapeSchedule(); showToast(l.length ? 'تم استيراد ' + l.length + ' حصة' : 'لم أجد الجدول — جاري فتحه…', l.length ? 'success' : 'warn'); if (!l.length) { requestImport(); tryOpenSchedule(true); } renderDashboard(); }
       else if (act === 'prepare-slot') { saveQueue([]); setBatch(null); startSlotPreparation(el.getAttribute('data-slot-id'), null); }
@@ -3014,7 +3079,7 @@
     let mt = null;
     new MutationObserver(() => {
       if (mt) return;
-      mt = setTimeout(() => { mt = null; try { autoSyncTick(true); } catch (e) {} }, 700);
+      mt = setTimeout(() => { mt = null; try { if (!lessonActionBusy) autoSyncTick(true); } catch (e) {} }, 700);
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
   } catch (e) {}
   setInterval(() => {
@@ -3022,7 +3087,8 @@
       buildUI();
       const busy = getState(K_PREP_BUSY) === '1';
       renderRunBanner();
-      autoSyncTick();
+      if (!lessonActionBusy) autoSyncTick();
+      if (lessonActionBusy) return;
       attendanceTick();
       handleLessonPrepFlow();
     } catch (e) {}
