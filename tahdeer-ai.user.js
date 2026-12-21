@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      5.7
+// @version      5.8
 // @description  الإصدار 5.0: تحضير تلقائي حسب توزيع المنهج الأسبوعي واليومي والتقويم الدراسي (مكة/جدة/الطائف/المدينة أو باقي المناطق)، قوالب قابلة للتكرار، تحضير دفعي، ومعاينة قبل الحفظ.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -474,7 +474,7 @@
     (full ? app : (document.body || document.documentElement)).appendChild(el);
   }
   function remountOverlays() {
-    ['td-att-panel', 'td-dialog'].forEach(id => { const el = document.getElementById(id); if (el) mountOverlay(el); });
+    ['td-att-panel', 'td-dialog', 'td-result'].forEach(id => { const el = document.getElementById(id); if (el) mountOverlay(el); });
   }
 
   function palette() {
@@ -773,7 +773,7 @@
   function abortRun(msg, type, clearQueue) {
     setState(K_PREP_BUSY, null);
     setState(K_PREVIEW_WAIT, null);
-    if (clearQueue) saveQueue([]);
+    if (clearQueue) { saveQueue([]); setBatch(null); }
     setRun(null);
     runMsg = '';
     setStep(0);
@@ -1366,6 +1366,35 @@
     }
   }
 
+  const getBatch = () => safeParse(getState('td_v5_batch'), null);
+  const setBatch = (b) => setState('td_v5_batch', b ? JSON.stringify(b) : null);
+  function showBatchResult(b) {
+    const old = document.getElementById('td-result'); if (old) old.remove();
+    const p = palette();
+    const done = (b && b.done) || [], failed = (b && b.failed) || 0;
+    const d = document.createElement('div');
+    d.id = 'td-result';
+    d.style.cssText = 'inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;direction:rtl;font-family:Tajawal,Segoe UI,sans-serif;';
+    d.innerHTML =
+      '<div style="background:' + p.surface + ';color:' + p.text + ';border-radius:16px;max-width:460px;width:100%;box-shadow:0 24px 60px rgba(0,0,0,.35);overflow:hidden;">' +
+        '<div style="background:linear-gradient(135deg,#15803d,#0f766e);color:#fff;padding:18px 18px 14px;text-align:center;">' +
+          '<div style="width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:28px;margin:0 auto 8px;">✔</div>' +
+          '<div style="font-size:17px;font-weight:800;">اكتمل التحضير بنجاح</div>' +
+          '<div style="font-size:12.5px;opacity:.95;margin-top:4px;">تم تحضير ' + done.length + (done.length === 1 ? ' حصة' : ' حصص') + (failed ? ' · تعذّر ' + failed : '') + ' وحُفظت في مدرستي</div>' +
+        '</div>' +
+        '<div style="padding:14px 16px;max-height:40vh;overflow-y:auto;">' +
+          done.map(x => '<div style="display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid ' + p.borderSoft + ';font-size:13px;"><span style="color:#15803d;font-weight:800;">✔</span><span>' + escHtml(x) + '</span></div>').join('') +
+        '</div>' +
+        '<div style="display:flex;gap:8px;padding:12px 16px 16px;">' +
+          '<button data-r="refresh" type="button" style="flex:1;background:' + p.brand + ';color:#fff;border:none;border-radius:10px;padding:10px;font-weight:800;font-size:13px;cursor:pointer;">تحديث الجدول</button>' +
+          '<button data-r="close" type="button" style="background:' + p.surface + ';color:' + p.text + ';border:1px solid ' + p.border + ';border-radius:10px;padding:10px 18px;font-weight:700;font-size:13px;cursor:pointer;">إغلاق</button>' +
+        '</div>' +
+      '</div>';
+    mountOverlay(d);
+    d.querySelector('[data-r="close"]').onclick = () => d.remove();
+    d.querySelector('[data-r="refresh"]').onclick = () => { lastSig = ''; scrapeSchedule(); renderDashboard(); d.remove(); showToast('تم تحديث الجدول من مدرستي', 'success'); };
+    lastSig = ''; setTimeout(() => { try { autoSyncTick(true); } catch (e) {} }, 900);
+  }
   function finishSuccess(run) {
     const cfg = getCfg();
     const tpl = getActiveTemplate(run);
@@ -1409,18 +1438,25 @@
     }
 
     const queue = getQueue();
+    const sl0 = liveSlots.find(x => x.id === (run && run.slotId));
+    const label = sl0 ? (sl0.dayName + ' · ' + sl0.periodNum + ' · ' + (c.lesson || sl0.subjectName)) : (c.lesson || 'حصة');
+    const b = getBatch() || { total: 1 + queue.length, done: [], failed: 0 };
+    b.done.push(label);
     if (queue.length > 0) {
-      const nextItem = queue.shift();
-      saveQueue(queue);
-      setRun(null);
-      setStep(0);
-      showToast('تم حفظ الحصة — جاري الانتقال للحصة التالية (متبقٍ تحضير ' + countSessions(queue.length + 1) + ')');
-      setTimeout(() => startSlotPreparation(nextItem.slotId, nextItem.templateId), 1400);
+      setBatch(b);
+      setRun(null); setStep(0);
+      setState(K_PREP_BUSY, null); setState(K_PREVIEW_WAIT, null);
+      runMsg = ''; renderRunBanner();
+      showToast('تم حفظ الحصة — جاري الانتقال للحصة التالية (متبقٍ ' + countSessions(queue.length) + ')');
+      setTimeout(() => { lastTick = 0; try { autoSyncTick(true); } catch (e) {} }, 1500);
+      renderDashboard();
       return;
     }
-
-    abortRun('تم إعداد الدرس وحفظه بنجاح' + (c.lesson ? ' — ' + c.lesson : ''), 'success', true);
+    setBatch(null);
+    abortRun(null);
+    lastSig = '';
     renderDashboard();
+    showBatchResult(b);
   }
 
   async function handleLessonPrepFlow() {
@@ -1428,6 +1464,7 @@
     if (getState(K_PREVIEW_WAIT) === '1') return;
     const run = getRun();
     if (!run) { abortRun(null); return; }
+    if (run.saveClickedAt && !isLessonPrepStep1() && !isLessonPrepStep2() && !currentBank() && Date.now() - run.saveClickedAt > 1500) { finishSuccess(run); return; }
     if (Date.now() - run.started > (getCfg().maxRunMinutes || 6) * 60000) {
       abortRun('انتهت مهلة التحضير التلقائي. أعد المحاولة.', 'error', false);
       return;
@@ -1930,15 +1967,16 @@
     return false;
   }
   function tryOpenSchedule(manual) {
-    if (getAtt() || isAttendanceFlowPage()) return;
+    if (getAtt()) return;
+    if (!manual && isAttendanceFlowPage()) return;
     if (isSchoolSelectionPage()) {
       if (manual) showToast('اختر المدرسة وادخل إليها أولاً، وبعدها تقرأ الأداة الأسبوع والجدول تلقائياً', 'warn');
       return;
     }
-    if (ssGet(K_MANUAL_LOCK) === 'minimized' && !importRequested) return;
+    if (!manual && ssGet(K_MANUAL_LOCK) === 'minimized' && !importRequested) return;
     if (isLessonPrepPage() || Date.now() - lastOpenAt < 6000) return;
     const n = Number(ssGet('td_auto_nav') || 0);
-    if (n >= 3) return;
+    if (!manual && n >= 3) return;
     const weeklyBtn = findBtn(['الجدول الأسبوعي'], { exact: true });
     const dailyBtn = findBtn(['الجدول اليومي'], { exact: true });
     let target = null;
@@ -1954,10 +1992,44 @@
     }
     if (target) { lastOpenAt = Date.now(); ssSet('td_auto_nav', String(n + 1)); hardClick(target); }
   }
+  async function ensureWeekStart(target) {
+    for (let i = 0; i < 24; i++) {
+      const real = syncRealWeekDateFromMadrasati(true);
+      if (!real) return false;
+      if (real.rawStart === target) return true;
+      const r = await stepWeek(real.rawStart > target ? 'prev' : 'next');
+      if (!r.ok) return false;
+      await sleep(900);
+    }
+    return false;
+  }
+  let resumeBusy = false;
+  function resumeQueue() {
+    if (resumeBusy || getAtt() || getState(K_PREP_BUSY) === '1') return false;
+    const q0 = getQueue();
+    if (!q0.length || isLessonPrepPage() || isSchoolSelectionPage()) return false;
+    resumeBusy = true;
+    (async () => {
+      try {
+        if (!gridScan(true)) { tryOpenSchedule(true); return; }
+        if (q0[0].weekStart) { await ensureWeekStart(q0[0].weekStart); scrapeSchedule(); await sleep(500); }
+        const cur = getQueue();
+        if (!cur.length) return;
+        const item = cur[0];
+        const started = startSlotPreparation(item.slotId, item.templateId);
+        if (started) cur.shift();
+        else { item.fail = (item.fail || 0) + 1; if (item.fail >= 3) { cur.shift(); const b = getBatch(); if (b) { b.failed = (b.failed || 0) + 1; setBatch(b); } showToast('تعذّر فتح إحدى الحصص فتم تخطيها', 'warn'); } }
+        saveQueue(cur);
+        if (!cur.length && getState(K_PREP_BUSY) !== '1') { const b = getBatch(); if (b) { setBatch(null); showBatchResult(b); } }
+      } finally { resumeBusy = false; }
+    })();
+    return true;
+  }
   function autoSyncTick(fast) {
     if (getState(K_PREP_BUSY) === '1' || document.hidden) return;
     if (Date.now() - lastTick < (fast ? 1200 : 2200)) return;
     lastTick = Date.now();
+    if (resumeQueue()) return;
     const g = gridScan(true);
     if (g) {
       const range = syncRealWeekDateFromMadrasati(true);
@@ -2098,6 +2170,7 @@
       if (!save) { engineSay('لم أجد زر «حفظ وإنهاء»'); return false; }
       setStep(5);
       engineSay(attempt === 1 ? 'حفظ وإنهاء الدرس…' : 'إعادة محاولة الحفظ (' + attempt + ' من 4)…');
+      patchRun({ saveClickedAt: Date.now() });
       hardClick(save);
       await sleep(500);
       const out = await waitFor(() => {
@@ -2129,18 +2202,18 @@
 
   function startSlotPreparation(slotId, templateId) {
     const slot = liveSlots.find(s => s.id === slotId);
-    if (!slot) return;
+    if (!slot) return false;
     const cfg = getCfg();
     const m = resolveCurriculumMatch(slot, slotHijriDate(slot.dayName), cfg);
     if (m.reason === 'holiday') {
       showToast('تم تخطي الحصة لأن هذا اليوم ' + m.label, 'warn');
-      return;
+      return true;
     }
     const cell = findLiveCellForSlot(slot);
     if (!cell) {
       showToast('لم أجد الحصة في جدول مدرستي — جاري فتح الجدول…', 'warn');
-      if (!gridScan(true)) tryOpenSchedule();
-      return;
+      if (!gridScan(true)) tryOpenSchedule(true);
+      return false;
     }
     setRun({ slotId: slot.id, templateId: templateId || null, started: Date.now(), tried: [], assignDone: false, ctx: {}, weekKey: currentWeekKey() });
     setState(K_CURRENT_SLOT, slot.id);
@@ -2155,6 +2228,7 @@
         if (prepBtn) hardClick(prepBtn);
       } catch (e) {}
     })();
+    return true;
   }
 
   // ---------- الحضور والتحفيز ----------
@@ -2784,14 +2858,14 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 5.7</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 5.8</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الجدول</button>' +
             '<button data-tab="templates" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">القوالب</button>' +
             '<button data-tab="settings" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الإعدادات</button>' +
             '<button data-tab="log" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">السجل</button>' +
           '</div>' +
-          '<button data-action="minimize-app" type="button" style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;width:32px;height:32px;font-weight:700;cursor:pointer;">—</button>' +
+          '<button data-action="minimize-app" type="button" style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:0 12px;height:32px;font-weight:700;font-size:12px;cursor:pointer;" title="تصغير الأداة">— تصغير</button>' +
         '</div>' +
         '<div id="td-run-banner" style="display:none;margin:10px 14px 0;border-radius:10px;padding:10px 12px;"></div>' +
         '<div id="td-body-pane" style="flex:1;overflow-y:auto;padding:14px;"></div>' +
@@ -2802,12 +2876,7 @@
       st.textContent = '@media (max-width:720px){#td-app.td-full{inset:calc(env(safe-area-inset-top,0px) + 8dvh) 6px 6px 6px !important;}#td-full-wrap .td-tabs{order:3;flex:1 1 100%;overflow-x:auto;justify-content:space-between;}#td-full-wrap .td-tabs button{flex:1;white-space:nowrap;}}#td-fab-min{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);left:8px;z-index:2147483647;width:38px;height:38px;border-radius:50%;border:none;background:#0369a1;color:#fff;font-size:20px;font-weight:800;line-height:1;box-shadow:0 6px 16px rgba(3,105,161,.4);cursor:pointer;display:none;}';
       document.head.appendChild(st);
     }
-    if (!document.getElementById('td-fab-min')) {
-      const fab = document.createElement('button');
-      fab.id = 'td-fab-min'; fab.type = 'button'; fab.title = 'تصغير الأداة'; fab.textContent = '—';
-      fab.onclick = () => { ssSet(K_MANUAL_LOCK, 'minimized'); applyUiMode('minimized'); };
-      document.body.appendChild(fab);
-    }
+    { const oldFab = document.getElementById('td-fab-min'); if (oldFab) oldFab.remove(); }
     document.body.appendChild(app);
     applyUiMode(startFull ? 'full' : 'minimized');
     renderDashboard();
@@ -2856,13 +2925,15 @@
       else if (act === 'nav-next') { clickWeekArrow('next'); }
       else if (act === 'attendance') { startAttendance(el.getAttribute('data-slot-id')); }
       else if (act === 'stop-run') { abortRun('تم إيقاف الأتمتة', 'warn', true); }
-      else if (act === 'sync-schedule') { const l = scrapeSchedule(); showToast(l.length ? 'تم استيراد ' + l.length + ' حصة' : 'لم أجد الجدول — جاري فتحه…', l.length ? 'success' : 'warn'); if (!l.length) { requestImport(); tryOpenSchedule(true); } renderDashboard(); }
-      else if (act === 'prepare-slot') { startSlotPreparation(el.getAttribute('data-slot-id'), null); }
+      else if (act === 'sync-schedule') { if (getState(K_PREP_BUSY) === '1' && !getRun()) abortRun(null); lastSig = ''; const l = scrapeSchedule(); showToast(l.length ? 'تم استيراد ' + l.length + ' حصة' : 'لم أجد الجدول — جاري فتحه…', l.length ? 'success' : 'warn'); if (!l.length) { requestImport(); tryOpenSchedule(true); } renderDashboard(); }
+      else if (act === 'prepare-slot') { saveQueue([]); setBatch(null); startSlotPreparation(el.getAttribute('data-slot-id'), null); }
       else if (act === 'select-unprepared') { saveSelectedIds(liveSlots.filter(s => s.status === 'pending' && !isHolidaySlot(s)).map(s => s.id)); renderDashboard(); }
       else if (act === 'prepare-all') {
         const ids = liveSlots.filter(s => s.status === 'pending' && !isHolidaySlot(s)).sort((a, b) => dayIdx(a) - dayIdx(b) || a.periodOrder - b.periodOrder).map(s => s.id);
         if (!ids.length) { showToast('لا توجد حصص قابلة للتحضير', 'warn'); return; }
-        saveQueue(ids.slice(1).map(id => ({ slotId: id, templateId: null })));
+        const wk0 = (syncRealWeekDateFromMadrasati(true) || {}).rawStart || null;
+        saveQueue(ids.slice(1).map(id => ({ slotId: id, templateId: null, weekStart: wk0 })));
+        setBatch({ total: ids.length, done: [], failed: 0 });
         saveSelectedIds([]);
         startSlotPreparation(ids[0], null);
       }
@@ -2871,7 +2942,9 @@
         const ids = getSelectedIds();
         if (!ids.length) { showToast('حدد حصة واحدة على الأقل', 'warn'); return; }
         const first = ids[0];
-        saveQueue(ids.slice(1).map(id => ({ slotId: id, templateId: null })));
+        const wk0 = (syncRealWeekDateFromMadrasati(true) || {}).rawStart || null;
+        saveQueue(ids.slice(1).map(id => ({ slotId: id, templateId: null, weekStart: wk0 })));
+        setBatch({ total: ids.length, done: [], failed: 0 });
         saveSelectedIds([]);
         startSlotPreparation(first, null);
       }
