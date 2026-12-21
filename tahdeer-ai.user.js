@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      6.1
+// @version      6.2
 // @description  الإصدار 5.0: تحضير تلقائي حسب توزيع المنهج الأسبوعي واليومي والتقويم الدراسي (مكة/جدة/الطائف/المدينة أو باقي المناطق)، قوالب قابلة للتكرار، تحضير دفعي، ومعاينة قبل الحفظ.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -845,7 +845,7 @@
   ];
   function currentBank() {
     const t = txt(document.body);
-    for (const b of BANKS) if (t.includes(b.title) && findBtn(['بحث'], { exact: true })) return b.k;
+    for (const b of BANKS) if (t.includes(b.title) && (findBtn(['بحث']) || findBtn(['عودة']) || bankPickBtn())) return b.k;
     return null;
   }
 
@@ -1230,7 +1230,7 @@
         const m = findTopModal(); if (m) return { modal: m };
         if (currentBank()) return { bank: true };
         return null;
-      }, 5000);
+      }, 15000);
       if (res && res.modal) {
         if (await fillModal(res.modal, run, cfg, tpl)) { patchRun({ assignDone: true, assignType: type }); return true; }
         // أغلق النافذة الفاشلة حتى لا تعطّل الخيار التالي
@@ -1308,7 +1308,7 @@
   async function runStep2(run) {
     const cfg = getCfg();
     run = patchRun({ step2Runs: ((run && run.step2Runs) || 0) + 1 });
-    if (run.step2Runs > 14) { abortRun('تكرر إكمال الخطوة الأخيرة دون نجاح. أكملها يدوياً.', 'error', false); return; }
+    if (run.step2Runs > 14) { abortRun('تكرر إكمال الخطوة الأخيرة دون نجاح. أكملها يدوياً.' + (run.lastError ? ' (' + run.lastError + ')' : ''), 'error', false); return; }
     const tpl = getActiveTemplate(run);
     setStep(4);
     engineSay('تحديد الأهداف والاستراتيجيات والوسائل…');
@@ -1333,7 +1333,7 @@
 
     const added = await doAssignment(getRun() || run, cfg, tpl);
     if (currentBank() || !isLessonPrepStep2()) return;
-    if (!added) showToast('لم يُضف واجب أو إثراء أو نشاط أو اختبار. أضف واحداً يدوياً قبل الحفظ.', 'warn');
+    if (!added) { abortRun('لم أجد إثراءً ولا واجباً ولا نشاطاً ولا اختباراً لهذا الدرس. أضف واحداً يدوياً.', 'warn', false); return; }
 
     if (cfg.previewBeforeSave && !run.previewApproved) {
       setStep(5);
@@ -1355,24 +1355,40 @@
     if (saved) finishSuccess(getRun() || run);
   }
 
+  // زر «اختر الإثراء/الواجب/...» أياً كان نوع العنصر في الصفحة
+  function bankPickBtn() {
+    const ok = (el) => /^(اختر|اختيار)(هذا)?ال(اثراء|واجب|نشاط|اختبار)$/.test(nrm(getControlLabel(el)).replace(/[^\u0621-\u064a]/g, ''));
+    const all = Array.from(document.querySelectorAll('button,a,input,[role="button"],.btn,span,div'))
+      .filter(el => !inApp(el) && ok(el) && isVisible(el));
+    // أعمق عنصر مطابق، ثم زره الحاوي
+    const leaf = all.find(el => !all.some(o => o !== el && el.contains(o)));
+    return leaf ? (leaf.closest('button,a,[role="button"],.btn') || leaf) : null;
+  }
   async function runBankPage(run) {
     setStep(5);
-    engineSay('البحث في البنك لاختيار عنصر مناسب…');
-    const pickBtn = () => Array.from(document.querySelectorAll('button,a,[role="button"]')).find(b => {
-      if (inApp(b) || !isVisible(b)) return false;
-      const t = nrm(txt(b));
-      return /^(اختر|اختيار|استخدام|تحديد|ربط)/.test(t) && t.length > 4 && !t.startsWith('استعراض');
-    });
-    const btn = await waitFor(() => pickBtn(), 8000, 150);
-    if (btn) {
-      hardClick(btn);
-      await sleep(500);
-      patchRun({ assignDone: true });
-      await waitFor(() => !currentBank(), 5000);
-    } else {
-      const back = findBtn(['عودة'], { exact: true });
+    engineSay('اختيار أول عنصر من البنك…');
+    const btn = await waitFor(() => bankPickBtn(), 10000, 200);
+    const goBack = async () => {
+      const back = findBtn(['عودة']);
       if (back) hardClick(back);
+      await waitFor(() => !currentBank(), 8000);
+    };
+    patchRun({ step2Runs: 0 });
+    if (!btn) { engineSay('لا يوجد عنصر في هذا البنك — الانتقال للخيار التالي'); await goBack(); return; }
+    // يُسجَّل قبل الضغط لأن الصفحة قد تنتقل فوراً
+    patchRun({ assignDone: true });
+    hardClick(btn);
+    const after = await waitFor(() => {
+      if (!currentBank()) return { left: true };
+      const m = findTopModal(); return m ? { m } : null;
+    }, 4000);
+    if (after && after.m) {
+      const yes = findBtn(['نعم', 'موافق', 'تأكيد', 'حفظ', 'إضافة'], { root: after.m });
+      if (yes) hardClick(yes);
+      await waitFor(() => !findTopModal(), 6000);
     }
+    // بعض البنوك تضيف العنصر وتبقى في الصفحة نفسها
+    if (currentBank()) await goBack();
   }
 
   const getBatch = () => safeParse(getState('td_v5_batch'), null);
@@ -1482,11 +1498,11 @@
     }
     engineBusy = true;
     try {
-      if (isLessonPrepStep1()) await runStep1(run);
+      if (currentBank()) await runBankPage(run);
+      else if (isLessonPrepStep1()) await runStep1(run);
       else if (isLessonPrepStep2()) await runStep2(run);
-      else if (currentBank()) await runBankPage(run);
     } catch (e) {
-      if (!(e instanceof AbortRun)) console.error('[TD5]', e);
+      if (!(e instanceof AbortRun)) { console.error('[TD5]', e); patchRun({ lastError: String(e && e.message || e).slice(0, 120) }); }
     } finally {
       engineBusy = false;
     }
@@ -2989,7 +3005,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 6.1</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 6.2</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الجدول</button>' +
             '<button data-tab="templates" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">القوالب</button>' +
