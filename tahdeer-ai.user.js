@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      6.2
+// @version      6.3
 // @description  الإصدار 5.0: تحضير تلقائي حسب توزيع المنهج الأسبوعي واليومي والتقويم الدراسي (مكة/جدة/الطائف/المدينة أو باقي المناطق)، قوالب قابلة للتكرار، تحضير دفعي، ومعاينة قبل الحفظ.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -818,7 +818,7 @@
   function findBtn(keywords, opts) {
     const root = (opts && opts.root) || document;
     const exact = opts && opts.exact;
-    const keys = keywords.map(nrm);
+    const keys = (keywords || []).map(nrm);
     const all = Array.from(root.querySelectorAll('button, a, input[type="submit"], input[type="button"], [role="button"]'))
       .filter(el => !inApp(el) && isVisible(el));
     const lab = (el) => nrm(getControlLabel(el));
@@ -1214,8 +1214,10 @@
 
   async function doAssignment(run, cfg, tpl) {
     if (run.assignDone) return true;
-    const mode = (tpl && tpl.addonMode) || cfg.defaultAddon || 'enrichment';
-    if (mode === 'none') return true;
+    const wanted = (tpl && tpl.addonMode) || cfg.defaultAddon || 'enrichment';
+    if (wanted === 'none') return true;
+    const mode = ASSIGN_BTN[wanted] ? wanted : 'enrichment';
+    if (currentBank()) return false; // لا نضغط «إضافة إثراء» داخل البنك
     setStep(5);
     const order = [mode, 'enrichment', 'homework', 'activity', 'test'].filter((v, i, a) => v !== 'none' && a.indexOf(v) === i);
     for (const type of order) {
@@ -1227,8 +1229,8 @@
       engineSay('إضافة ' + (ADDON_LABEL[type] || type) + '…');
       hardClick(btn);
       const res = await waitFor(() => {
-        const m = findTopModal(); if (m) return { modal: m };
         if (currentBank()) return { bank: true };
+        const m = findTopModal(); if (m) return { modal: m };
         return null;
       }, 15000);
       if (res && res.modal) {
@@ -1502,7 +1504,8 @@
       else if (isLessonPrepStep1()) await runStep1(run);
       else if (isLessonPrepStep2()) await runStep2(run);
     } catch (e) {
-      if (!(e instanceof AbortRun)) { console.error('[TD5]', e); patchRun({ lastError: String(e && e.message || e).slice(0, 120) }); }
+      if (!(e instanceof AbortRun)) { console.error('[TD5]', e); const where = (String(e && e.stack || '').match(/at (?:async )?[\w$.]+/g) || []).slice(0, 3).join(' < ');
+        patchRun({ lastError: (String(e && e.message || e) + ' ' + where).slice(0, 220) }); }
     } finally {
       engineBusy = false;
     }
@@ -3005,7 +3008,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 6.2</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 6.3</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الجدول</button>' +
             '<button data-tab="templates" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">القوالب</button>' +
