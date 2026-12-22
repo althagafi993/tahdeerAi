@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      8.0
+// @version      8.1
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -3121,7 +3121,7 @@
           '<span style="font-weight:700;font-size:13px;color:' + p.text + ';">' + escHtml(rangeLabel) + '</span>' +
           '<button data-action="nav-next" type="button" title="الأسبوع التالي" style="' + smallBtn + 'width:30px;height:30px;padding:0;">←</button>' +
         '</div>' +
-        '<div style="font-size:12px;color:' + p.muted + ';text-align:center;">المنجز: <strong style="color:' + p.text + ';">' + prepared + ' / ' + total + '</strong> (' + pct + '%)<div style="font-size:11px;margin-top:2px;"><span style="color:' + p.ok + ';">محضّرة ' + prepared + '</span> · <span style="color:' + p.brandDark + ';">قابلة للتحضير ' + liveSlots.filter(x => x.status === 'pending').length + '</span> · <span style="color:#c2410c;">غير قابلة ' + liveSlots.filter(x => x.status === 'missed').length + '</span></div></div>' +
+        '<div style="font-size:12px;color:' + p.muted + ';text-align:center;">المنجز: <strong style="color:' + p.text + ';">' + prepared + ' / ' + total + '</strong><div style="font-size:11px;margin-top:2px;"><span style="color:' + p.ok + ';">محضّرة ' + prepared + '</span> · <span style="color:' + p.brandDark + ';">قابلة للتحضير ' + liveSlots.filter(x => x.status === 'pending').length + '</span> · <span style="color:#c2410c;">غير قابلة ' + liveSlots.filter(x => x.status === 'missed').length + '</span></div></div>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
           '<button data-action="select-unprepared" type="button" style="' + smallBtn + '">تحديد القابلة للتحضير</button>' +
           '<select id="td-per" title="عدد الحصص لكل درس" style="padding:7px;border-radius:8px;">' +
@@ -3134,7 +3134,11 @@
           '<button data-action="sync-schedule" type="button" style="border:1px solid ' + p.brand + ';background:' + p.surfaceSoft + ';color:' + p.brandDark + ';border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">تحديث الجدول</button>' +
         '</div>' +
       '</div>' +
-      '<div style="height:6px;border-radius:99px;background:' + p.borderSoft + ';margin-top:10px;overflow:hidden;"><div style="height:100%;background:' + p.ok + ';width:' + (liveSlots.length ? Math.round(liveSlots.filter(x => x.lessonPrepared).length * 100 / liveSlots.length) : 0) + '%;"></div></div>' +
+      (() => {
+        const pct = liveSlots.length ? Math.round(liveSlots.filter(x => x.lessonPrepared).length * 100 / liveSlots.length) : 0;
+        return '<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-top:10px;color:' + p.text + ';"><span>نسبة الحصص المحضّرة</span><span style="color:' + p.ok + ';font-size:14px;">' + pct + '%</span></div>' +
+          '<div role="progressbar" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100" style="height:10px;border-radius:99px;background:' + p.borderSoft + ';margin-top:4px;overflow:hidden;"><div style="height:100%;border-radius:99px;background:' + p.ok + ';width:' + pct + '%;transition:width .4s;"></div></div>';
+      })() +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-top:12px;">' + colsHtml + '</div>';
   }
 
@@ -3304,7 +3308,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 8.0</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 8.1</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الجدول</button>' +
             '<button data-tab="templates" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">القوالب</button>' +
