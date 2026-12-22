@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      7.0
-// @description  الإصدار 5.0: تحضير تلقائي حسب توزيع المنهج الأسبوعي واليومي والتقويم الدراسي (مكة/جدة/الطائف/المدينة أو باقي المناطق)، قوالب قابلة للتكرار، تحضير دفعي، ومعاينة قبل الحفظ.
+// @version      8.0
+// @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
 // @match        https://madrasati.sa/*
@@ -2426,7 +2426,7 @@
     (async () => {
       try {
         const prepBtn = await waitFor(() => findBtn(['إعداد الدرس', 'اعداد الدرس', 'قم بإعداد الدرس', 'تحضير الدرس']), 8000, 250);
-        if (prepBtn) hardClick(prepBtn);
+        if (prepBtn) { learnFromPage(); hardClick(prepBtn); }
       } catch (e) {}
     })();
     return true;
@@ -2515,6 +2515,9 @@
     const t = safeParse(getState(K_TIMES), {});
     t[order] = ((m[3] === 'م' && +m[1] < 12) ? +m[1] + 12 : +m[1]) + ':' + m[2];
     setState(K_TIMES, JSON.stringify(t));
+    const real = safeParse(getState('td_v5_times_real'), {});
+    real[order] = t[order];
+    setState('td_v5_times_real', JSON.stringify(real));
   }
   function slotStart(slot) {
     const want = dateKey(slotHijriDate(slot.dayName));
@@ -2552,7 +2555,7 @@
     const today = dateKey(formatHijriDate(new Date())), now = Date.now();
     const sent = safeParse(getState('td_v5_att_sent'), {});
     const slot = liveSlots.find(x => {
-      if (x.attendanceDone || sent[currentWeekKey() + '|' + x.id] || reminded.has(today + x.id) || dateKey(slotHijriDate(x.dayName)) !== today) return false;
+      if (!realTimes()[x.periodOrder] || x.attendanceDone || sent[currentWeekKey() + '|' + x.id] || reminded.has(today + x.id) || dateKey(slotHijriDate(x.dayName)) !== today) return false;
       const t = slotStart(x);
       return t !== null && now >= t + 35 * 60000 && now < t + 45 * 60000;
     });
@@ -2602,40 +2605,23 @@
     return lines.map(fold).join('\r\n') + '\r\n';
   }
   function exportReminders() {
-    if (document.getElementById('td-dialog')) return;
-    if (!liveSlots.length) { showToast('افتح الجدول الأسبوعي أولاً', 'warn'); return; }
     try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
-    const times = safeParse(getState(K_TIMES), {});
-    const orders = Array.from(new Set(liveSlots.map(s => s.periodOrder))).sort((a, b) => a - b);
-    const d = document.createElement('div');
-    d.id = 'td-dialog'; d.dir = 'rtl';
-    d.style.cssText = 'inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-family:Tahoma,sans-serif;';
-    d.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:12px;width:min(92vw,380px);max-height:85vh;overflow:auto;padding:18px;">' +
-      '<div style="font-weight:800;font-size:16px;">وقت بداية كل حصة</div><div style="font-size:12.5px;margin:4px 0 10px;">راجع الأوقات ثم نزّل ملف التقويم.</div>' +
-      orders.map(o => '<label style="display:flex;justify-content:space-between;align-items:center;margin:6px 0;">الحصة ' + o +
-        '<input type="time" data-o="' + o + '" value="' + String(times[o] || PERIOD_STARTS[o - 1] || '07:00').padStart(5, '0') + '"></label>').join('') +
-      '<div style="display:flex;gap:8px;margin-top:12px;"><button type="button" data-ok="1" style="background:#1d8354;color:#fff;border:0;border-radius:8px;padding:9px 16px;font-weight:800;cursor:pointer;">تنزيل المنبهات</button>' +
-      '<button type="button" data-ok="0" style="background:none;border:1px solid #cbd5e1;border-radius:8px;padding:8px 16px;cursor:pointer;">إلغاء</button></div></div>';
-    d.addEventListener('click', e => {
-      const b = e.target.closest('[data-ok]'); if (!b) return;
-      if (b.dataset.ok === '1') {
-        d.querySelectorAll('[data-o]').forEach(i => { if (i.value) times[i.dataset.o] = i.value; });
-        setState(K_TIMES, JSON.stringify(times));
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([buildIcs(liveSlots, times, Date.now())], { type: 'text/calendar;charset=utf-8' }));
-        a.download = 'tahdeer-reminders.ics';
-        setState('td_v5_ics_sig', slotsSig());
-        document.body.appendChild(a); a.click(); a.remove();
-      }
-      d.remove();
-    });
-    mountOverlay(d);
+    const times = realTimes();
+    const known = liveSlots.filter(x => times[x.periodOrder]);
+    if (!known.length) { showToast('لا توجد أوقات بعد: حضّر حصة أو افتح «تعديل» لحصة محضّرة', 'warn'); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buildIcs(known, times, Date.now())], { type: 'text/calendar;charset=utf-8' }));
+    a.download = 'tahdeer-reminders.ics';
+    document.body.appendChild(a); a.click(); a.remove();
+    setState('td_v5_ics_sig', slotsSig());
+    const left = liveSlots.length - known.length;
+    showToast('تم تنزيل ' + known.length + ' تنبيه' + (left ? ' — ' + left + ' حصص بلا وقت بعد' : ''), left ? 'warn' : 'success');
   }
 
   // ---------- تنبيهات الحصص ----------
   const K_ALERTS = 'td_v5_alerts_on';
   const alertsOn = () => getState(K_ALERTS) !== '0';
-  setInterval(() => {
+  function learnFromPage() {
     const body = txt(document.body).replace(txt(document.getElementById('td-app')), '');
     if (!body.includes('إدارة الحصص')) return;
     const re = /(الحصة\s+\S+)[\s\S]{0,160}?(\d{1,2}:\d\d\s*[صم])/g;
@@ -2644,7 +2630,9 @@
       const order = extractPeriodOrder(m[1]);
       if (order < 99) learnPeriodTime(order, m[2]);
     }
-  }, 1500);
+  }
+  setInterval(learnFromPage, 700);
+  const realTimes = () => safeParse(getState('td_v5_times_real'), {});
   function showAlertsPanel() {
     if (document.getElementById('td-dialog')) return;
     const on = alertsOn();
@@ -2656,13 +2644,16 @@
       const list = liveSlots.filter(x => nrm(x.dayName) === nrm(day[0])).sort((a, b) => a.periodOrder - b.periodOrder);
       if (!list.length) return '';
       return '<div style="font-weight:800;margin-top:10px;">' + day[0] + '</div>' + list.map(x =>
-        '<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #e5e7eb;"><span>' + escHtml(x.periodNum + ' · ' + x.gradeName + ' ' + x.sectionCode) + (x.lessonPrepared ? ' ✔' : '') + '</span><b>⏰ ' + alertTime(x.periodOrder) + '</b></div>').join('');
+        '<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #e5e7eb;"><span>' + escHtml(x.periodNum + ' · ' + x.gradeName + ' ' + x.sectionCode) + (x.lessonPrepared ? ' ✔' : '') + '</span><span style="white-space:nowrap;">' + (realTimes()[x.periodOrder] ? 'وقت التنبيه <b>' + alertTime(x.periodOrder, realTimes()) + '</b>' : '<span style="color:#64748b;">يظهر بعد التحضير</span>') + '</span></div>').join('');
     }).join('');
     d.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:12px;width:min(92vw,430px);max-height:85vh;overflow:auto;padding:18px;font-size:13px;">' +
       '<div style="font-weight:800;font-size:16px;margin-bottom:10px;">تنبيهات الحصص</div>' +
-      '<div style="margin-bottom:6px;">تفعيل تنبيه تحضير الطلاب</div>' +
-      '<div style="display:flex;gap:8px;">' + btn('on', 'فتح', on, '#1d8354') + btn('off', 'إغلاق', !on, '#64748b') + '</div>' + rows +
-      '<div style="display:flex;gap:8px;margin-top:14px;">' + btn('ics', 'إضافة إلى منبه الجوال', true, '#0369a1') + btn('x', 'رجوع', false) .replace('color:#fff', 'color:#1f2937') + '</div></div>';
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><span style="font-weight:700;">تنبيه تحضير الطلاب</span>' +
+      '<button type="button" role="switch" aria-checked="' + on + '" data-v="' + (on ? 'off' : 'on') + '" style="display:flex;align-items:center;gap:8px;background:none;border:0;cursor:pointer;font-weight:800;color:#1f2937;">' +
+        '<span>' + (on ? 'عدم التفعيل' : 'تفعيل') + '</span>' +
+        '<span dir="ltr" style="width:46px;height:26px;border-radius:99px;position:relative;background:' + (on ? '#1d8354' : '#cbd5e1') + ';"><span style="position:absolute;top:3px;left:' + (on ? '23px' : '3px') + ';width:20px;height:20px;border-radius:50%;background:#fff;transition:left .2s;"></span></span>' +
+      '</button></div>' + rows +
+      '<div style="display:flex;gap:8px;margin-top:14px;">' + btn('ics', 'إضافة إلى تقويم الجوال', true, '#0369a1') + btn('x', 'رجوع', false) .replace('color:#fff', 'color:#1f2937') + '</div></div>';
     d.addEventListener('click', e => {
       const b = e.target.closest('[data-v]'); if (!b) return;
       const v = b.dataset.v;
@@ -3090,7 +3081,7 @@
         const stKey = s.status || (s.lessonPrepared ? 'prepared' : 'pending');
         const st = ST[stKey] || ST.pending;
         const border = isHol ? p.warn : isSel ? p.brand : (stKey === 'prepared' ? p.ok : stKey === 'missed' ? p.red : p.borderSoft);
-        return '<div style="background:' + p.surface + ';border:1px solid ' + border + ';border-radius:9px;padding:8px;display:flex;flex-direction:column;gap:5px;opacity:' + (isHol ? '0.8' : '1') + ';">' +
+        return '<div class="td-card" style="background:' + p.surface + ';border:1px solid ' + border + ';border-radius:9px;padding:8px;display:flex;flex-direction:column;gap:5px;opacity:' + (isHol ? '0.8' : '1') + ';">' +
           '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:4px;">' +
             '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:11.5px;color:' + p.muted + ';">' +
               '<input type="checkbox" data-select-slot="' + escHtml(s.id) + '" ' + (isSel ? 'checked' : '') + (noPrep ? ' disabled' : '') + ' />' +
@@ -3100,8 +3091,6 @@
           '</div>' +
           '<div style="font-weight:700;font-size:12.5px;color:' + p.text + ';">' + escHtml(s.subjectName) + '</div>' +
           '<div style="font-size:11px;color:' + p.muted + ';">' + escHtml(s.gradeName) + ' · ' + escHtml(s.sectionCode) + '</div>' +
-          '<div style="font-size:11px;font-weight:700;color:' + p.brandDark + ';">⏰ ' + alertTime(s.periodOrder) + '</div>' +
-          '<div style="font-size:10.5px;color:' + (s.attendanceDone ? p.ok : p.muted) + ';">' + (s.attendanceDone ? '✔ تم تحضير الطلاب في مدرستي' : 'تحضير الطلاب: لم يتم بعد') + '</div>' +
           (sentMap[wkNow + '|' + s.id] && !s.attendanceDone ? '<div style="font-size:10.5px;font-weight:700;color:' + p.ok + ';">تم الإرسال إلى قائد المدرسة للموافقة</div>' : '') +
           '<div style="font-size:10.5px;color:' + (isHol ? p.warn : p.brandDark) + ';">' + escHtml(isHol ? cm.label : (cm.rule ? ('الدرس: ' + cm.rule.lessonName) : 'وضع تسلسلي')) + '</div>' +
           (s.lessonPrepared || noPrep ? '' : '<div style="display:flex;gap:4px;margin-top:2px;">' +
@@ -3114,13 +3103,14 @@
           (s.lessonPrepared ? '<div style="display:flex;gap:4px;">' +
             [['edit-lesson', 'تعديل', p.brandDark], ['delete-lesson', 'حذف الدرس', '#d92d20']].map(a => '<button data-action="' + a[0] + '" data-slot-id="' + escHtml(s.id) + '" type="button" style="flex:1;border:1px solid ' + a[2] + ';background:transparent;color:' + a[2] + ';border-radius:7px;padding:5px 4px;font-size:11px;font-weight:700;cursor:pointer;">' + a[1] + '</button>').join('') +
           '</div>' : '') +
-          '<button data-action="attendance" data-slot-id="' + escHtml(s.id) + '" type="button" style="border:1px solid ' + p.ok + ';background:' + p.okSoft + ';color:' + p.ok + ';border-radius:7px;padding:5px 4px;font-size:11px;font-weight:700;cursor:pointer;">' + (s.attendanceDone ? '✔ ' : '') + 'تحضير الطلاب في مدرستي</button>' +
+          '<button data-action="attendance" data-slot-id="' + escHtml(s.id) + '" type="button" style="border:1px solid ' + p.ok + ';background:' + (s.attendanceDone ? p.ok : p.okSoft) + ';color:' + (s.attendanceDone ? '#fff' : p.ok) + ';border-radius:7px;padding:5px 4px;font-size:11px;font-weight:700;cursor:pointer;">' + (s.attendanceDone ? '✔ تم تحضير الطلاب في مدرستي' : 'تحضير الطلاب في مدرستي') + '</button>' +
         '</div>';
       }).join('') : '<div style="font-size:11.5px;color:' + p.muted + ';text-align:center;padding:12px 4px;">' + (total ? 'لا توجد حصص' : 'جاري قراءة الجدول من مدرستي…') + '</div>';
 
-      return '<div style="background:' + p.bg + ';border:1px solid ' + p.borderSoft + ';border-radius:11px;padding:8px;display:flex;flex-direction:column;gap:7px;">' +
+      const isToday = normHijri(dates[d.key] || '') === normHijri(formatHijriDate(new Date()));
+      return '<div style="background:' + p.bg + ';border:' + (isToday ? '2px solid ' + p.brand : '1px solid ' + p.borderSoft) + ';border-radius:11px;padding:8px;display:flex;flex-direction:column;gap:7px;">' +
         '<div style="font-weight:700;font-size:12px;color:' + p.brandDark + ';text-align:center;border-bottom:1px solid ' + p.borderSoft + ';padding-bottom:6px;">' +
-          d.key + ' <span style="font-weight:400;color:' + p.muted + ';font-size:11px;">' + dates[d.key] + '</span>' +
+          (isToday ? '<span style="background:' + p.brand + ';color:#fff;border-radius:99px;padding:1px 8px;font-size:10px;margin-inline-end:6px;">اليوم</span>' : '') + d.key + ' <span style="font-weight:400;color:' + p.muted + ';font-size:11px;">' + dates[d.key] + '</span>' +
         '</div>' + cards + '</div>';
     }).join('');
 
@@ -3144,6 +3134,7 @@
           '<button data-action="sync-schedule" type="button" style="border:1px solid ' + p.brand + ';background:' + p.surfaceSoft + ';color:' + p.brandDark + ';border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">تحديث الجدول</button>' +
         '</div>' +
       '</div>' +
+      '<div style="height:6px;border-radius:99px;background:' + p.borderSoft + ';margin-top:10px;overflow:hidden;"><div style="height:100%;background:' + p.ok + ';width:' + (liveSlots.length ? Math.round(liveSlots.filter(x => x.lessonPrepared).length * 100 / liveSlots.length) : 0) + '%;"></div></div>' +
       '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-top:12px;">' + colsHtml + '</div>';
   }
 
@@ -3313,7 +3304,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 7.0</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 8.0</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الجدول</button>' +
             '<button data-tab="templates" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">القوالب</button>' +
@@ -3328,7 +3319,7 @@
     if (!document.getElementById('td-style')) {
       const st = document.createElement('style');
       st.id = 'td-style';
-      st.textContent = '@media (max-width:720px){#td-app.td-full{inset:calc(env(safe-area-inset-top,0px) + 8dvh) 6px 6px 6px !important;}#td-full-wrap .td-tabs{order:3;flex:1 1 100%;overflow-x:auto;justify-content:space-between;}#td-full-wrap .td-tabs button{flex:1;white-space:nowrap;}}#td-fab-min{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);left:8px;z-index:2147483647;width:38px;height:38px;border-radius:50%;border:none;background:#0369a1;color:#fff;font-size:20px;font-weight:800;line-height:1;box-shadow:0 6px 16px rgba(3,105,161,.4);cursor:pointer;display:none;}';
+      st.textContent = '#td-app .td-card{transition:transform .15s,box-shadow .15s}#td-app .td-card:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(15,23,42,.12)}@media (prefers-reduced-motion:reduce){#td-app .td-card{transition:none}}@media (max-width:720px){#td-app.td-full{inset:calc(env(safe-area-inset-top,0px) + 8dvh) 6px 6px 6px !important;}#td-full-wrap .td-tabs{order:3;flex:1 1 100%;overflow-x:auto;justify-content:space-between;}#td-full-wrap .td-tabs button{flex:1;white-space:nowrap;}}#td-fab-min{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);left:8px;z-index:2147483647;width:38px;height:38px;border-radius:50%;border:none;background:#0369a1;color:#fff;font-size:20px;font-weight:800;line-height:1;box-shadow:0 6px 16px rgba(3,105,161,.4);cursor:pointer;display:none;}';
       document.head.appendChild(st);
     }
     { const oldFab = document.getElementById('td-fab-min'); if (oldFab) oldFab.remove(); }
