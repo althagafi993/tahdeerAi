@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      8.1
+// @version      8.2
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -801,7 +801,7 @@
   function abortRun(msg, type, clearQueue) {
     setState(K_PREP_BUSY, null);
     setState(K_PREVIEW_WAIT, null);
-    if (clearQueue) { saveQueue([]); setBatch(null); setState(K_REPORT, null); }
+    if (clearQueue) { saveQueue([]); setBatch(null); setState(K_REPORT, null); setState(K_AUTOST, JSON.stringify({ at: Date.now(), stage: 3 })); }
     setRun(null);
     runMsg = '';
     setStep(0);
@@ -2542,7 +2542,7 @@
   }
   const FAR_MSG = 'الحصة غير قابلة للتحضير';
   function limitMsg() {
-    return Array.from(document.querySelectorAll('[role="alert"],[role="dialog"],.modal.show,[class*="toast"],[class*="alert"],[class*="swal"]'))
+    return Array.from(document.querySelectorAll('[role="alert"],[role="dialog"],.modal.show,[class*="toast"],[class*="alert"],[class*="swal"],#custom-toast-container'))
       .some(el => { if (inApp(el) || !isVisible(el)) return false; const n = nrm(txt(el)); return n.length < 300 && /(7|٧|سبعه)ايام/.test(n); });
   }
 
@@ -2663,6 +2663,52 @@
       if (v === 'ics') exportReminders();
     });
     mountOverlay(d);
+  }
+
+  // ---------- التحضير التلقائي (الأسبوع الحالي والقادم ضمن حد المنصة) ----------
+  const K_AUTO = 'td_v5_auto', K_AUTOST = 'td_v5_auto_state';
+  const autoOn = () => getState(K_AUTO) === '1';
+  let autoBusy = false;
+  async function autoPrepTick() {
+    if (!autoOn() || autoBusy || document.hidden || getAtt() || getAct() || getState(K_PREP_BUSY) === '1' || getQueue().length || getBatch() ||
+        getState(K_REPORT) || document.getElementById('td-dialog') || isLessonPrepPage() || !gridScan(true)) return;
+    let st = safeParse(getState(K_AUTOST), null);
+    // فحص جديد كل 3 ساعات لالتقاط ما دخل نافذة الأيام السبعة
+    if (!st || Date.now() - st.at > 3 * 3600000) st = { at: Date.now(), stage: 0 };
+    if (st.stage > 2) return;
+    autoBusy = true;
+    try {
+      const sun = new Date(); sun.setHours(12, 0, 0, 0); sun.setDate(sun.getDate() - sun.getDay() + (st.stage === 1 ? 7 : 0));
+      if (!(await ensureWeekStart(normHijri(formatHijriDate(sun))))) return;
+      await sleep(600);
+      if (!autoOn() || getState(K_PREP_BUSY) === '1' || getQueue().length) return;
+      scrapeSchedule();
+      renderDashboard();
+      applyBlocked();
+      const stage = st.stage;
+      st.stage++;
+      setState(K_AUTOST, JSON.stringify(st));
+      if (stage === 2) return; // المرحلة الأخيرة: العودة للأسبوع الحالي فقط
+      const ids = liveSlots.filter(s => !s.lessonPrepared && s.status === 'pending' && !isHolidaySlot(s) && !isOut(s))
+        .sort((a, b) => dayIdx(a) - dayIdx(b) || a.periodOrder - b.periodOrder).map(s => s.id);
+      if (!ids.length) return;
+      const wk = (syncRealWeekDateFromMadrasati(true) || {}).rawStart || null;
+      saveQueue(ids.slice(1).map(id => ({ slotId: id, templateId: null, weekStart: wk })));
+      setBatch({ total: ids.length, done: [], failed: 0 });
+      showToast('التحضير التلقائي: ' + countSessions(ids.length));
+      startSlotPreparation(ids[0], null);
+    } finally { autoBusy = false; }
+  }
+  setInterval(() => { autoPrepTick().catch(e => console.error('[TD5]', e)); }, 5000);
+  function toggleAuto() {
+    if (!autoOn()) {
+      setState(K_AUTO, '1'); setState(K_AUTOST, null);
+      showToast('فُعّل التحضير التلقائي: يحضّر ويحفظ كل حصة دخلت نافذة 7 أيام عند فتح مدرستي', 'success');
+    } else {
+      setState(K_AUTO, null); saveQueue([]); setBatch(null);
+      showToast('أُوقف التحضير التلقائي', 'warn');
+    }
+    renderDashboard();
   }
 
   // ---------- الحضور والتحفيز ----------
@@ -3127,6 +3173,8 @@
           '<select id="td-per" title="عدد الحصص لكل درس" style="padding:7px;border-radius:8px;">' +
           [1, 2, 3].map(n => '<option value="' + n + '"' + (perLesson() === n ? ' selected' : '') + '>' + ['حصة', 'حصتان', '3 حصص'][n - 1] + ' لكل درس</option>').join('') +
         '</select>' +
+        '<button data-action="auto-toggle" type="button" role="switch" aria-checked="' + autoOn() + '" style="' + smallBtn + 'display:flex;align-items:center;gap:6px;">' +
+          '<span>التحضير التلقائي</span><span dir="ltr" style="width:34px;height:18px;border-radius:99px;position:relative;background:' + (autoOn() ? p.ok : '#cbd5e1') + ';"><span style="position:absolute;top:2px;left:' + (autoOn() ? '18px' : '2px') + ';width:14px;height:14px;border-radius:50%;background:#fff;"></span></span></button>' +
         '<button data-action="ics" type="button" style="' + smallBtn + '">' + (getState('td_v5_ics_sig') && getState('td_v5_ics_sig') !== slotsSig() ? 'تنبيهات الحصص ●' : 'تنبيهات الحصص') + '</button>' +
         '<button data-action="prepare-all" type="button" style="background:' + p.ok + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">تحضير كل القابلة (' + liveSlots.filter(x => x.status === 'pending').length + ')</button>' +
           '<button data-action="batch-run" type="button" style="background:' + (selected.size ? p.brand : p.border) + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">تحضير المحدد (' + selected.size + ')</button>' +
@@ -3308,7 +3356,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 8.1</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 8.2</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الجدول</button>' +
             '<button data-tab="templates" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">القوالب</button>' +
@@ -3378,6 +3426,7 @@
       else if (act === 'edit-lesson') { lessonAction(el.getAttribute('data-slot-id'), 'edit'); }
       else if (act === 'delete-lesson') { lessonAction(el.getAttribute('data-slot-id'), 'delete'); }
       else if (act === 'ics') { showAlertsPanel(); }
+      else if (act === 'auto-toggle') { toggleAuto(); }
       else if (act === 'stop-run') { abortRun('تم إيقاف الأتمتة', 'warn', true); }
       else if (act === 'sync-schedule') { if (getState(K_PREP_BUSY) === '1' && !getRun()) abortRun(null); lastSig = ''; const l = scrapeSchedule(); showToast(l.length ? 'تم استيراد ' + l.length + ' حصة' : 'لم أجد الجدول — جاري فتحه…', l.length ? 'success' : 'warn'); if (!l.length) { requestImport(); tryOpenSchedule(true); } renderDashboard(); }
       else if (act === 'prepare-slot') { saveQueue([]); setBatch(null); startSlotPreparation(el.getAttribute('data-slot-id'), null); }
