@@ -1,447 +1,54 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>أداة تحضير الدروس والطلاب — منصة مدرستي</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      --hero-start: #0369a1;
-      --hero-end: #38bdf8;
-      --accent-android: #0284c7;
-      --accent-ios: #0ea5e9;
-      --accent-win: #0369a1;
-      --btn-main-start: #0284c7;
-      --btn-main-end: #38bdf8;
-      --soft-bg: #f0f9ff;
-      --soft-border: #bae6fd;
-      --text-main: #0c4a6e;
-      --text-muted: #475569;
-      --icon-gray: #64748b;
-      --page-bg: #f8fcff;
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      font-family: 'Tajawal', -apple-system, BlinkMacSystemFont, sans-serif;
-    }
-
-    body {
-      background:
-        radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.14), transparent 42%),
-        radial-gradient(circle at 88% 90%, rgba(3, 105, 161, 0.10), transparent 42%),
-        var(--page-bg);
-      color: var(--text-main);
-      line-height: 1.7;
-      padding: 28px 16px 40px;
-      min-height: 100vh;
-    }
-
-    .container {
-      max-width: 720px;
-      margin: 0 auto;
-    }
-
-    .hero {
-      background: linear-gradient(135deg, var(--hero-start), var(--hero-end));
-      color: #fff;
-      padding: 30px 24px 26px;
-      border-radius: 34px;
-      text-align: center;
-      box-shadow: 0 14px 30px -10px rgba(3, 105, 161, 0.30);
-      margin-bottom: 24px;
-      position: relative;
-      overflow: hidden;
-    }
-
-    .hero::after {
-      content: "";
-      position: absolute;
-      inset: -40% -20% auto auto;
-      width: 240px;
-      height: 240px;
-      background: radial-gradient(circle, rgba(255,255,255,0.22), transparent 68%);
-      border-radius: 50%;
-      pointer-events: none;
-    }
-
-    .hero h1 {
-      font-family: 'Cairo', sans-serif;
-      font-size: clamp(24px, 4.6vw, 32px);
-      font-weight: 800;
-      line-height: 1.4;
-      margin-bottom: 6px;
-      letter-spacing: -0.2px;
-    }
-
-    .hero .subtitle {
-      font-size: 15px;
-      opacity: 0.95;
-      margin-bottom: 14px;
-    }
-
-    .designer-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: rgba(255, 255, 255, 0.22);
-      border: 1px solid rgba(255, 255, 255, 0.40);
-      color: #fff;
-      padding: 6px 20px;
-      border-radius: 999px;
-      font-size: 13.5px;
-      font-weight: 700;
-      backdrop-filter: blur(6px);
-    }
-
-    .step-title {
-      font-family: 'Cairo', sans-serif;
-      font-size: 19px;
-      font-weight: 700;
-      color: var(--text-main);
-      margin-bottom: 14px;
-      text-align: center;
-    }
-
-    .os-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 12px;
-      margin-bottom: 18px;
-    }
-
-    .os-btn {
-      background: #ffffff;
-      border: 1.5px solid #dbeafe;
-      border-radius: 999px;
-      padding: 14px 12px;
-      text-align: center;
-      cursor: pointer;
-      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-      color: var(--text-muted);
-      font-family: 'Cairo', sans-serif;
-      font-weight: 700;
-      font-size: 14px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      box-shadow: 0 4px 12px rgba(3, 105, 161, 0.05);
-    }
-
-    .os-btn svg {
-      width: 24px;
-      height: 24px;
-      fill: var(--icon-gray);
-      transition: fill 0.25s ease, transform 0.25s ease;
-    }
-
-    .os-btn:hover {
-      border-color: var(--soft-border);
-      background: var(--soft-bg);
-      color: var(--text-main);
-      transform: translateY(-2px);
-    }
-
-    .os-btn:hover svg {
-      fill: var(--hero-start);
-    }
-
-    .os-btn.active {
-      border-color: transparent;
-      color: #ffffff;
-      transform: translateY(-1px);
-    }
-
-    .os-btn[data-os="android"].active {
-      background: linear-gradient(135deg, #0284c7, #38bdf8);
-      box-shadow: 0 10px 20px -6px rgba(2, 132, 199, 0.36);
-    }
-
-    .os-btn[data-os="ios"].active {
-      background: linear-gradient(135deg, #0369a1, #0ea5e9);
-      box-shadow: 0 10px 20px -6px rgba(3, 105, 161, 0.36);
-    }
-
-    .os-btn[data-os="win"].active {
-      background: linear-gradient(135deg, #075985, #0284c7);
-      box-shadow: 0 10px 20px -6px rgba(7, 89, 133, 0.36);
-    }
-
-    .os-btn.active svg {
-      fill: #ffffff;
-      transform: scale(1.06);
-    }
-
-    .panel {
-      display: none;
-      background: #ffffff;
-      border: 1.5px solid var(--soft-border);
-      border-radius: 28px;
-      padding: 20px 22px;
-      margin-bottom: 20px;
-      box-shadow: 0 8px 22px rgba(3, 105, 161, 0.05);
-      animation: fadeUp 0.25s ease;
-    }
-
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(6px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    .panel.active {
-      display: block;
-    }
-
-    .badge {
-      display: inline-block;
-      font-family: 'Cairo', sans-serif;
-      font-size: 12px;
-      font-weight: 700;
-      padding: 4px 14px;
-      border-radius: 999px;
-      margin-bottom: 12px;
-    }
-
-    #panel-android .badge {
-      background: #e0f2fe;
-      color: #0369a1;
-      border: 1px solid #bae6fd;
-    }
-
-    #panel-ios .badge {
-      background: #f0f9ff;
-      color: #075985;
-      border: 1px solid #bae6fd;
-    }
-
-    .panel ol {
-      padding-right: 22px;
-      font-size: 14.5px;
-      color: var(--text-muted);
-    }
-
-    .panel li {
-      margin-bottom: 8px;
-    }
-
-    .panel code {
-      background: var(--soft-bg);
-      color: var(--text-main);
-      padding: 1px 8px;
-      border-radius: 999px;
-      font-size: 13px;
-      direction: ltr;
-      display: inline-block;
-    }
-
-    .links-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 14px;
-    }
-
-    .btn-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: var(--soft-bg);
-      color: #0369a1;
-      border: 1px solid var(--soft-border);
-      padding: 8px 18px;
-      border-radius: 999px;
-      font-size: 13px;
-      font-weight: 700;
-      text-decoration: none;
-      transition: all 0.2s ease;
-    }
-
-    .btn-link:hover {
-      background: var(--hero-start);
-      color: #fff;
-      border-color: var(--hero-start);
-    }
-
-    .bottom-actions {
-      background: #ffffff;
-      border: 1.5px solid #dbeafe;
-      border-radius: 30px;
-      padding: 22px 20px;
-      text-align: center;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      box-shadow: 0 10px 26px rgba(3, 105, 161, 0.06);
-    }
-
-    .btn-primary {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      width: 100%;
-      background: linear-gradient(135deg, var(--btn-main-start), var(--btn-main-end));
-      color: #fff;
-      padding: 15px 24px;
-      border-radius: 999px;
-      font-family: 'Cairo', sans-serif;
-      font-weight: 700;
-      font-size: 16px;
-      text-decoration: none;
-      box-shadow: 0 10px 22px -8px rgba(2, 132, 199, 0.44);
-      transition: transform 0.2s ease, box-shadow 0.2s ease;
-    }
-
-    .btn-primary:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 14px 26px -8px rgba(2, 132, 199, 0.54);
-    }
-
-    .btn-primary svg {
-      width: 20px;
-      height: 20px;
-      fill: currentColor;
-    }
-
-    .btn-secondary {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      width: 100%;
-      background: #f0f9ff;
-      color: #0369a1;
-      border: 1.5px solid #7dd3fc;
-      padding: 13px 24px;
-      border-radius: 999px;
-      font-family: 'Cairo', sans-serif;
-      font-weight: 700;
-      font-size: 15px;
-      text-decoration: none;
-      transition: all 0.2s ease;
-    }
-
-    .btn-secondary:hover {
-      background: #e0f2fe;
-      transform: translateY(-1px);
-    }
-
-    .btn-secondary svg {
-      width: 19px;
-      height: 19px;
-      fill: currentColor;
-    }
-
-    @media (max-width: 520px) {
-      .os-grid { gap: 8px; }
-      .os-btn { font-size: 12.5px; padding: 12px 6px; }
-      .hero { border-radius: 26px; padding: 24px 16px; }
-      .panel, .bottom-actions { border-radius: 22px; }
-    }
-  </style>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>أداة تحضير الدروس</title>
+<meta name="theme-color" content="#0b5563">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f4f8f8;--ink:#10262b;--teal:#0b5563;--card:#fff;--sun:#ffc857;--line:#cfe0e0}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1d21;--ink:#e8f4f3;--teal:#3b9aa8;--card:#142a2f;--line:#27454b;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.9 'Readex Pro',Tahoma,sans-serif}
+main{max-width:640px;margin:auto;padding:28px 18px}
+h1{font-size:2rem;line-height:1.4;margin:18px 0 6px}
+h2{font-size:1.15rem;margin:34px 0 8px}
+.week{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;text-align:center;font-size:.78rem}
+.week span{border:1px solid var(--line);background:var(--card);border-radius:8px 8px 3px 3px;padding:26px 0 4px}
+.week span:nth-child(3){background:var(--sun);color:#10262b;font-weight:700}
+.btn{display:block;width:100%;text-align:center;padding:13px;margin-top:12px;border-radius:10px;border:2px solid var(--teal);background:var(--teal);color:#fff;font:600 1rem 'Readex Pro',Tahoma,sans-serif;text-decoration:none;cursor:pointer}
+.btn.alt{background:transparent;color:var(--ink)}
+ol{padding-inline-start:22px;margin:0}
+footer{margin-top:36px;border-top:1px solid var(--line);padding-top:12px;font-size:.85rem}
+</style>
 </head>
 <body>
-  <div class="container">
-    <div class="hero">
-      <h1>أداة تحضير الدروس</h1>
-      <p class="subtitle">مخصصة لتحضير الدروس والطلاب آلياً عبر منصة مدرستي</p>
-      <span class="designer-pill">تصميم: عبد الرحمن الثقفي</span>
-    </div>
-
-    <div class="step-title">١. اختر نوع جهازك لتجهيز ملحق التشغيل</div>
-    <div class="os-grid">
-      <button class="os-btn active" data-os="android" onclick="showOS('android', this)" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85-.29-.15-.65-.06-.83.22l-1.88 3.24a11.463 11.463 0 0 0-8.94 0L5.65 5.67c-.19-.29-.58-.38-.87-.2-.28.18-.37.54-.22.83L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/>
-        </svg>
-        أندرويد
-      </button>
-
-      <button class="os-btn" data-os="ios" onclick="showOS('ios', this)" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.07.62-2.74 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.1-.52 2.74-1.3z"/>
-        </svg>
-        آيفون
-      </button>
-
-      <button class="os-btn" data-os="win" onclick="showOS('win', this)" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 5.5l7.5-1.1v7.2H3V5.5zm8.6-1.2L21 3v8.6h-9.4V4.3zM3 12.7h7.5v7.1L3 18.7v-6zm8.6 0H21V21l-9.4-1.3v-7z"/>
-        </svg>
-        ويندوز
-      </button>
-    </div>
-
-    <div id="panel-android" class="panel active">
-      <span class="badge">الأكثر استقراراً: متصفح Firefox</span>
-      <ol>
-        <li>متصفح <strong>Chrome</strong> على الأندرويد لا يدعم الإضافات؛ استخدم <strong>Firefox</strong>.</li>
-        <li>ثبّت إضافة <strong>Tampermonkey</strong> أو <strong>Violentmonkey</strong> من متجر Firefox بضغطة واحدة.</li>
-        <li>ارجع لهذه الصفحة من Firefox واضغط زر <strong>«تثبيت / تحديث الأداة الآن»</strong> بالأسفل.</li>
-      </ol>
-      <div class="links-row">
-        <a class="btn-link" target="_blank" href="https://addons.mozilla.org/ar/android/addon/tampermonkey/">Tampermonkey لـ Firefox</a>
-        <a class="btn-link" target="_blank" href="https://addons.mozilla.org/ar/android/addon/violentmonkey/">Violentmonkey لـ Firefox</a>
-        <a class="btn-link" target="_blank" href="https://microsoftedge.microsoft.com/addons/detail/tampermonkey/iikmkjmpaadaobahmlepeloendndfphd">بديل: Tampermonkey لإيدج</a>
-      </div>
-    </div>
-
-    <div id="panel-ios" class="panel">
-      <span class="badge">تثبيت مباشر بزر واحد + تحديث تلقائي</span>
-      <ol>
-        <li>نزّل تطبيق <strong>Userscripts</strong> من App Store.</li>
-        <li>فعّله مرة واحدة من: <em>الإعدادات ← سفاري ← الملحقات</em> واسمح له بالعمل على <code>madrasati.sa</code>.</li>
-        <li>اضغط زر <strong>«تثبيت / تحديث الأداة الآن»</strong> بالأسفل داخل Safari؛ ستظهر نافذة تثبيت مباشرة بزر واحد.</li>
-      </ol>
-      <div class="links-row">
-        <a class="btn-link" target="_blank" href="https://apps.apple.com/app/userscripts/id1463298887">تنزيل Userscripts من App Store</a>
-      </div>
-    </div>
-
-    <div id="panel-win" class="panel">
-      <ol>
-        <li>ثبّت إضافة <strong>Tampermonkey</strong> من المتجر المناسب لمتصفحك.</li>
-        <li>من صفحة الإضافات في المتصفح، فعّل <strong>وضع المطوّر (Developer Mode)</strong>.</li>
-        <li>اضغط زر <strong>«تثبيت / تحديث الأداة الآن»</strong> بالأسفل ثم اختر <strong>تثبيت (Install)</strong>.</li>
-      </ol>
-      <div class="links-row">
-        <a class="btn-link" target="_blank" href="https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo">متجر كروم (Chrome / Brave)</a>
-        <a class="btn-link" target="_blank" href="https://microsoftedge.microsoft.com/addons/detail/tampermonkey/iikmkjmpaadaobahmlepeloendndfphd">متجر إيدج (Edge)</a>
-      </div>
-    </div>
-
-    <div class="bottom-actions">
-      <div class="step-title" style="margin-bottom: 2px;">٢. تثبيت الأداة والدخول للمنصة</div>
-      <a class="btn-primary" href="https://althagafi993.github.io/tahdeerAi/tahdeer-ai.user.js">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 16l-5-5h3V4h4v7h3l-5 5zm-7 2h14v2H5v-2z"/>
-        </svg>
-        تثبيت / تحديث الأداة الآن
-      </a>
-      <a class="btn-secondary" target="_blank" href="https://schools.madrasati.sa/">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M12 3L1 9l4 2.18v6L12 21l7-3.82v-6l2-1.09V17h2V9L12 3zm6.82 6L12 12.72 5.18 9 12 5.28 18.82 9zM17 15.99l-5 2.73-5-2.73v-3.72L12 15l5-2.73v3.72z"/>
-        </svg>
-        الدخول إلى منصة مدرستي
-      </a>
-    </div>
-  </div>
-
-  <script>
-    function showOS(os, btn) {
-      document.querySelectorAll('.os-btn').forEach(b => b.classList.remove('active'));
-      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-      btn.classList.add('active');
-      document.getElementById('panel-' + os).classList.add('active');
-    }
-  </script>
+<main>
+<div class="week" aria-hidden="true"><span>الأحد</span><span>الاثنين</span><span>الثلاثاء</span><span>الأربعاء</span><span>الخميس</span></div>
+<h1>حضّر دروس أسبوعك في مدرستي</h1>
+<p>أداة تعمل داخل منصة مدرستي لتحضير الدروس وتحضير الطلاب.</p>
+<a class="btn" href="tahdeer-ai.user.js">تثبيت أداة التحضير</a>
+<button class="btn alt" id="install">تثبيت صفحة التطبيق</button>
+<p id="hint" role="status"></p>
+<a class="btn alt" href="https://schools.madrasati.sa/">فتح منصة مدرستي</a>
+<h2>تثبيت الأداة على الكمبيوتر</h2>
+<ol>
+<li>ثبّت إضافة Tampermonkey في Chrome أو Edge.</li>
+<li>اضغط «تثبيت أداة التحضير» ثم وافق على التثبيت.</li>
+<li>افتح مدرستي وحدّث الصفحة.</li>
+</ol>
+<footer>تصميم عبدالرحمن الثقفي. أداة مستقلة وليست تابعة لوزارة التعليم.</footer>
+</main>
+<script>
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+let ask;const hint=document.getElementById('hint'),btn=document.getElementById('install');
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e});
+addEventListener('appinstalled',()=>hint.textContent='تم تثبيت صفحة التطبيق.');
+if(matchMedia('(display-mode: standalone)').matches)btn.hidden=true;
+btn.onclick=async()=>{
+  if(ask){ask.prompt();await ask.userChoice;ask=null;return}
+  hint.textContent=/iphone|ipad/i.test(navigator.userAgent)?'في Safari: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية».':'من قائمة المتصفح اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».';
+};
+</script>
 </body>
 </html>
