@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      6.3
+// @version      6.4
 // @description  الإصدار 5.0: تحضير تلقائي حسب توزيع المنهج الأسبوعي واليومي والتقويم الدراسي (مكة/جدة/الطائف/المدينة أو باقي المناطق)، قوالب قابلة للتكرار، تحضير دفعي، ومعاينة قبل الحفظ.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -1223,7 +1223,7 @@
     for (const type of order) {
       const tried = (getRun() || run).tried || [];
       if (tried.includes(type)) continue;
-      const btn = findBtn(ASSIGN_BTN[type]);
+      const btn = findBtn(ASSIGN_BTN[type]) || (type === 'enrichment' ? byEnrichXPath('إضافة إثراء') : null);
       patchRun({ tried: tried.concat([type]) });
       if (!btn || btn.disabled) continue;
       engineSay('إضافة ' + (ADDON_LABEL[type] || type) + '…');
@@ -1358,7 +1358,15 @@
   }
 
   // زر «اختر الإثراء/الواجب/...» أياً كان نوع العنصر في الصفحة
+  const XP_ENRICH = '//*[@id="learning-resouces-div"]/div/div/div/div[2]/div[1]/a';
+  // عنصر المسار المحدد، بشرط أن يطابق نصه المطلوب
+  function byEnrichXPath(word) {
+    const el = document.evaluate(XP_ENRICH, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
+    return el && isVisible(el) && nrm(getControlLabel(el)).includes(nrm(word)) ? el : null;
+  }
   function bankPickBtn() {
+    const byPath = byEnrichXPath('اختر');
+    if (byPath) return byPath;
     const ok = (el) => /^(اختر|اختيار)(هذا)?ال(اثراء|واجب|نشاط|اختبار)$/.test(nrm(getControlLabel(el)).replace(/[^\u0621-\u064a]/g, ''));
     const all = Array.from(document.querySelectorAll('button,a,input,[role="button"],.btn,span,div'))
       .filter(el => !inApp(el) && ok(el) && isVisible(el));
@@ -1380,17 +1388,20 @@
     // يُسجَّل قبل الضغط لأن الصفحة قد تنتقل فوراً
     patchRun({ assignDone: true });
     hardClick(btn);
-    const after = await waitFor(() => {
-      if (!currentBank()) return { left: true };
-      const m = findTopModal(); return m ? { m } : null;
-    }, 4000);
-    if (after && after.m) {
-      const yes = findBtn(['نعم', 'موافق', 'تأكيد', 'حفظ', 'إضافة'], { root: after.m });
-      if (yes) hardClick(yes);
-      await waitFor(() => !findTopModal(), 6000);
-    }
-    // بعض البنوك تضيف العنصر وتبقى في الصفحة نفسها
-    if (currentBank()) await goBack();
+    // المنصة تنتقل وحدها إلى صفحة الحفظ: ننتظرها ولا نضغط «عودة» بعد الاختيار
+    let confirmed = false;
+    const left = await waitFor(() => {
+      if (!currentBank() && isLessonPrepStep2()) return true;
+      const m = !confirmed && findTopModal();
+      const yes = m && findBtn(['نعم', 'موافق', 'تأكيد'], { root: m });
+      if (yes) { confirmed = true; hardClick(yes); }
+      return null;
+    }, 25000, 250);
+    if (left) { await sleep(1500); return; }
+    // لم تنتقل الصفحة: الاختيار لم يتم
+    const tries = (getRun() || run).pickTries || 0;
+    patchRun({ assignDone: false, pickTries: tries + 1, tried: tries < 1 ? [] : (getRun() || run).tried });
+    await goBack();
   }
 
   const getBatch = () => safeParse(getState('td_v5_batch'), null);
@@ -2192,6 +2203,7 @@
 
   // ---------- حفظ الدرس مع التحقق ومعالجة الأخطاء ----------
   async function saveLesson(run, cfg) {
+    let lastMsg = '', lastText = '';
     for (let attempt = 1; attempt <= 4; attempt++) {
       guard();
       patchRun({ saveAttempts: attempt });
@@ -2204,7 +2216,8 @@
       hardClick(save);
       await sleep(500);
       const out = await waitFor(() => {
-        if (!isLessonPrepStep2()) return { ok: true };
+        if (!isLessonPrepStep2() || Array.from(document.querySelectorAll('[role="alert"],[class*="toast"],[class*="Toast"]'))
+          .some(el => !inApp(el) && isVisible(el) && nrm(txt(el)).includes(nrm('تم إعداد الدرس بنجاح')))) return { ok: true };
         const late = findLateDialog(); if (late) return { late };
         const er = findErrorToast(); if (er) return { err: er };
         return null;
@@ -2214,6 +2227,7 @@
       if (limitMsg()) { abortRun(FAR_MSG, 'error', false); return false; }
       if (out.late) { if (await handleLateReason(out.late, cfg)) return true; if (getState(K_PREP_BUSY) !== '1') return false; continue; }
       if (out.err) {
+        lastMsg = out.err.norm; lastText = out.err.text.slice(0, 120);
         engineSay('رسالة الموقع: ' + out.err.text);
         if (/هدف|اهداف/.test(out.err.norm)) {
           const n = await selectObjectives(cfg);
@@ -2227,7 +2241,13 @@
         await sleep(900);
       }
     }
-    abortRun('تعذّر الحفظ تلقائياً. راجع الصفحة وأكمل يدوياً.', 'error', false);
+    // رفض الحفظ لعدم وجود تكليف: أعد اختيار الإثراء مرة واحدة
+    const now = getRun() || run;
+    if (!now.assignRetry && /اثراء|واجب|نشاط|اختبار|يتعين/.test(lastMsg)) {
+      patchRun({ assignRetry: true, assignDone: false, tried: [], step2Runs: 0 });
+      return false;
+    }
+    abortRun('تعذّر الحفظ تلقائياً.' + (lastText ? ' رسالة المنصة: ' + lastText : ' لم تظهر رسالة من المنصة.'), 'error', false);
     return false;
   }
 
@@ -3008,7 +3028,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 6.3</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 6.4</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الجدول</button>' +
             '<button data-tab="templates" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">القوالب</button>' +
