@@ -1,4 +1,4 @@
-const C='tahdeer-v1', FILES=['./','index.html','manifest.json','icon-192.png','icon-512.png'];
+const C='tahdeer-v2', FILES=['./','index.html','manifest.json','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(clients.claim()));
 // الشبكة أولاً لتصل التحديثات، والنسخة المحفوظة عند انقطاع الإنترنت
