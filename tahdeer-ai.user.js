@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      10.5
+// @version      10.6
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -2797,7 +2797,8 @@
   const K_DIST = 'td_v5_dist', K_WHO = 'td_v5_who', K_STATS = 'td_v5_att_stats', K_REFL = 'td_v5_reflect';
   const getDists = () => safeParse(getState(K_DIST), {});
   const saveDists = (d) => setState(K_DIST, JSON.stringify(d));
-  const getWho = () => safeParse(getState(K_WHO), { teacher: '', school: '', principal: '' });
+  const rawWho = () => safeParse(getState(K_WHO), { teacher: '', school: '', principal: '' });
+  const getWho = () => { const w = rawWho(); w.teacher = w.teacher || accName() || ''; w.school = w.school || getState(K_SCHOOL) || ''; return w; };
   const isExtra = (t) => /تهيئ|استكشاف|توسع|معمل/.test(String(t || ''));
   // صفحات دروس الرياضيات 3 (الفصول 1-4) من فهرس الكتاب: لتوزيع الحصص الزائدة على الأطول
   const BOOK_PAGES = {};
@@ -2867,7 +2868,8 @@
     return !(/ثانوي/.test(g) && !/ثانوي/.test(p)) && !(/متوسط/.test(g) && !/متوسط/.test(p)) && !(/ابتدا/.test(g) && !/ابتدا/.test(p));
   };
   const secKey = (slot) => slot.gradeName + ' / ' + slot.sectionCode;
-  const sectionsOf = (dist) => Array.from(new Set(liveSlots.filter(s => slotFits(dist, s)).map(secKey).concat(Object.keys(dist.start))));
+  // الفصول المسندة في الجدول فقط
+  const sectionsOf = (dist) => { const live = liveSlots.filter(s => slotFits(dist, s)).map(secKey); return Array.from(new Set(live.length ? live : Object.keys(dist.start))); };
   const perWeekOf = (dist) => {
     if (dist.perWeek) return dist.perWeek;
     const c = {}; liveSlots.filter(s => slotFits(dist, s)).forEach(s => { c[secKey(s)] = (c[secKey(s)] || 0) + 1; });
@@ -3171,14 +3173,14 @@
   const whoFields = (s) => '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">' + [['teacher', 'اسم المعلم'], ['school', 'المدرسة'], ['principal', 'مدير المدرسة']]
     .map(f => '<input data-d="who" data-f="' + f[0] + '" placeholder="' + f[1] + '" value="' + escHtml(getWho()[f[0]]) + '" style="' + s.inp + 'flex:1 1 180px;">').join('') + '</div>';
   let distPick = '';
-  const pickDist = () => { const all = getDists(); if (!all[distPick]) distPick = Object.keys(all)[0] || ''; return all[distPick]; };
-  const picker = (s) => '<select data-d="pick" style="' + s.inp + '">' + Object.entries(getDists()).map(([k, d]) => '<option value="' + escHtml(k) + '"' + (k === distPick ? ' selected' : '') + '>' + escHtml(d.name) + '</option>').join('') + '</select>';
+  const pickDist = () => { const all = myDists(); if (!all[distPick]) distPick = Object.keys(all)[0] || ''; return all[distPick]; };
+  const picker = (s) => '<select data-d="pick" style="' + s.inp + '">' + Object.entries(myDists()).map(([k, d]) => '<option value="' + escHtml(k) + '"' + (k === distPick ? ' selected' : '') + '>' + escHtml(d.name) + '</option>').join('') + '</select>';
 
   function renderDistTab(body) {
     if (typing(body)) return;
     const s = ui(), dist = pickDist();
     screenFont();
-    if (!dist) { body.innerHTML = '<div style="' + s.card + 'text-align:center;padding:30px;font-size:13px;line-height:2;">افتح أي حصة من المقرر بزر <b>«تعديل»</b> مرة واحدة، فتقرأ الأداة وحداته ودروسه تلقائيًا.</div>' + actbar(s); return; }
+    if (!dist) { body.innerHTML = '<div style="' + s.card + 'text-align:center;padding:30px;font-size:13px;line-height:2;">' + (mySubjects().length ? 'المواد المسندة لك: <b>' + escHtml(mySubjects().join('، ')) + '</b><br>' : accName() ? 'افتح «التحضير الذكي» على الجدول الدراسي أولًا لتُقرأ موادك.<br>' : '') + 'افتح حصة من مادتك بزر <b>«تعديل»</b> مرة واحدة، فتقرأ الأداة وحداتها ودروسها تلقائيًا.</div>' + actbar(s); return; }
     const plan = planOf(dist), term = dist.terms[dist.semester];
     const lbl = (t, inner) => '<label style="display:grid;gap:3px;font-size:11px;color:' + s.p.muted + ';">' + t + inner + '</label>';
     let lastUnit = '';
@@ -3212,6 +3214,70 @@
       actbar(s, '<button data-d="approve" style="' + s.main + '">' + (dist.approved ? '✔ معتمد — إلغاء الاعتماد' : 'اعتماد التوزيع') + '</button><button data-d="print" style="' + s.btn + '">تحميل PDF</button>') + '</div>';
   }
 
+  // ---------- حساب المعلم ومواده ----------
+  const K_OWNER = 'td_v5_owner', K_NAME = 'td_v5_owner_name', K_MINE = 'td_v5_mine', K_SCHOOL = 'td_v5_school';
+  const accName = () => getState(K_NAME) || '';
+  // اسم المعلم من رأس صفحة مدرستي (في وضع «معلم» فقط)
+  function headerTeacher() {
+    for (const a of document.querySelectorAll('.navbar-nav-link')) {
+      const m = a.textContent.replace(/\s+/g, ' ').trim().match(/^(.{5,60}?)\s*معلم[ةه]?$/);
+      if (m) return m[1].trim();
+    }
+    return '';
+  }
+  const ownerKey = (name) => { const w = nrm(name).split(/\s+/).filter(Boolean); return w.length ? w[0] + ' ' + w[w.length - 1] : ''; };
+  const ownKeys = () => [K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_QUEUE, K_RUN, K_ATT];
+  const dropState = (k) => { try { localStorage.removeItem(k); } catch (e) {} try { sessionStorage.removeItem(k); } catch (e) {} };
+  // لكل معلم على المتصفح نفسه بياناته: تُحفظ بيانات السابق وتُستعاد بيانات الحالي
+  function syncAccount() {
+    const name = headerTeacher(); if (!name) return false;
+    const key = ownerKey(name), was = getState(K_OWNER) || ownerKey(rawWho().teacher) || key;
+    const first = !getState(K_OWNER);
+    setState(K_NAME, name);
+    // الجدول المحفوظ قد يكون لمعلم آخر: يُقرأ من جديد
+    if (first) { dropState(K_LIVE_SLOTS); liveSlots = []; dropState(K_MINE); }
+    if (was === key) { setState(K_OWNER, key); return false; }
+    const old = {}; ownKeys().forEach(k => { const v = getState(k); if (v !== null) old[k] = v; });
+    setState('td_v5_acc|' + was, JSON.stringify(old));
+    const mine = safeParse(getState('td_v5_acc|' + key), {});
+    ownKeys().forEach(k => { dropState(k); if (mine[k] !== undefined) setState(k, mine[k]); });
+    setState(K_OWNER, key); dropState(K_PREP_BUSY);
+    dropState(K_LIVE_SLOTS); liveSlots = [];
+    distPick = ''; Object.assign(bank, { scope: null, state: '', list: [], sel: new Set(), type: '', n: {} });
+    loadEv(); showToast('هذا حساب ' + name + ': تظهر لك بياناتك ومقرراتك وحدك', 'info'); redraw();
+    return true;
+  }
+  const stageOf = (g) => (String(g).match(/ثانوي|متوسط|ابتدا/) || [''])[0];
+  // المواد المسندة كما تظهر في جدول المعلم (تُحدَّث لكل مرحلة على حدة)
+  function syncSubjects() {
+    if (!liveSlots.length) return;
+    const now = new Map(liveSlots.map(x => [x.subjectName + '|' + x.gradeName, { s: x.subjectName, g: x.gradeName }]));
+    const stages = new Set(liveSlots.map(x => stageOf(x.gradeName)));
+    const next = JSON.stringify(safeParse(getState(K_MINE), []).filter(m => !stages.has(stageOf(m.g))).concat(Array.from(now.values())));
+    if (next !== getState(K_MINE)) setState(K_MINE, next);
+  }
+  const assigned = () => safeParse(getState(K_MINE), []);
+  const taught = (d) => assigned().find(m => slotFits(d, { subjectName: m.s, gradeName: m.g }));
+  function myDists() {
+    const all = getDists();
+    // قبل معرفة الحساب نعرض الكل؛ وبعدها لا يظهر إلا المسند في الجدول
+    return assigned().length || accName() ? Object.fromEntries(Object.entries(all).filter(([, d]) => taught(d))) : all;
+  }
+  const mySubjects = () => Array.from(new Set(assigned().map(m => m.s)));
+  setInterval(() => { try { syncAccount(); syncSubjects(); } catch (e) { console.error('[TD5][account]', e); } }, 2000);
+  document.addEventListener('DOMContentLoaded', () => { try { syncAccount(); } catch (e) {} });
+  // اسم المدرسة عند اختيارها من «قائمة المدارس»
+  document.addEventListener('click', (e) => {
+    if (!/\/Dashboards\/Schools/i.test(location.pathname)) return;
+    let box = e.target;
+    for (let i = 0; box && i < 5; i++, box = box.parentElement) {
+      const hits = Array.from(new Set(Array.from(box.querySelectorAll('*')).filter(x => !x.children.length).map(x => x.textContent.replace(/\s+/g, ' ').trim())
+        .filter(t => t.length > 5 && t.length < 60 && /ابتدائي|متوسط|ثانوي|مجمع|مدرسة|روضة/.test(t) && !/اسم المدرسة|قائمة المدارس/.test(t))));
+      if (hits.length > 1) return;
+      if (hits.length === 1) return setState(K_SCHOOL, hits[0]);
+    }
+  }, true);
+
   // ---------- شواهد ملف الإنجاز ----------
   const evDb = () => new Promise((res, rej) => { const r = indexedDB.open('td_v5_evidence', 1); r.onupgradeneeded = () => r.result.createObjectStore('ev', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
   const evStore = async (mode, fn) => { const db = await evDb(); return new Promise((res, rej) => { const t = db.transaction('ev', mode), q = fn(t.objectStore('ev')); t.oncomplete = () => { db.close(); res(q.result); }; t.onerror = () => rej(t.error); }); };
@@ -3223,7 +3289,7 @@
   });
   function portData() {
     const log = getLog(), stats = Object.values(safeParse(getState(K_STATS), {}));
-    const plans = Object.values(getDists()).filter(d => d.approved).map(d => {
+    const plans = Object.values(myDists()).filter(d => d.approved).map(d => {
       const plan = planOf(d);
       const secs = sectionsOf(d).map(sk => {
         const done = (d.done[sk] || []).length;
@@ -3239,12 +3305,12 @@
     return { log, plans, tasks, att };
   }
   let evList = [];
-  const loadEv = () => evStore('readonly', st => st.getAll()).then(l => { evList = l || []; }).catch(() => {});
+  const loadEv = () => evStore('readonly', st => st.getAll()).then(l => { const me = getState(K_OWNER); evList = (l || []).filter(x => !x.owner || !me || x.owner === me); }).catch(() => {});
   loadEv();
   // ---------- ملف الإنجاز ----------
   const K_PROF = 'td_v5_profile';
-  const stageName = () => { const t = liveSlots.map(s => s.gradeName + ' ').join(' ') + Object.values(getDists()).map(d => d.path).join(' '); return /ثانوي/.test(t) ? 'الثانوية' : /متوسط/.test(t) ? 'المتوسطة' : /ابتدا/.test(t) ? 'الابتدائية' : ''; };
-  const subjectName = () => (liveSlots[0] && liveSlots[0].subjectName) || (Object.values(getDists())[0] || {}).name || '';
+  const stageName = () => { const t = liveSlots.map(s => s.gradeName + ' ').join(' ') + Object.values(myDists()).map(d => d.path).join(' '); return /ثانوي/.test(t) ? 'الثانوية' : /متوسط/.test(t) ? 'المتوسطة' : /ابتدا/.test(t) ? 'الابتدائية' : ''; };
+  const subjectName = () => (liveSlots[0] && liveSlots[0].subjectName) || (Object.values(myDists())[0] || {}).name || mySubjects()[0] || '';
   const STAGE_GOALS = {
     'الثانوية': '• ترسيخ العقيدة والقيم والهوية الوطنية.\n• تنمية التفكير العلمي والبحث وحل المشكلات.\n• إعداد الطالب للجامعة وسوق العمل وفق ميوله وقدراته.\n• تنمية المسؤولية والمشاركة المجتمعية.',
     'المتوسطة': '• تعزيز القيم والهوية الوطنية.\n• تنمية مهارات التفكير والاستقصاء.\n• اكتشاف الميول والقدرات وتوجيهها.\n• تنمية العمل التعاوني والاعتماد على النفس.',
@@ -3264,7 +3330,15 @@
     ['ethics', 'ميثاقي المهني', () => '• الأمانة والعدل بين الطلاب.\n• حفظ خصوصية الطلاب وكرامتهم.\n• القدوة الحسنة.\n• التطوير المهني المستمر.\n• التعاون مع الأسرة وزملاء المهنة.']
   ];
   const prof = () => safeParse(getState(K_PROF), {});
-  const profVal = (k) => { const v = prof()[k]; if (v !== undefined) return v; const t = PROF_TEXTS.find(x => x[0] === k); return t ? t[2]() : ''; };
+  const curDist = () => (prof().ex_scope && (scopes().find(x => x.name === prof().ex_scope) || {}).dist) || Object.values(myDists())[0];
+  const AUTO_FIELDS = {
+    major: () => Array.from(new Set(mySubjects().map(x => x.replace(/[\s\d٠-٩\-]+$/, '')))).join('، '),
+    ex_grade: () => { const d = curDist(), m = d && taught(d); return (m && m.g !== '—' && m.g) || ''; },
+    ex_term: () => { const d = curDist(); return d ? (d.semester === 1 ? 'الأول' : 'الثاني') : ''; }
+  };
+  const trackName = () => { const d = curDist(); return (d && d.path.split(' - ').find(x => /مسار/.test(x))) || ''; };
+  const examSubject = () => (prof().ex_scope && curDist() && curDist().name) || subjectName();
+  const profVal = (k) => { const v = prof()[k]; if (v !== undefined && !(v === '' && AUTO_FIELDS[k])) return v; if (AUTO_FIELDS[k]) return AUTO_FIELDS[k](); const t = PROF_TEXTS.find(x => x[0] === k); return t ? t[2]() : ''; };
   const PERF = ['أداء الواجبات الوظيفية', 'التفاعل مع المجتمع المهني', 'التفاعل مع أولياء الأمور', 'التنويع في استراتيجيات التدريس', 'تحسين نتائج المتعلمين', 'إعداد وتنفيذ خطة التعلم', 'توظيف تقنيات ووسائل التعلم المناسبة', 'تهيئة البيئة التعليمية', 'الإدارة الصفية', 'تحليل نتائج المتعلمين وتشخيص مستوياتهم', 'تنوع أساليب التقويم'];
   const PLANS = {
     remedial: ['الخطة العلاجية', 'ضعف في المهارة | تعليم الأقران وأمثلة متدرجة | أسبوعان | اختبار قصير\nعدم إكمال الواجبات | متابعة يومية وإشعار ولي الأمر | شهر | نسبة التسليم'],
@@ -3486,8 +3560,8 @@
   // النطاق: درس، أو فصل، أو الفصل الدراسي كله
   function scopes() {
     const out = [];
-    Object.values(getDists()).forEach(d => {
-      const many = Object.keys(getDists()).length > 1 ? ' (' + d.name + ')' : '';
+    Object.values(myDists()).forEach(d => {
+      const many = Object.keys(myDists()).length > 1 ? ' (' + d.name + ')' : '';
       [1, 2].forEach(n => {
         const units = n === 1 ? d.units.slice(0, d.split) : d.units.slice(d.split);
         out.push({ name: 'الفصل الدراسي ' + (n === 1 ? 'الأول' : 'الثاني') + ' كاملًا' + many, dist: d, targets: units.flatMap(u => u.lessons.filter(l => !isExtra(l.title)).map(l => ({ unit: u, lesson: l }))) });
@@ -3586,7 +3660,7 @@
       '<select data-d="prof" data-k="ex_scope" style="' + s.inp + 'max-width:340px;"><option value="">اختر الدرس أو الفصل</option>' + lessons.map(l => '<option value="' + escHtml(l) + '"' + (v.ex_scope === l ? ' selected' : '') + '>' + (v[qKey(type, l)] || (v['b|' + type + '|' + l] || []).length ? '✔ ' : '') + escHtml(l) + '</option>').join('') + '</select></div>' +
       studio(s, 'exam', 'exam_' + type, examDefault(type)) +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' + inp('ex_grade', 'الصف', '110px') + inp('ex_time', 'الزمن', '90px') + inp('ex_marks', 'الدرجة الكلية', '110px') + inp('ex_term', 'الفصل الدراسي', '120px') + inp('year', 'العام الدراسي', '110px') + inp('region', 'إدارة التعليم', '160px') + inp('office', 'مكتب التعليم', '140px') + '</div>' + whoFields(s) +
-      (lessons.length ? bankPanel(s) : '<div style="' + s.card + 'font-size:12px;">ليتاح البحث في بنك الأسئلة: افتح أي حصة من المقرر بزر «تعديل» مرة واحدة.</div>') +
+      (lessons.length ? bankPanel(s) : '<div style="' + s.card + 'font-size:12px;">ليتاح البحث في بنك الأسئلة' + (mySubjects().length ? ' في ' + escHtml(mySubjects().join('، ')) : '') + ': افتح حصة من مادتك بزر «تعديل» مرة واحدة.</div>') +
       '<div style="font-size:12px;font-weight:800;margin-bottom:4px;">أسئلة من عندك (اختياري)</div>' +
       '<textarea data-d="prof" data-k="' + escHtml(qKey(type, v.ex_scope)) + '" rows="8" placeholder="اكتب أو الصق أسئلتك هكذا:&#10;ما قيمة 3 + 4 ؟ (2)&#10;- 6&#10;* 7&#10;- 8&#10;&#10;برهن أن مجموع زوايا المثلث 180 درجة. (5)" style="' + s.inp + 'width:100%;box-sizing:border-box;line-height:1.9;">' + escHtml(questions()) + '</textarea>' +
       '<div style="font-size:11px;color:' + s.p.muted + ';margin:6px 0;">درجة السؤال بين قوسين في آخر سطره. وضع * قبل الإجابة الصحيحة، فتظهر في نموذج الإجابة وحده. وتُحفظ أسئلة كل درس على حدة.</div>' +
@@ -3597,13 +3671,13 @@
     if (!qs.length) { showToast('أضف سؤالًا من البنك أو اكتبه', 'warn'); return; }
     const m = modelOf('exam', 'exam_' + type, examDefault(type));
     const sum = qs.reduce((a, q) => a + q.mark, 0), total = v.ex_marks || (sum ? String(sum) : '');
-    const title = type + ' - ' + subjectName() + (withKey ? ' (نموذج الإجابة)' : '');
+    const title = type + ' - ' + examSubject() + (withKey ? ' (نموذج الإجابة)' : '');
     const e = (x) => escHtml(x || '');
     const student = '<table><tr><td style="width:55%">اسم الطالب:</td><td>الفصل:</td><td>الدرجة:&emsp;&emsp;/ ' + e(total) + '</td></tr></table>';
     const official = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;text-align:center;line-height:1.9;border-bottom:3px solid ' + t.c1 + ';padding-bottom:6px;margin-bottom:8px;">' +
       '<div style="text-align:right">المملكة العربية السعودية<br>وزارة التعليم<br>إدارة التعليم: ' + e(profVal('region')) + '<br>مكتب التعليم: ' + e(profVal('office')) + '<br>المدرسة: ' + e(w.school) + '</div>' +
       '<div style="align-self:center;font-size:17px;font-weight:800;color:' + t.c1 + '">' + e(title) + '<br><span style="font-size:13px">' + e(v.ex_scope) + '</span></div>' +
-      '<div style="text-align:left">المادة: ' + e(subjectName()) + '<br>الصف: ' + e(v.ex_grade) + '<br>الفصل الدراسي: ' + e(v.ex_term) + '<br>العام الدراسي: ' + e(profVal('year')) + '<br>الزمن: ' + e(v.ex_time) + '</div></div>';
+      '<div style="text-align:left">المادة: ' + e(examSubject()) + (trackName() ? '<br>' + e(trackName()) : '') + '<br>الصف: ' + e(profVal('ex_grade')) + '<br>الفصل الدراسي: ' + e(profVal('ex_term')) + '<br>العام الدراسي: ' + e(profVal('year')) + '<br>الزمن: ' + e(v.ex_time) + '</div></div>';
     const plain = '<h1>' + e(title) + '</h1>' + (v.ex_scope ? '<p style="text-align:center;margin:2px 0 8px">' + e(v.ex_scope) + '</p>' : '');
     let head;
     if (m === 'official') head = official + student;
@@ -3702,7 +3776,7 @@
   document.addEventListener('input', (e) => {
     const el = e.target.closest && e.target.closest('#td-app [data-d]'); if (!el) return;
     if (el.dataset.d === 'qb-n') bank.n[el.dataset.t] = el.value;
-    if (el.dataset.d === 'who') { const w = getWho(); w[el.dataset.f] = el.value; setState(K_WHO, JSON.stringify(w)); }
+    if (el.dataset.d === 'who') { const w = rawWho(); w[el.dataset.f] = el.value; setState(K_WHO, JSON.stringify(w)); }
     if (el.dataset.d === 'prof') { const v = prof(); v[el.dataset.k] = el.value; setState(K_PROF, JSON.stringify(v)); }
     if (el.dataset.d === 'refl') { const r = safeParse(getState(K_REFL), {}); r[el.dataset.u] = el.value; setState(K_REFL, JSON.stringify(r)); }
   });
@@ -3721,7 +3795,7 @@
     if (act === 'ev-add') {
       const file = el.files && el.files[0]; if (!file) return;
       const lesson = (document.getElementById('td-ev-lesson') || {}).value || 'شاهد', elem = (document.getElementById('td-ev-el') || {}).value || '';
-      shrink(file).then(img => evStore('readwrite', st => st.put({ id: String(Date.now()), lesson, el: elem, img }))).then(loadEv).then(redraw).catch(() => showToast('تعذّر حفظ الصورة', 'error'));
+      shrink(file).then(img => evStore('readwrite', st => st.put({ id: String(Date.now()), owner: getState(K_OWNER) || '', lesson, el: elem, img }))).then(loadEv).then(redraw).catch(() => showToast('تعذّر حفظ الصورة', 'error'));
       return;
     }
     if (act === 'pick') { distPick = el.value; return redraw(); }
@@ -4362,7 +4436,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '10.5', source: scanSource, url: location.pathname,
+      version: '10.6', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -4372,7 +4446,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة (Ctrl+V) ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 10.5'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر (Ctrl+V):\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 10.6'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر (Ctrl+V):\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -4649,7 +4723,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 10.5</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 10.6</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
