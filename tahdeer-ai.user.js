@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      10.3
+// @version      10.4
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -28,6 +28,22 @@
         const m = e.data;
         if (e.source !== window.parent || !fromMadrasati(e.origin) || !m || m.td !== 'qb') return;
         if (m.cmd === 'ping') return e.source.postMessage({ td: 'qb', cmd: 'ready' }, e.origin);
+        if (m.cmd === 'detail') {
+          try {
+            const details = [], ids = m.ids.map(Number);
+            for (let i = 0; i < ids.length; i += 6) {
+              details.push(...await Promise.all(ids.slice(i, i + 6).map(async id => {
+                const r = await fetch('/api/Questions/' + id, { credentials: 'include', headers: { 'Accept': 'application/json' } });
+                if (!r.ok) throw new Error('رمز ' + r.status);
+                const q = await r.json();
+                return { id, title: q.title, type: q.questionTypeCode, keep: q.keepAnswersOrder, image: q.imagePath, hint: q.hintTrue || q.hint,
+                  answers: (q.questionAnswers || []).map(a => ({ id: a.id, title: a.title, ok: a.isTrue, match: a.trueAnsId, isLeft: a.isLeft, image: a.imagePath })) };
+              })));
+            }
+            e.source.postMessage({ td: 'qb', cmd: 'details', req: m.req, details }, e.origin);
+          } catch (err) { e.source.postMessage({ td: 'qb', cmd: 'details', req: m.req, error: String(err.message || err) }, e.origin); }
+          return;
+        }
         if (m.cmd !== 'get') return;
         try {
           const questions = [];
@@ -3010,7 +3026,7 @@
       'table{width:100%;border-collapse:collapse}th,td{border:1px solid #94a3b8;padding:5px 7px;text-align:right;vertical-align:top}th{background:' + soft(c1, .15) + '}tr{break-inside:avoid}' +
       '.who{display:flex;justify-content:space-between;margin:10px 0}.sign{display:flex;justify-content:space-between;margin-top:24px;break-inside:avoid}.ev{display:inline-block;width:48%;margin:1%;break-inside:avoid;text-align:center}.ev img{max-width:100%;max-height:240px}' +
       '.cover{height:250mm;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;break-after:page}.cover b{font-size:40px;color:' + c1 + '}.cover div{font-size:18px;margin-top:10px}' +
-      '.q .st+.o{clear:both}.q .st:after{content:"";display:block}.q .st{display:inline;font-weight:700}.q .st>p:first-child,.q .st>div:first-child,.q .st>div:first-child p:first-child{display:inline}.q img{max-width:100%;max-height:220px;vertical-align:middle}.q p{margin:2px 0}.q .o p{display:inline;margin:0}.box{border:1px solid ' + soft(c1, .2) + ';border-right:5px solid ' + c2 + ';border-radius:8px;padding:8px 14px;white-space:pre-line;line-height:2}.q{break-inside:avoid;margin:0 0 12px;line-height:2}.q .o{display:inline-block;min-width:45%;padding:0 10px}';
+      '.q .st+.o{clear:both}.q .st:after{content:"";display:block}.q .st{display:inline;font-weight:700}.q .st>p:first-child,.q .st>div:first-child,.q .st>div:first-child p:first-child{display:inline}.bb{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border:1.5px solid #334155;border-radius:50%;font-size:11px;vertical-align:middle;margin-inline-end:4px}.bb.on{border-color:#15803d;background:#15803d;color:#fff;font-weight:800}.q .o.right{font-weight:800;color:#14532d}.pen{color:#c0182b;font-weight:800;border-bottom:2px solid #c0182b;padding:0 8px}.ans{border:1.5px dashed #c0182b;border-radius:8px;padding:4px 10px;margin-top:4px}.ans .pen{border:0}.q img.opt{max-height:90px}.q img{max-width:100%;max-height:220px;vertical-align:middle}.q p{margin:2px 0}.q .o p{display:inline;margin:0}.box{border:1px solid ' + soft(c1, .2) + ';border-right:5px solid ' + c2 + ';border-radius:8px;padding:8px 14px;white-space:pre-line;line-height:2}.q{break-inside:avoid;margin:0 0 12px;line-height:2}.q .o{display:inline-block;min-width:45%;padding:0 10px}';
     if (model === 'band') css += '.cover{border-top:38mm solid ' + c1 + ';border-bottom:14mm solid ' + c2 + ';height:252mm}h2{border-radius:0 0 14px 14px;text-align:center}';
     else if (model === 'side') css += '.cover{border-right:24mm solid ' + c1 + '}h2{background:' + soft(c1, .1) + ';color:' + c1 + ';border-right:10px solid ' + c1 + ';border-radius:0}';
     else if (model === 'line') css += '.cover{border-top:3px solid ' + c1 + ';border-bottom:3px solid ' + c2 + '}h2{background:none;color:' + c1 + ';border-bottom:2px solid ' + c2 + ';border-radius:0;padding:4px 0}th{background:none;border-bottom:2px solid ' + c1 + '}';
@@ -3020,16 +3036,20 @@
 
   function printDoc(title, body, opt) {
     opt = opt || {};
-    const old = document.getElementById('td-print'); if (old) old.remove();
-    const f = document.createElement('iframe'); f.id = 'td-print';
-    f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0;';
-    document.body.appendChild(f);
+    let f = opt.into;
+    if (!f) {
+      const old = document.getElementById('td-print'); if (old) old.remove();
+      f = document.createElement('iframe'); f.id = 'td-print';
+      f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0;';
+      document.body.appendChild(f);
+    }
     const w = getWho(), d = f.contentDocument;
     d.open();
     d.write('<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>' + escHtml(title) + '</title><style>@page{size:A4' + (opt.landscape ? ' landscape' : '') + ';margin:' + (opt.landscape ? 8 : 13) + 'mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}body{margin:0;font-family:' + fontCss() + ';color:#111;font-size:12px}' + docCss(opt.kind || 'plan', opt.model || (opt.kind ? modelOf(opt.kind) : modelOf('plan'))) + '</style></head><body>' +
       (opt.bare ? body : '<h1>' + escHtml(title) + '</h1><div class="who"><span>المدرسة: ' + escHtml(w.school) + '</span><span>المعلم: ' + escHtml(w.teacher) + '</span></div>' + body) +
       (opt.noSign ? '' : '<div class="sign"' + (opt.landscape ? ' style="margin-top:4px;font-size:11px;line-height:1.3;"' : '') + '><div>المعلم: ' + escHtml(w.teacher) + '<br><br>التوقيع: ....................</div><div>مدير المدرسة: ' + escHtml(w.principal) + '<br><br>التوقيع: ....................</div></div>') + '</body></html>');
     d.close();
+    if (opt.into) { d.body.style.padding = '24px'; loadFont(d, docFont()).catch(() => {}); return; }
     // ننتظر الخط والصور قبل الطباعة، وبعد ثماني ثوانٍ نطبع بما تيسّر
     let sent = false;
     const go = () => { if (sent || !f.isConnected) return; sent = true; f.contentWindow.focus(); f.contentWindow.print(); };
@@ -3362,6 +3382,14 @@
     return r.questions;
   }
 
+  async function bankDetails(dist, target, ids) {
+    const frame = await openBank(dist, target.unit, target.lesson);
+    await bankWait(frame, { td: 'qb', cmd: 'ping' }, 'ready', 25000);
+    const r = await bankWait(frame, { td: 'qb', cmd: 'detail', req: 'd' + Date.now(), ids }, 'details', 120000);
+    if (r.error) throw new Error(r.error);
+    return r.details;
+  }
+
   // أسئلة البنك يكتبها مستخدمون، فلا نُبقي إلا وسوم العرض والمعادلات
   const TAGS = 'p br div span b strong i em u sub sup table tbody tr td th ul ol li img math mrow mn mo mi mfenced mfrac msup msub msqrt mroot mtable mtr mtd mtext mspace mover munder msubsup munderover mstyle mpadded menclose mphantom semantics'.split(' ');
   const ATTRS = ['src', 'alt', 'width', 'height', 'open', 'close', 'separators', 'stretchy', 'mathvariant', 'notation', 'linethickness', 'colspan', 'rowspan', 'dir', 'accent'];
@@ -3389,7 +3417,7 @@
   }
   // ترتيب ثابت للخيارات حتى تتطابق ورقة الطالب ونموذج الإجابة
   const mix = (list, seed) => list.map((v, i) => [((seed + 7) * (i + 3) * 2654435761) % 1000003, v]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-  const BANK_TYPES = { 0: 'اختيار من متعدد', 2: 'صواب وخطأ', 3: 'مزاوجة', 4: 'أكمل الفراغ' };
+  const BANK_TYPES = { 0: 'اختيار من متعدد', 1: 'اختيار أكثر من إجابة', 2: 'صواب وخطأ', 4: 'أكمل الفراغ', 3: 'مزاوجة', 5: 'مقالي' };
   function bankItem(q) {
     const it = { id: q.id, code: q.code, type: q.type, t: cleanHtml(q.title), mark: 0, ok: -1, opts: [] };
     const a = (q.answers || []).map(x => ({ h: cleanHtml(x.title), l: x.isLeft }));
@@ -3401,6 +3429,40 @@
       it.left = left.map(x => x.h); it.right = mix(right, q.id).map(x => x.h);
     } else if (q.type === 4) it.key = a.map(x => x.h);
     return it;
+  }
+  const safeImg = (u) => /^https:\/\/[a-z0-9.-]*ien\.edu\.sa\/[^"'<>\s]*$/i.test(u || '') ? u : '';
+  const plain = (h) => new DOMParser().parseFromString(h, 'text/html').body.textContent.trim();
+  function detailItem(q, mark) {
+    const it = { id: q.id, type: q.type, t: cleanHtml(q.title), img: safeImg(q.image), mark: mark || 0, d: 1, opts: [] };
+    const a = (q.answers || []).map(x => ({ id: x.id, h: cleanHtml(x.title), img: safeImg(x.image), ok: !!x.ok, match: x.match, l: x.isLeft }));
+    const shown = (x) => (x.h || '') + (x.img ? '<img class="opt" src="' + x.img + '">' : '');
+    const choices = (list) => list.map(x => ({ h: shown(x), ok: x.ok }));
+    if (q.type === 0 || q.type === 1) it.opts = choices(q.keep ? a : mix(a, q.id));
+    else if (q.type === 2) it.opts = choices(a);
+    else if (q.type === 3) {
+      const left = a.filter(x => x.l), right = mix(a.filter(x => !x.l), q.id);
+      it.left = left.map(shown);
+      it.right = right.map(x => ({ h: shown(x), n: left.findIndex(l => l.id === x.match) + 1 }));
+    } else {
+      const seen = new Set();
+      it.key = a.filter(x => x.ok || q.type !== 4).map(shown).filter(h => { const k = nrm(plain(h)) || h; if (!h || seen.has(k)) return false; seen.add(k); return true; });
+      if (!it.key.length && q.hint) it.key = [cleanHtml(q.hint)];
+    }
+    return it;
+  }
+  const scopeNow = () => scopes().find(x => x.name === prof().ex_scope) || scopes()[0];
+  // يكمل ما ينقص أسئلة الورقة من إجابات ورسوم
+  async function ensureDetails() {
+    const list = picked(), need = list.filter(q => !q.d).map(q => q.id);
+    if (!need.length) return true;
+    const sc = scopeNow();
+    if (!sc || !sc.targets.length) return false;
+    showToast('جاري جلب الإجابات والرسوم…', 'info');
+    try {
+      const got = new Map((await bankDetails(sc.dist, sc.targets[0], need)).map(q => [q.id, q]));
+      savePicked(picked().map(q => !q.d && got.has(q.id) ? detailItem(got.get(q.id), q.mark) : q));
+      return true;
+    } catch (e) { showToast('تعذّر جلب الإجابات: ' + e.message, 'warn'); return false; }
   }
   const bKey = () => 'b|' + examType() + '|' + (prof().ex_scope || '');
   const picked = () => prof()[bKey()] || [];
@@ -3421,11 +3483,11 @@
     });
     return out;
   }
-  const bank = { scope: null, state: '', list: [], sel: new Set(), type: '' };
+  const bank = { scope: null, state: '', list: [], sel: new Set(), type: '', n: {} };
   async function searchBank() {
     const sc = scopes().find(x => x.name === prof().ex_scope);
     if (!sc || !sc.targets.length) return showToast('اختر الدرس أو الفصل أولًا', 'warn');
-    const name = sc.name; Object.assign(bank, { scope: name, state: 'loading', list: [], sel: new Set(), type: '' }); redraw();
+    const name = sc.name; Object.assign(bank, { scope: name, state: 'loading', list: [], sel: new Set(), type: '', n: {} }); redraw();
     try {
       const qs = await bankQuestions(sc.dist, sc.targets);
       if (bank.scope !== name) return;
@@ -3444,28 +3506,47 @@
       else if (bank.state === 'empty') h += '<div style="padding:10px;font-size:12px;">لا توجد أسئلة في البنك لهذا النطاق.</div>';
       else if (bank.state !== 'ok') h += '<div style="padding:10px;font-size:12px;color:' + s.p.red + ';">' + escHtml(bank.state) + '</div>';
       else {
-        const shown = bank.list.filter(q => (bank.type === '' || String(q.type) === bank.type) && !have.has(q.id));
-        h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;align-items:center;font-size:12px;">وُجد ' + bank.list.length + ' سؤالًا <select data-d="qb-type" style="' + s.inp + '"><option value="">كل الأنواع</option>' + Object.entries(BANK_TYPES).map(x => '<option value="' + x[0] + '"' + (bank.type === x[0] ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select>' +
-          '<input id="td-qb-n" type="number" min="1" value="5" style="' + s.inp + 'width:60px;"><button data-d="qb-rand" style="' + small + '">اختيار عشوائي</button><button data-d="qb-add" style="' + small + 'font-weight:800;">إضافة المحدد إلى الورقة</button></div>' +
-          '<div style="max-height:320px;overflow:auto;">' + shown.slice(0, 150).map(q => '<label style="display:flex;gap:8px;padding:6px 0;border-bottom:1px solid ' + s.p.borderSoft + ';font-size:12.5px;cursor:pointer;"><input type="checkbox" data-d="qb-check" data-id="' + q.id + '"' + (bank.sel.has(q.id) ? ' checked' : '') + '><div style="flex:1;"><span style="opacity:.6;font-size:11px;">' + (BANK_TYPES[q.type] || 'مقالي') + '</span><div>' + q.t + '</div></div></label>').join('') + '</div>';
+        const free = bank.list.filter(q => !have.has(q.id)), shown = free.filter(q => bank.type === '' || String(q.type) === bank.type);
+        const types = Object.keys(BANK_TYPES).filter(t => free.some(q => String(q.type) === t));
+        h += '<div style="font-size:12px;margin:8px 0;">وُجد ' + bank.list.length + ' سؤالًا · المحدد <b id="td-qb-count">' + bank.sel.size + '</b></div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><button data-d="qb-all" style="' + small + 'font-weight:800;">تحديد الكل</button><button data-d="qb-none" style="' + small + '">إلغاء التحديد</button></div>' +
+          '<div style="border:1px dashed ' + s.p.borderSoft + ';border-radius:10px;padding:8px;margin-bottom:8px;"><div style="font-size:12px;font-weight:800;margin-bottom:6px;">أو حدّد العدد من كل نوع، وتقترحها الأداة</div><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:12px;">' +
+          types.map(t => '<label>' + BANK_TYPES[t] + ' <input type="number" min="0" data-d="qb-n" data-t="' + t + '" value="' + (bank.n[t] || '') + '" placeholder="0" style="' + s.inp + 'width:60px;"> <span style="opacity:.6">من ' + free.filter(q => String(q.type) === t).length + '</span></label>').join('') +
+          '<button data-d="qb-suggest" style="' + small + 'font-weight:800;">اقترح</button></div></div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px;font-size:12px;">التحديد اليدوي: <select data-d="qb-type" style="' + s.inp + '"><option value="">كل الأنواع</option>' + types.map(t => '<option value="' + t + '"' + (bank.type === t ? ' selected' : '') + '>' + BANK_TYPES[t] + '</option>').join('') + '</select><button data-d="qb-add" style="' + s.main + '">إضافة المحدد إلى الورقة</button></div>' +
+          '<div id="td-qb-list" style="max-height:320px;overflow:auto;">' + shown.map(q => '<label style="display:flex;gap:8px;padding:6px 0;border-bottom:1px solid ' + s.p.borderSoft + ';font-size:12.5px;cursor:pointer;"><input type="checkbox" data-d="qb-check" data-id="' + q.id + '"' + (bank.sel.has(q.id) ? ' checked' : '') + '><div style="flex:1;"><span style="opacity:.6;font-size:11px;">' + (BANK_TYPES[q.type] || 'مقالي') + '</span><div>' + q.t + '</div></div></label>').join('') + '</div>';
       }
     }
-    if (mine.length) h += '<div style="font-weight:800;font-size:12.5px;margin-top:10px;">أسئلة الورقة من البنك (' + mine.length + ')</div>' + mine.map((q, i) => '<div style="padding:8px 0;border-bottom:1px solid ' + s.p.borderSoft + ';font-size:12.5px;"><div style="display:flex;gap:8px;"><div style="flex:1;">' + q.t + '</div><input type="number" min="0" step="0.5" data-d="qb-mark" data-i="' + i + '" value="' + (q.mark || '') + '" placeholder="الدرجة" style="' + s.inp + 'width:70px;height:30px;"><button data-d="qb-del" data-i="' + i + '" style="' + small + 'height:30px;">حذف</button></div>' +
-      (q.type === 0 || q.type === 2 ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' + q.opts.map((o, j) => '<button type="button" data-d="qb-ok" data-i="' + i + '" data-j="' + j + '" style="' + small + (q.ok === j ? 'background:#bbf7d0;color:#111;' : '') + '">' + o + '</button>').join('') + '</div><div style="font-size:11px;opacity:.6;">اضغط الإجابة الصحيحة لتظهر في نموذج الإجابة</div>' : '') + '</div>').join('');
+    if (mine.length) h += '<div style="font-weight:800;font-size:12.5px;margin-top:10px;">أسئلة الورقة من البنك (' + mine.length + ')</div>' + mine.map((q, i) => '<div style="padding:8px 0;border-bottom:1px solid ' + s.p.borderSoft + ';font-size:12.5px;"><div style="display:flex;gap:8px;"><div style="flex:1;">' + q.t + (q.img ? '<img src="' + q.img + '" style="max-width:100%;max-height:160px;display:block;">' : '') + '</div><input type="number" min="0" step="0.5" data-d="qb-mark" data-i="' + i + '" value="' + (q.mark || '') + '" placeholder="الدرجة" style="' + s.inp + 'width:70px;height:30px;"><button data-d="qb-del" data-i="' + i + '" style="' + small + 'height:30px;">حذف</button></div>' +
+      (q.type === 0 || q.type === 1 || q.type === 2 ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' + q.opts.map((o, j) => '<button type="button" data-d="qb-ok" data-i="' + i + '" data-j="' + j + '" style="' + small + (o.ok ? 'background:#bbf7d0;color:#111;font-weight:800;' : '') + '">' + (o.ok ? '✔ ' : '') + (o.h !== undefined ? o.h : o) + '</button>').join('') + '</div>' : '') + '</div>').join('');
     return h + '</div>';
   }
   function bankClick(el) {
     const act = el.dataset.d, list = picked(), i = Number(el.dataset.i);
     if (act === 'qb-search') return searchBank();
-    if (act === 'qb-rand') {
-      const n = Math.max(1, Number((document.getElementById('td-qb-n') || {}).value) || 5), have = new Set(list.map(q => q.id));
-      bank.sel = new Set(bank.list.filter(q => (bank.type === '' || String(q.type) === bank.type) && !have.has(q.id)).sort(() => Math.random() - .5).slice(0, n).map(q => q.id));
-      savePicked(list.concat(bank.list.filter(q => bank.sel.has(q.id)))); bank.sel.clear();
+    if (act === 'qb-all' || act === 'qb-none') {
+      const have = new Set(list.map(q => q.id));
+      bank.sel = new Set(act === 'qb-all' ? bank.list.filter(q => !have.has(q.id)).map(q => q.id) : []);
+      bank.type = '';
+    } else if (act === 'qb-suggest') {
+      const have = new Set(list.map(q => q.id));
+      bank.sel = new Set();
+      Object.entries(bank.n).forEach(([t, n]) => bank.list.filter(q => String(q.type) === t && !have.has(q.id)).sort(() => Math.random() - .5).slice(0, Math.max(0, Number(n) || 0)).forEach(q => bank.sel.add(q.id)));
+      if (!bank.sel.size) return showToast('اكتب العدد المطلوب من نوع واحد على الأقل', 'warn');
+      bank.type = '';
+      showToast('اقتُرح ' + bank.sel.size + ' سؤالًا، راجعها ثم أضفها', 'success');
     } else if (act === 'qb-add') {
       if (!bank.sel.size) return showToast('حدّد سؤالًا واحدًا على الأقل', 'warn');
       savePicked(list.concat(bank.list.filter(q => bank.sel.has(q.id) && !list.some(x => x.id === q.id)))); bank.sel.clear();
+      redraw(); ensureDetails().then(() => { if (activeTab === 'exam') redraw(); });
+      return;
     } else if (act === 'qb-del') { list.splice(i, 1); savePicked(list); }
-    else if (act === 'qb-ok') { list[i].ok = Number(el.dataset.j); savePicked(list); }
+    else if (act === 'qb-ok') {
+      const q = list[i], j = Number(el.dataset.j);
+      if (!q.d) return;
+      q.opts.forEach((o, k) => { o.ok = q.type === 1 ? (k === j ? !o.ok : o.ok) : k === j; });
+      savePicked(list);
+    }
     redraw();
   }
 
@@ -3493,9 +3574,9 @@
       '<div style="font-size:12px;font-weight:800;margin-bottom:4px;">أسئلة من عندك (اختياري)</div>' +
       '<textarea data-d="prof" data-k="' + escHtml(qKey(type, v.ex_scope)) + '" rows="8" placeholder="اكتب أو الصق أسئلتك هكذا:&#10;ما قيمة 3 + 4 ؟ (2)&#10;- 6&#10;* 7&#10;- 8&#10;&#10;برهن أن مجموع زوايا المثلث 180 درجة. (5)" style="' + s.inp + 'width:100%;box-sizing:border-box;line-height:1.9;">' + escHtml(questions()) + '</textarea>' +
       '<div style="font-size:11px;color:' + s.p.muted + ';margin:6px 0;">درجة السؤال بين قوسين في آخر سطره. وضع * قبل الإجابة الصحيحة، فتظهر في نموذج الإجابة وحده. وتُحفظ أسئلة كل درس على حدة.</div>' +
-      actbar(s, '<button data-d="ex-print" data-key="" style="' + s.main + '">تحميل ورقة الطالب PDF</button><button data-d="ex-print" data-key="1" style="' + s.btn + '">نموذج الإجابة PDF</button>') + '</div>';
+      actbar(s, '<button data-d="ex-view" style="' + s.main + '">معاينة الاختبار</button><button data-d="ex-print" data-key="" style="' + s.btn + '">تحميل ورقة الطالب PDF</button><button data-d="ex-print" data-key="1" style="' + s.btn + '">نموذج الإجابة PDF</button>') + '</div>';
   }
-  function printExam(withKey) {
+  function printExam(withKey, into) {
     const v = prof(), type = examType(), qs = picked().concat(parseQuestions(questions())), w = getWho(), t = theme('exam');
     if (!qs.length) { showToast('أضف سؤالًا من البنك أو اكتبه', 'warn'); return; }
     const m = modelOf('exam', 'exam_' + type, examDefault(type));
@@ -3520,21 +3601,53 @@
         '<tr style="' + cell + '"><th>المجموع</th><th>' + e(total) + '</th><td></td><td></td><td></td><td></td></tr></table>' +
         '<p style="margin-top:14px;line-height:2.2">عدد الأسئلة: ' + qs.length + ' · أجب مستعينًا بالله عن جميع الأسئلة في الصفحات التالية.</p><div style="break-after:page;text-align:left">معلم المادة: ' + e(w.teacher) + '</div>';
     } else head = plain + (withKey ? '' : student);
-    const ok = (on) => withKey && on ? ' style="background:#bbf7d0;font-weight:800;"' : '';
     const line = '<div style="height:70px;border-bottom:1px dotted #64748b;"></div>';
+    const pen = (h) => '<span class="pen">' + h + '</span>';
+    // دائرة بحرف الخيار، وفي نموذج الإجابة تُلوَّن الصحيحة وعليها علامة
+    const bubble = (label, on) => '<span class="bb' + (withKey && on ? ' on' : '') + '">' + (withKey && on ? '✔' : label) + '</span>';
+    const choice = (h, j, on, tf) => '<div class="o' + (withKey && on ? ' right' : '') + '">' + bubble(tf ? '' : AB[j % 6], on) + ' <span>' + h + '</span></div>';
     const qHtml = qs.map((q, i) => {
       const fromBank = q.t !== undefined;
-      let inner;
-      if (fromBank) {
-        if (q.type === 4) inner = withKey ? '<div style="background:#bbf7d0">الإجابة: ' + q.key.join(' أو ') + '</div>' : '';
-        else if (q.type === 3 || q.opts.length) inner = optsHtml(q, (o, j) => '<div class="o"' + ok(q.ok === j).replace('style="', 'style="display:inline-block;') + '>' + AB[j % 6] + ') <span style="display:inline-block">' + o + '</span></div>');
-        else inner = withKey ? '' : line;
-      } else inner = q.opts.length ? q.opts.map((o, j) => '<span class="o"' + ok(o.ok) + '>' + AB[j % 6] + ') ' + e(o.t) + '</span>').join('') : withKey ? '' : line;
+      let stem = fromBank ? q.t : '<b>' + e(q.q) + '</b>', inner = '';
+      if (!fromBank) inner = q.opts.length ? q.opts.map((o, j) => choice(e(o.t), j, o.ok)).join('') : withKey ? '' : line;
+      else if (q.type === 3) {
+        const right = q.right.map(x => typeof x === 'string' ? { h: x, n: 0 } : x);
+        inner = '<table style="margin-top:4px"><tr><th>المجموعة أ</th><th style="width:60px">الرقم</th><th>المجموعة ب</th></tr>' + Array.from({ length: Math.max(q.left.length, right.length) }, (_, k) => '<tr><td>' + (q.left[k] ? (k + 1) + ') ' + q.left[k] : '') + '</td><td style="text-align:center">' + (withKey && right[k] && right[k].n ? pen(right[k].n) : '') + '</td><td>' + (right[k] ? right[k].h : '') + '</td></tr>').join('') + '</table>';
+      } else if (q.opts.length) {
+        inner = q.opts.map((o, j) => choice(o.h !== undefined ? o.h : o, j, o.ok, q.type === 2)).join('');
+      } else {
+        const key = (q.key || []).join(' <small>أو</small> ');
+        const filled = withKey && q.type === 4 && key && stem.includes('....................');
+        if (filled) stem = stem.replace('....................', pen(q.key[0]));
+        inner = withKey ? (key && !(filled && q.key.length === 1) ? '<div class="ans"><b>الإجابة:</b> ' + pen(key) + '</div>' : '') : q.type === 4 && stem.includes('....................') ? '' : line;
+      }
       return '<div class="q"' + (m === 'sheet' ? ' style="border:2px solid ' + soft(t.c2, .45) + ';border-radius:12px;padding:8px 14px;"' : '') + '><b style="color:' + t.c1 + '">س' + (i + 1) + ': </b>' + (q.mark ? '<span style="font-size:11px">(' + q.mark + ')</span> ' : '') +
-        (fromBank ? '<div class="st">' + q.t + '</div>' : '<b>' + e(q.q) + '</b><br>') + inner + '</div>';
+        '<div class="st">' + stem + '</div>' + (q.img ? '<div style="text-align:center"><img src="' + q.img + '"></div>' : '') + '<div>' + inner + '</div></div>';
     }).join('');
-    printDoc(title, head + '<div style="margin-top:12px">' + qHtml + '</div>' + (m === 'mirror' && !withKey ? '<p style="text-align:center">انتهت الأسئلة</p>' : '<p style="margin-top:18px">معلم المادة: ' + e(w.teacher) + '</p>'), { bare: true, noSign: true, kind: 'exam', model: m });
+    printDoc(title, head + '<div style="margin-top:12px">' + qHtml + '</div>' + (m === 'mirror' && !withKey ? '<p style="text-align:center">انتهت الأسئلة</p>' : '<p style="margin-top:18px">معلم المادة: ' + e(w.teacher) + '</p>'), { bare: true, noSign: true, kind: 'exam', model: m, into });
   }
+
+  // معاينة الورقة قبل تحميلها
+  async function previewExam() {
+    if (!(await ensureDetails())) return;
+    if (!picked().length && !parseQuestions(questions()).length) return showToast('أضف سؤالًا من البنك أو اكتبه', 'warn');
+    const old = document.getElementById('td-preview'); if (old) old.remove();
+    const s = ui(), box = document.createElement('div');
+    box.id = 'td-preview'; box.dir = 'rtl';
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.75);display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px;font-family:Tajawal,Segoe UI,sans-serif;';
+    box.innerHTML = '<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" data-p="close" style="' + s.btn + '">→ رجوع</button><button type="button" data-p="" style="' + s.btn + '">ورقة الطالب</button><button type="button" data-p="1" style="' + s.btn + '">نموذج الإجابة</button><button type="button" data-p="print" style="' + s.main + '">تحميل PDF</button></div>' +
+      '<iframe title="معاينة" style="flex:1;width:min(96vw,800px);border:0;background:#fff;border-radius:8px;"></iframe>';
+    document.body.appendChild(box);
+    const frame = box.querySelector('iframe'); let key = false;
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-p]'); if (!b) return;
+      if (b.dataset.p === 'close') return box.remove();
+      if (b.dataset.p === 'print') return printExam(key);
+      key = !!b.dataset.p; printExam(key, frame);
+    });
+    printExam(false, frame);
+  }
+  const examPrint = (key) => ensureDetails().then(ok => { if (ok) printExam(key); });
 
   // ---------- الخطط ----------
   function renderPlanTab(body, k) {
@@ -3572,6 +3685,7 @@
   const redraw = () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); renderDashboard(); };
   document.addEventListener('input', (e) => {
     const el = e.target.closest && e.target.closest('#td-app [data-d]'); if (!el) return;
+    if (el.dataset.d === 'qb-n') bank.n[el.dataset.t] = el.value;
     if (el.dataset.d === 'who') { const w = getWho(); w[el.dataset.f] = el.value; setState(K_WHO, JSON.stringify(w)); }
     if (el.dataset.d === 'prof') { const v = prof(); v[el.dataset.k] = el.value; setState(K_PROF, JSON.stringify(v)); }
     if (el.dataset.d === 'refl') { const r = safeParse(getState(K_REFL), {}); r[el.dataset.u] = el.value; setState(K_REFL, JSON.stringify(r)); }
@@ -3580,7 +3694,8 @@
     const el = e.target.closest && e.target.closest('#td-app [data-d]'); if (!el) return;
     const act = el.dataset.d;
     if (act === 'who' || act === 'refl') return;
-    if (act === 'qb-check') { el.checked ? bank.sel.add(Number(el.dataset.id)) : bank.sel.delete(Number(el.dataset.id)); return; }
+    if (act === 'qb-check') { el.checked ? bank.sel.add(Number(el.dataset.id)) : bank.sel.delete(Number(el.dataset.id)); const c = document.getElementById('td-qb-count'); if (c) c.textContent = bank.sel.size; return; }
+    if (act === 'qb-n') { bank.n[el.dataset.t] = el.value; return; }
     if (act === 'qb-type') { bank.type = el.value; return redraw(); }
     if (act === 'qb-mark') { const list = picked(); list[Number(el.dataset.i)].mark = Number(el.value) || 0; savePicked(list); return; }
     if (act === 'prof') { if (el.tagName === 'SELECT') { const v = prof(); v[el.dataset.k] = el.value; setState(K_PROF, JSON.stringify(v)); redraw(); if (el.dataset.k === 'ex_scope' && el.value) searchBank(); } return; }
@@ -3607,7 +3722,8 @@
     const act = el.dataset.d;
     if (act.startsWith('qb-')) return bankClick(el);
     if (act === 'go') return goService(el.dataset.to);
-    if (act === 'ex-print') return printExam(!!el.dataset.key);
+    if (act === 'ex-print') return examPrint(!!el.dataset.key);
+    if (act === 'ex-view') return previewExam();
     if (act === 'model') { setLook('m_' + el.dataset.key, el.dataset.m); return redraw(); }
     if (act === 'theme') { setLook('t_' + el.dataset.kind, Number(el.dataset.i)); return redraw(); }
     if (act === 'perf-print') return printPerf();
@@ -4503,7 +4619,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 10.3</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 10.4</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
