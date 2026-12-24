@@ -2,53 +2,77 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>أداة تحضير الدروس</title>
+<title>تحضير الدروس</title>
 <meta name="theme-color" content="#0b5563">
 <link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
-<link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#f4f8f8;--ink:#10262b;--teal:#0b5563;--card:#fff;--sun:#ffc857;--line:#cfe0e0}
-@media(prefers-color-scheme:dark){:root{--bg:#0d1d21;--ink:#e8f4f3;--teal:#3b9aa8;--card:#142a2f;--line:#27454b;color-scheme:dark}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.9 'Readex Pro',Tahoma,sans-serif}
-main{max-width:640px;margin:auto;padding:28px 18px}
-h1{font-size:2rem;line-height:1.4;margin:18px 0 6px}
-h2{font-size:1.15rem;margin:34px 0 8px}
-.week{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;text-align:center;font-size:.78rem}
-.week span{border:1px solid var(--line);background:var(--card);border-radius:8px 8px 3px 3px;padding:26px 0 4px}
-.week span:nth-child(3){background:var(--sun);color:#10262b;font-weight:700}
-.btn{display:block;width:100%;text-align:center;padding:13px;margin-top:12px;border-radius:10px;border:2px solid var(--teal);background:var(--teal);color:#fff;font:600 1rem 'Readex Pro',Tahoma,sans-serif;text-decoration:none;cursor:pointer}
-.btn.alt{background:transparent;color:var(--ink)}
-ol{padding-inline-start:22px;margin:0}
-footer{margin-top:36px;border-top:1px solid var(--line);padding-top:12px;font-size:.85rem}
+:root{--bg:#f4f8f8;--ink:#10262b;--teal:#0b5563;--card:#fff;--line:#cfe0e0;--warn:#fff3d6}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1d21;--ink:#e8f4f3;--teal:#2f8a99;--card:#142a2f;--line:#27454b;--warn:#3b3218;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.9 Tahoma,Arial,sans-serif}
+main{max-width:560px;margin:auto;padding:24px 16px;text-align:center}
+img{width:88px;height:88px;border-radius:20px}h1{font-size:1.5rem;margin:8px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:14px;text-align:right}
+.warn{background:var(--warn)}
+.btn{display:block;width:100%;text-align:center;padding:12px;margin-top:10px;border-radius:10px;border:2px solid var(--teal);background:var(--teal);color:#fff;font:700 1rem Tahoma,Arial;text-decoration:none;cursor:pointer}
+.alt{background:transparent;color:var(--ink)}
+progress{width:100%;accent-color:var(--teal)}footer{margin-top:26px;font-size:.8rem;opacity:.75}
 </style>
 </head>
 <body>
 <main>
-<div class="week" aria-hidden="true"><span>الأحد</span><span>الاثنين</span><span>الثلاثاء</span><span>الأربعاء</span><span>الخميس</span></div>
-<h1>حضّر دروس أسبوعك في مدرستي</h1>
-<p>أداة تعمل داخل منصة مدرستي لتحضير الدروس وتحضير الطلاب.</p>
-<a class="btn" href="tahdeer-ai.user.js">تثبيت أداة التحضير</a>
-<button class="btn alt" id="install">تثبيت صفحة التطبيق</button>
-<p id="hint" role="status"></p>
-<a class="btn alt" href="https://schools.madrasati.sa/">فتح منصة مدرستي</a>
-<h2>تثبيت الأداة على الكمبيوتر</h2>
-<ol>
-<li>ثبّت إضافة Tampermonkey في Chrome أو Edge.</li>
-<li>اضغط «تثبيت أداة التحضير» ثم وافق على التثبيت.</li>
-<li>افتح مدرستي وحدّث الصفحة.</li>
-</ol>
+<img src="icon-192.png" alt="شعار الأداة">
+<h1>تحضير الدروس في مدرستي</h1>
+<div id="device"></div>
+<div id="app"></div>
 <footer>تصميم عبدالرحمن الثقفي. أداة مستقلة وليست تابعة لوزارة التعليم.</footer>
 </main>
 <script>
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
-let ask;const hint=document.getElementById('hint'),btn=document.getElementById('install');
-addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e});
-addEventListener('appinstalled',()=>hint.textContent='تم تثبيت صفحة التطبيق.');
-if(matchMedia('(display-mode: standalone)').matches)btn.hidden=true;
-btn.onclick=async()=>{
-  if(ask){ask.prompt();await ask.userChoice;ask=null;return}
-  hint.textContent=/iphone|ipad/i.test(navigator.userAgent)?'في Safari: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية».':'من قائمة المتصفح اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».';
-};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+const ua=navigator.userAgent, MADRASATI='https://schools.madrasati.sa/';
+const ios=/iPhone|iPad|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);
+const android=/Android/.test(ua);
+const os=ios?'ios':android?'android':'desktop';
+const inApp=/WhatsApp|Instagram|FBAN|FBAV|Snapchat|Telegram|Twitter|; wv\)/.test(ua);
+const browser=/Edg(A|iOS)?\//.test(ua)?'Edge':/Firefox|FxiOS/.test(ua)?'Firefox':/CriOS/.test(ua)?'Chrome':/OPR|SamsungBrowser/.test(ua)?'آخر':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'آخر';
+const ver=ios?(ua.match(/OS (\d+)_/)||[])[1]:null;
+const good = !inApp && (os==='ios'?browser==='Safari':os==='android'?browser==='Firefox':(browser==='Chrome'||browser==='Edge'));
+const best={ios:'Safari',android:'Firefox',desktop:'Chrome أو Edge'}[os];
+const osName={ios:'iPhone أو iPad',android:'Android',desktop:'كمبيوتر'}[os];
+document.getElementById('device').innerHTML=`<div class="card">جهازك: <b>${osName}${ver?' (iOS '+ver+')':''}</b><br>متصفحك: <b>${inApp?'متصفح داخل تطبيق':browser}</b><br>الأنسب للأداة: <b>${best}</b></div>`;
+
+const link=(t,h,c='')=>`<a class="btn ${c}" href="${h}" target="_blank" rel="noopener">${t}</a>`;
+const copy='<button class="btn alt" onclick="navigator.clipboard.writeText(location.href).then(()=>this.textContent=\'تم نسخ الرابط\')">نسخ رابط هذه الصفحة</button>';
+const install='<a class="btn" href="tahdeer-ai.user.js">تثبيت أداة التحضير</a>';
+const steps=[];
+if(!good){
+  const get=os==='android'?link('تنزيل Firefox','https://play.google.com/store/apps/details?id=org.mozilla.firefox'):os==='desktop'?link('تنزيل Chrome','https://www.google.com/chrome/'):'';
+  steps.push([`هل فتحت هذه الصفحة في ${best}؟`,`<p>انسخ الرابط وافتحه في <b>${best}</b>، ثم أكمل من هناك.</p>${get}${copy}`]);
+}
+if(os==='ios'){
+  if(ver&&ver<15)steps.push(['حدّث جهازك','<p>تحتاج iOS 15.1 أو أحدث. حدّث من الإعدادات ثم عموم.</p>']);
+  steps.push(['هل ثبّتّ تطبيق Userscripts المجاني؟',link('فتح App Store','https://apps.apple.com/app/id1463298887')+'<p>بعد التثبيت افتح التطبيق مرة واحدة.</p>']);
+  steps.push(['هل فعّلت الإضافة في Safari؟','<p>الإعدادات ← Safari ← الملحقات (Extensions) ← Userscripts، ثم فعّلها واسمح لها بالعمل على المواقع.</p>']);
+  steps.push(['هل ثبّتّ الأداة؟',install+'<p>بعد فتح الملف اضغط أيقونة الإضافات في شريط العنوان، ثم Userscripts، ثم وافق على التثبيت.</p>']);
+}else{
+  const store=os==='android'||browser==='Firefox'?'https://addons.mozilla.org/firefox/addon/tampermonkey/':browser==='Edge'?'https://microsoftedge.microsoft.com/addons/search/tampermonkey':'https://chromewebstore.google.com/detail/dhdgffkkebhmkfjojejmpbldmpobfkfo';
+  steps.push(['هل ثبّتّ إضافة Tampermonkey؟',link('فتح صفحة الإضافة',store)+'<p>اضغط «إضافة» ووافق على الصلاحيات.</p>']);
+  if(os==='desktop'&&browser!=='Firefox')steps.push(['هل سمحت للسكربتات؟','<p>اضغط بالزر الأيمن على أيقونة Tampermonkey ← إدارة الإضافة، ثم فعّل <b>Allow User Scripts</b> (السماح لسكربتات المستخدم).</p>']);
+  steps.push(['هل ثبّتّ الأداة؟',install+'<p>ستفتح صفحة Tampermonkey، اضغط «تثبيت».</p>']);
+}
+const add={ios:'في Safari اضغط زر المشاركة، ثم «إضافة إلى الشاشة الرئيسية».',android:'من قائمة Firefox (⋮) اختر «إضافة إلى الشاشة الرئيسية».',desktop:'اسحب القفل بجانب العنوان إلى سطح المكتب، أو احفظ الصفحة في المفضلة.'}[os];
+steps.push(['هل تريد أيقونة للأداة على جهازك؟',`<p>${add}</p>`]);
+
+const K='td_setup_step', el=document.getElementById('app');
+let i=0;try{i=Math.min(+localStorage.getItem(K)||0,steps.length)}catch(e){}
+function go(n){i=n;try{localStorage.setItem(K,n)}catch(e){}draw()}
+function draw(){
+  if(i>=steps.length){
+    el.innerHTML=`<div class="card"><h2>جاهز للعمل</h2><p>افتح مدرستي من هنا وسجّل الدخول. ستظهر الأداة داخل الصفحة.</p><a class="btn" href="${MADRASATI}">الدخول إلى منصة مدرستي</a><button class="btn alt" onclick="go(0)">إعادة خطوات التثبيت</button></div>`;return}
+  const [q,body]=steps[i];
+  el.innerHTML=`<progress value="${i}" max="${steps.length}"></progress><div class="card"><h2>${q}</h2>${body}<button class="btn" onclick="go(i+1)">نعم، التالي</button>${i?'<button class="btn alt" onclick="go(i-1)">رجوع</button>':''}<button class="btn alt" id="help">لا، واجهتني مشكلة</button></div>`;
+  document.getElementById('help').onclick=()=>window.open('https://wa.me/966502001993?text='+encodeURIComponent(`مشكلة في تثبيت الأداة: ${q} | ${osName} ${ver||''} | ${browser}`));
+}
+draw();
 </script>
 </body>
 </html>
