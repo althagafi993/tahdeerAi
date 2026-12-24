@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      9.1
+// @version      10.2
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -2794,7 +2794,7 @@
         extra: {}, start: {}, done: {}, approved: false
       }, old, { units: o.units, sure: o.sure });
       saveDists(all);
-      showToast('قُرئ مقرر «' + all[key].name + '». افتح تبويب توزيع المنهج لاعتماده.', 'success');
+      showToast('قُرئ مقرر «' + all[key].name + '». افتح «خدمات أخرى» ثم توزيع المنهج لاعتماده.', 'success');
       return true;
     } catch (e) { console.error('[TD5][tree]', e); return false; }
     finally { treeBusy = false; }
@@ -2874,33 +2874,210 @@
   const distReady = (slot) => Object.values(getDists()).some(d => d.approved && slotFits(d, slot) && d.start[secKey(slot)] !== undefined);
 
   // ---------- الطباعة (حفظ PDF) ----------
-  function printDoc(title, body) {
+  // ---------- خطوط الملفات المطبوعة ----------
+  const FONTS = [
+    ['Noto Naskh Arabic', 'نسخ'], ['Amiri', 'نسخ تقليدي (الأميري)'], ['Aref Ruqaa', 'رقعة'], ['Noto Kufi Arabic', 'كوفي'],
+    ['Tajawal', 'تجوال (حديث)'], ['Cairo', 'القاهرة (حديث)'], ['Almarai', 'المراعي (حديث)']
+  ];
+  const docFont = () => FONTS.some(f => f[0] === getState('td_v5_font')) ? getState('td_v5_font') : 'Tajawal';
+  const fontUrl = (n) => 'https://fonts.googleapis.com/css2?family=' + n.replace(/ /g, '+') + ':wght@400;700&display=swap';
+  const fontCss = () => "'" + docFont() + "',Tahoma,sans-serif";
+  // يحمّل الخط في الصفحة لمعاينة الشبكة على الشاشة
+  function screenFont() {
+    let l = document.getElementById('td-font');
+    if (!l) { l = document.createElement('link'); l.id = 'td-font'; l.rel = 'stylesheet'; document.head.appendChild(l); }
+    if (l.getAttribute('href') !== fontUrl(docFont())) l.setAttribute('href', fontUrl(docFont()));
+  }
+  // ---------- الإخراج: الألوان والنماذج ----------
+  const K_LOOK = 'td_v5_look';
+  const THEMES = [['تركوازي', '#0b5563', '#14b8a6'], ['كحلي', '#1e3a8a', '#3b82f6'], ['أخضر', '#14532d', '#16a34a'], ['عنابي', '#7f1d1d', '#e11d48'],
+    ['بنفسجي', '#4c1d95', '#a855f7'], ['ذهبي', '#78350f', '#d97706'], ['رمادي', '#1f2937', '#64748b']];
+  const MODELS = {
+    dist: [['classic', 'المعتمد'], ['grad', 'متدرج'], ['clean', 'هادئ'], ['bold', 'بارز']],
+    port: [['frame', 'الإطار'], ['band', 'الشريط المتدرج'], ['side', 'الجانبي'], ['line', 'البسيط']],
+    perf: [['table', 'جدول'], ['cards', 'بطاقات'], ['pages', 'صفحة لكل عنصر'], ['check', 'متابعة']],
+    plan: [['frame', 'الإطار'], ['band', 'الشريط المتدرج'], ['side', 'الجانبي'], ['line', 'البسيط']],
+    exam: [['simple', 'بسيطة'], ['official', 'رسمية'], ['mirror', 'بالمرآة'], ['sheet', 'ورقة عمل']]
+  };
+  const look = () => safeParse(getState(K_LOOK), {});
+  const setLook = (k, v) => { const l = look(); l[k] = v; setState(K_LOOK, JSON.stringify(l)); };
+  const theme = (kind) => {
+    const v = look()['t_' + kind];
+    if (v && v.c1) return v;
+    const t = THEMES[v] || THEMES[0];
+    return { c1: t[1], c2: t[2] };
+  };
+  const soft = (c, a) => '#' + [1, 3, 5].map(i => Math.round(255 - (255 - parseInt(c.substr(i, 2), 16)) * a).toString(16).padStart(2, '0')).join('');
+  const grad = (t) => 'linear-gradient(135deg,' + t.c1 + ',' + t.c2 + ')';
+  const modelOf = (kind, key, dflt) => { const v = look()['m_' + (key || kind)]; return MODELS[kind].some(m => m[0] === v) ? v : (dflt || MODELS[kind][0][0]); };
+
+  // مصغّرة تبيّن شكل النموذج بألوانه
+  function thumb(kind, id, t) {
+    const box = (css, inner) => '<div style="' + css + '">' + (inner || '') + '</div>';
+    const ln = (w, c, h) => box('width:' + w + '%;height:' + (h || 4) + 'px;background:' + (c || '#cbd5e1') + ';border-radius:2px;margin:4px auto;');
+    const page = (inner, css) => box('width:96px;height:128px;background:#fff;border-radius:6px;overflow:hidden;padding:7px;box-sizing:border-box;' + (css || ''), inner);
+    if (kind === 'dist') {
+      const cells = (head, fill, line) => [0, 1].map(() => box('display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:' + line + ';border:1px solid ' + line + ';margin-bottom:5px;',
+        [0, 1, 2, 3].map(() => box('height:9px;background:' + head)).join('') + [0, 1, 2, 3, 4, 5, 6, 7].map(i => box('height:9px;background:' + (i % 3 ? fill : '#fff'))).join(''))).join('');
+      const c = { classic: ['#fef9c3', '#dbeafe', '#64748b'], grad: [grad(t), soft(t.c2, .18), t.c1], clean: [soft(t.c1, .12), '#fff', '#cbd5e1'], bold: [t.c1, soft(t.c2, .3), t.c2] }[id];
+      return box('width:128px;height:92px;background:#fff;border-radius:6px;padding:7px;box-sizing:border-box;', ln(60, t.c1, 6) + cells(c[0], c[1], c[2]));
+    }
+    if (kind === 'exam') {
+      const head = { simple: ln(90, '#94a3b8') + box('border-bottom:1px solid #94a3b8;'),
+        official: box('display:flex;justify-content:space-between;', box('width:30%', ln(100) + ln(80) + ln(90)) + box('width:30%', ln(70, t.c1, 8)) + box('width:30%', ln(100) + ln(80) + ln(90))) + box('border:1px solid ' + t.c1 + ';height:14px;margin-top:3px;'),
+        mirror: ln(70, t.c1) + box('display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:#64748b;border:1px solid #64748b;margin-top:8px;', Array.from({ length: 24 }, (_, i) => box('height:10px;background:' + (i < 4 ? soft(t.c1, .25) : '#fff'))).join('')) + ln(80, t.c1, 10),
+        sheet: box('height:22px;border-radius:8px;background:' + grad(t) + ';') + ln(60, t.c2) }[id];
+      return page(head + (id === 'mirror' ? '' : [85, 60, 90, 55, 80].map(w => ln(w)).join('')));
+    }
+    if (kind === 'perf') {
+      const b = { table: ln(100, grad(t), 12) + [0, 1, 2, 3, 4, 5].map(() => box('height:11px;border:1px solid #cbd5e1;margin-top:-1px;')).join(''),
+        cards: box('display:grid;grid-template-columns:1fr 1fr;gap:4px;', [0, 1, 2, 3, 4, 5].map(() => box('height:32px;border-radius:5px;background:' + soft(t.c2, .15) + ';border-top:4px solid ' + t.c1)).join('')),
+        pages: ln(100, grad(t), 16) + ln(90) + ln(70) + box('height:50px;margin-top:6px;border-radius:5px;background:' + soft(t.c2, .2)),
+        check: ln(100, t.c1, 10) + [0, 1, 2, 3, 4, 5].map(i => box('display:flex;gap:4px;align-items:center;margin-top:5px;', box('width:9px;height:9px;border:1.5px solid ' + t.c1 + ';background:' + (i < 3 ? t.c2 : '#fff')) + box('flex:1;height:4px;background:#cbd5e1'))).join('') }[id];
+      return page(b);
+    }
+    const title = ln(70, t.c1, 8) + ln(50, '#94a3b8') + ln(60, t.c2, 6);
+    if (id === 'frame') return page(box('border:4px double ' + t.c1 + ';border-radius:8px;height:100%;padding-top:28px;box-sizing:border-box;', title));
+    if (id === 'band') return page(box('height:38px;background:' + grad(t) + ';margin:-7px -7px 14px;') + title + box('height:14px;background:' + grad(t) + ';margin:30px -7px -7px;'));
+    if (id === 'side') return page(box('padding-top:28px;', title), 'border-right:16px solid ' + t.c1 + ';');
+    return page(box('padding-top:28px;', box('border-top:2px solid ' + t.c1) + title + box('border-bottom:2px solid ' + t.c2)));
+  }
+
+  // لوحة اختيار النموذج واللون والخط
+  function studio(s, kind, key, dflt) {
+    const t = theme(kind), cur = modelOf(kind, key, dflt), v = look()['t_' + kind];
+    const title = (x) => '<div style="font-size:12px;font-weight:800;margin:10px 0 6px;">' + x + '</div>';
+    return '<div style="' + s.card + '">' + title('اختر نموذج الإخراج') + '<div style="display:flex;gap:10px;flex-wrap:wrap;">' +
+      MODELS[kind].map(m => '<button type="button" data-d="model" data-kind="' + kind + '" data-key="' + (key || kind) + '" data-m="' + m[0] + '" style="cursor:pointer;font-family:inherit;border-radius:12px;padding:6px;display:grid;justify-items:center;gap:5px;font-size:12px;font-weight:700;background:' + soft(t.c1, .07) + ';color:#111;border:3px solid ' + (m[0] === cur ? t.c1 : 'transparent') + ';">' + thumb(kind, m[0], t) + (m[0] === cur ? '✔ ' : '') + m[1] + '</button>').join('') + '</div>' +
+      title('اللون') + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+      THEMES.map((x, i) => '<button type="button" data-d="theme" data-kind="' + kind + '" data-i="' + i + '" title="' + x[0] + '" style="width:34px;height:34px;border-radius:50%;cursor:pointer;background:linear-gradient(135deg,' + x[1] + ',' + x[2] + ');border:3px solid ' + ((v === i || (v === undefined && i === 0)) ? '#f59e0b' : '#fff') + ';box-shadow:0 0 0 1px #cbd5e1;"></button>').join('') +
+      '<span style="font-size:11px;">أو تدرجك:</span><input type="color" data-d="color" data-kind="' + kind + '" data-c="c1" value="' + t.c1 + '"><input type="color" data-d="color" data-kind="' + kind + '" data-c="c2" value="' + t.c2 + '"></div>' +
+      title('الخط') + '<select data-d="font" style="' + s.inp + 'min-width:220px;">' + FONTS.map(f => '<option value="' + f[0] + '"' + (f[0] === docFont() ? ' selected' : '') + '>' + f[1] + '</option>').join('') + '</select>' +
+      '<div style="font-family:' + fontCss() + ';font-size:30px;font-weight:700;line-height:2;text-align:center;border-radius:10px;margin-top:8px;color:#fff;background:' + grad(t) + ';">أداة التحضير الذكي</div></div>';
+  }
+
+  // أنماط المطبوعات بحسب اللون والنموذج
+  function docCss(kind, model) {
+    const t = theme(kind), c1 = t.c1, c2 = t.c2;
+    let css = 'h1{font-size:20px;text-align:center;color:' + c1 + ';margin:0 0 4px}h2{font-size:15px;color:#fff;background:' + grad(t) + ';border-radius:8px;padding:6px 12px;margin:14px 0 8px;break-after:avoid}' +
+      'table{width:100%;border-collapse:collapse}th,td{border:1px solid #94a3b8;padding:5px 7px;text-align:right;vertical-align:top}th{background:' + soft(c1, .15) + '}tr{break-inside:avoid}' +
+      '.who{display:flex;justify-content:space-between;margin:10px 0}.sign{display:flex;justify-content:space-between;margin-top:24px;break-inside:avoid}.ev{display:inline-block;width:48%;margin:1%;break-inside:avoid;text-align:center}.ev img{max-width:100%;max-height:240px}' +
+      '.cover{height:250mm;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;break-after:page}.cover b{font-size:40px;color:' + c1 + '}.cover div{font-size:18px;margin-top:10px}' +
+      '.box{border:1px solid ' + soft(c1, .2) + ';border-right:5px solid ' + c2 + ';border-radius:8px;padding:8px 14px;white-space:pre-line;line-height:2}.q{break-inside:avoid;margin:0 0 12px;line-height:2}.q .o{display:inline-block;min-width:45%;padding:0 10px}';
+    if (model === 'band') css += '.cover{border-top:38mm solid ' + c1 + ';border-bottom:14mm solid ' + c2 + ';height:252mm}h2{border-radius:0 0 14px 14px;text-align:center}';
+    else if (model === 'side') css += '.cover{border-right:24mm solid ' + c1 + '}h2{background:' + soft(c1, .1) + ';color:' + c1 + ';border-right:10px solid ' + c1 + ';border-radius:0}';
+    else if (model === 'line') css += '.cover{border-top:3px solid ' + c1 + ';border-bottom:3px solid ' + c2 + '}h2{background:none;color:' + c1 + ';border-bottom:2px solid ' + c2 + ';border-radius:0;padding:4px 0}th{background:none;border-bottom:2px solid ' + c1 + '}';
+    else css += '.cover{border:6px double ' + c1 + ';border-radius:18px}';
+    return css;
+  }
+
+  function printDoc(title, body, opt) {
+    opt = opt || {};
     const old = document.getElementById('td-print'); if (old) old.remove();
     const f = document.createElement('iframe'); f.id = 'td-print';
     f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0;';
     document.body.appendChild(f);
     const w = getWho(), d = f.contentDocument;
     d.open();
-    d.write('<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>' + escHtml(title) + '</title><style>@page{size:A4;margin:14mm}body{font-family:Tajawal,Segoe UI,Tahoma,sans-serif;color:#111;font-size:12px}' +
-      'h1{font-size:20px;text-align:center;color:#075985;margin:0 0 4px}h2{font-size:14px;color:#075985;border-bottom:2px solid #075985;padding-bottom:3px;margin:18px 0 8px}' +
-      'table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:5px 7px;text-align:right;vertical-align:top}th{background:#e0f2fe}tr{break-inside:avoid}' +
-      '.who{display:flex;justify-content:space-between;margin:10px 0}.sign{display:flex;justify-content:space-between;margin-top:36px}.ev{display:inline-block;width:48%;margin:1%;break-inside:avoid;text-align:center}.ev img{max-width:100%;max-height:260px}</style></head><body>' +
-      '<h1>' + escHtml(title) + '</h1><div class="who"><span>المدرسة: ' + escHtml(w.school) + '</span><span>المعلم: ' + escHtml(w.teacher) + '</span></div>' + body +
-      '<div class="sign"><div>المعلم: ' + escHtml(w.teacher) + '<br><br>التوقيع: ....................</div><div>مدير المدرسة: ' + escHtml(w.principal) + '<br><br>التوقيع: ....................</div></div></body></html>');
+    d.write('<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>' + escHtml(title) + '</title><link rel="stylesheet" href="' + fontUrl(docFont()) + '"><style>@page{size:A4' + (opt.landscape ? ' landscape' : '') + ';margin:' + (opt.landscape ? 8 : 13) + 'mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}body{margin:0;font-family:' + fontCss() + ';color:#111;font-size:12px}' + docCss(opt.kind || 'plan', opt.model || (opt.kind ? modelOf(opt.kind) : modelOf('plan'))) + '</style></head><body>' +
+      (opt.bare ? body : '<h1>' + escHtml(title) + '</h1><div class="who"><span>المدرسة: ' + escHtml(w.school) + '</span><span>المعلم: ' + escHtml(w.teacher) + '</span></div>' + body) +
+      (opt.noSign ? '' : '<div class="sign"' + (opt.landscape ? ' style="margin-top:4px;font-size:11px;line-height:1.3;"' : '') + '><div>المعلم: ' + escHtml(w.teacher) + '<br><br>التوقيع: ....................</div><div>مدير المدرسة: ' + escHtml(w.principal) + '<br><br>التوقيع: ....................</div></div>') + '</body></html>');
     d.close();
-    setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); }, 600);
+    // ننتظر الخط قبل الطباعة، وبعد أربع ثوانٍ نطبع بالخط البديل
+    let sent = false;
+    const go = () => { if (sent || !f.isConnected) return; sent = true; f.contentWindow.focus(); f.contentWindow.print(); };
+    const link = d.querySelector('link');
+    const ready = () => Promise.all([400, 700].map(w => d.fonts.load(w + " 14px '" + docFont() + "'", 'أبجد'))).catch(() => {}).then(() => setTimeout(go, 300));
+    link.onload = ready;
+    link.onerror = () => { showToast('تعذّر تحميل الخط، ستُطبع بالخط الافتراضي', 'warn'); go(); };
+    setTimeout(go, 4000);
   }
   const hj = (d) => formatHijriDate(d);
-  function printPlan(dist) {
-    const plan = planOf(dist); let pos = 0, rows = '';
-    plan.weeks.forEach((w, i) => {
-      const part = plan.seq.slice(pos, pos + w.cap); pos += w.cap;
-      const grp = []; part.forEach(k => { const g = grp[grp.length - 1]; if (g && g.k === k) g.n++; else grp.push({ k, n: 1 }); });
-      rows += '<tr><td>' + (i + 1) + '</td><td>' + hj(w.first) + ' - ' + hj(w.last) + '</td><td>' + grp.map(g => escHtml(plan.items[g.k].unit)).filter((v, j, a) => a.indexOf(v) === j).join('<br>') +
-        '</td><td>' + grp.map(g => escHtml(plan.items[g.k].lesson) + ' (' + g.n + ')').join('<br>') + '</td><td>' + part.length + '</td></tr>';
+
+  // ---------- شبكة توزيع المنهج ----------
+  const UNIT_COLORS = ['#dbeafe', '#fef3c7', '#fce7f3', '#e0e7ff', '#ffedd5', '#ccfbf1', '#f3e8ff', '#ecfccb'];
+  const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس'];
+  const hijri = (d, o) => new Intl.DateTimeFormat('en-US-u-ca-islamic-umalqura', o).formatToParts(d).reduce((a, x) => (a[x.type] = x.value, a), {});
+  const shortH = (d) => { const h = hijri(d, { month: 'numeric', day: 'numeric' }); return h.month + '/' + h.day; };
+  const perRow = () => Number(getState('td_v5_perrow')) === 2 ? 2 : 4;
+  function gridWeeks(dist) {
+    const plan = planOf(dist), term = dist.terms[dist.semester], teach = {};
+    plan.weeks.forEach(w => { teach[w.key] = w; });
+    const units = Array.from(new Set(plan.items.map(i => i.unit)));
+    const off = new Set(teachDays(term));
+    const out = []; let pos = 0, n = 0;
+    const d = new Date(term.from + 'T12:00'); d.setDate(d.getDate() - d.getDay());
+    const end = new Date(term.to + 'T12:00');
+    for (let g = 0; d <= end && g < 40; d.setDate(d.getDate() + 7), g++) {
+      const w = teach[ymd(d)], thu = new Date(d); thu.setDate(thu.getDate() + 4);
+      const range = shortH(d) + ' - ' + shortH(thu);
+      if (!w) { out.push({ range, holiday: true }); continue; }
+      const cell = () => {
+        const it = plan.items[plan.seq[pos]];
+        if (!it) return { t: 'مراجعة', c: '#f1f5f9' };
+        pos++;
+        return { t: it.lesson, c: it.extra ? '#f1f5f9' : UNIT_COLORS[units.indexOf(it.unit) % UNIT_COLORS.length] };
+      };
+      let cells;
+      if (plan.per === 5) cells = DAY_NAMES.map((_, i) => { const day = new Date(d); day.setDate(day.getDate() + i); return off.has(ymd(day)) ? cell() : { t: 'إجازة', c: '#bbf7d0' }; });
+      else { cells = []; for (let i = 0; i < w.cap; i++) cells.push(cell()); }
+      out.push({ n: ++n, range, cells });
+    }
+    return { out, units, plan };
+  }
+  function teachDays(term) {
+    const off = new Set(), days = [];
+    String(term.off || '').split('\n').forEach(line => {
+      const m = line.match(/(\d{4}-\d\d-\d\d)(?:\s*\.\.\s*(\d{4}-\d\d-\d\d))?/); if (!m) return;
+      for (let d = new Date(m[1] + 'T12:00'), e = new Date((m[2] || m[1]) + 'T12:00'), i = 0; d <= e && i < 90; d.setDate(d.getDate() + 1), i++) off.add(ymd(d));
     });
-    printDoc('توزيع منهج ' + dist.name + ' - الفصل الدراسي ' + (dist.semester === 1 ? 'الأول' : 'الثاني'),
-      '<table><tr><th>الأسبوع</th><th>التاريخ (هـ)</th><th>الوحدة</th><th>الدرس (عدد الحصص)</th><th>الحصص</th></tr>' + rows + '</table>');
+    for (let d = new Date(term.from + 'T12:00'), e = new Date(term.to + 'T12:00'), i = 0; d <= e && i < 250; d.setDate(d.getDate() + 1), i++) if (!off.has(ymd(d))) days.push(ymd(d));
+    return days;
+  }
+  function gridHtml(dist) {
+    const g = gridWeeks(dist), n = perRow(), t = theme('dist'), m = modelOf('dist');
+    const G = { classic: { line: '#64748b', head: '#fef9c3', ht: '#111', num: '#e0f2f1', nt: '#111', off: '#bbf7d0', fin: '#fed7aa', fill: (c) => c },
+      grad: { line: t.c1, head: grad(t), ht: '#fff', num: soft(t.c1, .16), nt: '#111', off: soft(t.c2, .35), fin: soft(t.c1, .35), fill: (c) => c },
+      clean: { line: '#cbd5e1', head: soft(t.c1, .12), ht: t.c1, num: '#fff', nt: t.c1, off: soft(t.c2, .14), fin: soft(t.c1, .2), fill: () => '#fff' },
+      bold: { line: t.c2, head: t.c1, ht: '#fff', num: t.c2, nt: '#fff', off: soft(t.c2, .4), fin: soft(t.c1, .4), fill: (c) => soft(t.c2, .08) } }[m];
+    const rows = Math.max(g.plan.per, ...g.out.map(w => (w.cells || []).length));
+    const all = g.out.concat([{ range: 'بعد ' + shortH(new Date(dist.terms[dist.semester].to + 'T12:00')), exam: true }]);
+    const td = 'border:1px solid ' + G.line + ';padding:2px 4px;text-align:center;';
+    const hd = 'background:' + G.head + ';color:' + G.ht + ';';
+    let h = '';
+    for (let r = 0; r < all.length; r += n) {
+      const part = all.slice(r, r + n);
+      h += '<table style="width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:6px;break-inside:avoid;font-size:' + (n === 2 ? 12 : 10.5) + 'px;color:#111;background:#fff;"><tr>';
+      for (let c = 0; c < n; c++) {
+        const w = part[c];
+        h += '<th style="' + td + 'width:24px;' + hd + '">' + (w && w.n ? w.n : '') + '</th><th style="' + td + hd + '">' + (w ? w.range + (w.holiday || w.exam ? '' : ' هـ') : '') + '</th>';
+      }
+      h += '</tr>';
+      for (let i = 0; i < rows; i++) {
+        h += '<tr style="height:' + (n === 2 ? 24 : rows >= 5 ? 19 : 27) + 'px;line-height:1.3;">';
+        for (let c = 0; c < n; c++) {
+          const w = part[c];
+          if (w && (w.holiday || w.exam)) { if (i === 0) h += '<td colspan="2" rowspan="' + rows + '" style="' + td + 'font-size:18px;font-weight:800;background:' + (w.exam ? G.fin : G.off) + ';">' + (w.exam ? 'الاختبارات النهائية' : 'إجازة') + '</td>'; continue; }
+          const x = w && w.cells[i];
+          h += '<td style="' + td + 'background:' + G.num + ';color:' + G.nt + ';">' + (x ? i + 1 : '') + '</td><td style="' + td + 'background:' + (x ? (x.t === 'إجازة' ? G.off : G.fill(x.c)) : '#fff') + ';">' + (x ? escHtml(x.t) : '') + '</td>';
+        }
+        h += '</tr>';
+      }
+      h += '</table>';
+    }
+    return h;
+  }
+  function planTitle(dist) {
+    const y = hijri(new Date(dist.terms[dist.semester].from + 'T12:00'), { year: 'numeric' }).year;
+    const t = theme('dist');
+    return 'توزيع منهج <span style="color:' + t.c2 + '">' + escHtml(dist.name) + '</span> · <span style="color:' + t.c1 + '">الفصل الدراسي ' + (dist.semester === 1 ? 'الأول' : 'الثاني') + '</span> · العام الدراسي ' + escHtml(y) + 'هـ';
+  }
+  function printPlan(dist) {
+    const w = getWho(), g = gridWeeks(dist);
+    printDoc('توزيع منهج ' + dist.name,
+      '<div style="display:flex;justify-content:space-between;font-size:11px;"><span>وزارة التعليم<br>' + escHtml(w.school) + '</span><h1 style="font-size:17px;">' + planTitle(dist) + '</h1><span>' + escHtml(profVal('region')) + '</span></div>' + gridHtml(dist) +
+      (modelOf('dist') === 'clean' || modelOf('dist') === 'bold' ? '' : '<div style="display:flex;gap:6px;flex-wrap:wrap;font-size:10px;">' + g.units.map((u, i) => '<span style="background:' + UNIT_COLORS[i % UNIT_COLORS.length] + ';border-radius:5px;padding:1px 8px;">' + escHtml(u) + '</span>').join('') + '</div>'),
+      { landscape: true, bare: true, kind: 'dist' });
   }
 
   // ---------- واجهة التبويبين ----------
@@ -2921,6 +3098,7 @@
   function renderDistTab(body) {
     if (typing(body)) return;
     const s = ui(), dist = pickDist();
+    screenFont();
     if (!dist) { body.innerHTML = '<div style="' + s.card + 'text-align:center;padding:30px;font-size:13px;line-height:2;">افتح أي حصة من المقرر بزر <b>«تعديل»</b> مرة واحدة، فتقرأ الأداة وحداته ودروسه تلقائيًا.</div>'; return; }
     const plan = planOf(dist), term = dist.terms[dist.semester];
     const lbl = (t, inner) => '<label style="display:grid;gap:3px;font-size:11px;color:' + s.p.muted + ';">' + t + inner + '</label>';
@@ -2934,22 +3112,26 @@
     }).join('');
     const secs = sectionsOf(dist).map(sk => lbl('آخر درس أنهيته — ' + escHtml(sk), '<select data-d="start" data-sec="' + escHtml(sk) + '" style="' + s.inp + '"><option value="none">اختر</option><option value=""' + (dist.start[sk] === '' ? ' selected' : '') + '>لم أبدأ بعد</option>' +
       plan.items.map(i => '<option value="' + i.id + '"' + (String(dist.start[sk]) === String(i.id) ? ' selected' : '') + '>' + escHtml(i.unit + ' — ' + i.lesson) + '</option>').join('') + '</select>')).join('');
-    body.innerHTML = '<div style="max-width:860px;margin:0 auto;">' +
+    body.innerHTML = '<div style="max-width:1100px;margin:0 auto;">' + back(s, 'توزيع المنهج') +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">' + picker(s) +
+        lbl('أسابيع في الصف', '<select data-d="perRow" style="' + s.inp + '"><option value="4">4</option><option value="2"' + (perRow() === 2 ? ' selected' : '') + '>2</option></select>') +
         '<select data-d="semester" style="' + s.inp + '"><option value="1"' + (dist.semester === 1 ? ' selected' : '') + '>الفصل الأول</option><option value="2"' + (dist.semester === 2 ? ' selected' : '') + '>الفصل الثاني</option></select>' +
         lbl('وحدات الفصل الأول', '<input data-d="split" type="number" min="1" max="' + dist.units.length + '" value="' + dist.split + '" style="' + s.inp + 'width:80px;">') +
         lbl('حصص الأسبوع', '<input data-d="perWeek" type="number" min="1" max="12" value="' + plan.per + '" style="' + s.inp + 'width:70px;">') + '</div>' +
+      studio(s, 'dist') +
       '<details style="' + s.card + '"><summary style="cursor:pointer;font-size:12px;font-weight:700;">التقويم (راجعه قبل الاعتماد)</summary><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">' +
         lbl('بداية الدراسة', '<input data-d="from" type="date" value="' + term.from + '" style="' + s.inp + '">') + lbl('آخر يوم قبل الاختبارات', '<input data-d="to" type="date" value="' + term.to + '" style="' + s.inp + '">') +
         lbl('الإجازات (سطر لكل فترة)', '<textarea data-d="off" rows="3" dir="ltr" style="' + s.inp + 'width:230px;">' + escHtml(term.off) + '</textarea>') + '</div></details>' +
       (secs ? '<div style="' + s.card + 'display:flex;gap:10px;flex-wrap:wrap;">' + secs + '</div>' : '') +
       (dist.sure ? '' : '<div style="' + s.card + 'border-color:#f59e0b;font-size:12px;">تعذّر الجزم بترتيب الوحدات. رتّبها بزر ▲ قبل الاعتماد.</div>') +
-      '<div style="font-size:12px;color:' + (plan.seq.length > plan.total ? s.p.red : s.p.muted) + ';">' + plan.weeks.length + ' أسبوعًا · ' + plan.total + ' حصة متاحة · ' + plan.seq.length + ' موزعة</div>' + rows +
+      '<div style="font-size:12px;color:' + (plan.seq.length > plan.total ? s.p.red : s.p.muted) + ';">' + plan.weeks.length + ' أسبوعًا · ' + plan.total + ' حصة متاحة · ' + plan.seq.length + ' موزعة</div>' +
+      '<div style="text-align:center;font-weight:800;margin:10px 0;">' + planTitle(dist) + '</div><div style="overflow-x:auto;"><div style="font-family:' + fontCss() + ';min-width:' + (perRow() === 2 ? 520 : 900) + 'px;">' + gridHtml(dist) + '</div></div>' +
+      block(s, 'تعديل عدد حصص كل درس', rows) +
       '<div style="margin:14px 0 8px;">' + whoFields(s) + '</div><div style="display:flex;gap:8px;flex-wrap:wrap;">' +
         '<button data-d="approve" style="' + s.main + '">' + (dist.approved ? '✔ معتمد — إلغاء الاعتماد' : 'اعتماد التوزيع') + '</button><button data-d="print" style="' + s.btn + '">تحميل PDF</button></div></div>';
   }
 
-  // ---------- ملف الإنجاز ----------
+  // ---------- شواهد ملف الإنجاز ----------
   const evDb = () => new Promise((res, rej) => { const r = indexedDB.open('td_v5_evidence', 1); r.onupgradeneeded = () => r.result.createObjectStore('ev', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
   const evStore = async (mode, fn) => { const db = await evDb(); return new Promise((res, rej) => { const t = db.transaction('ev', mode), q = fn(t.objectStore('ev')); t.oncomplete = () => { db.close(); res(q.result); }; t.onerror = () => rej(t.error); }); };
   const shrink = (file) => new Promise((res, rej) => {
@@ -2978,51 +3160,220 @@
   let evList = [];
   const loadEv = () => evStore('readonly', st => st.getAll()).then(l => { evList = l || []; }).catch(() => {});
   loadEv();
+  // ---------- ملف الإنجاز ----------
+  const K_PROF = 'td_v5_profile';
+  const stageName = () => { const t = liveSlots.map(s => s.gradeName + ' ').join(' ') + Object.values(getDists()).map(d => d.path).join(' '); return /ثانوي/.test(t) ? 'الثانوية' : /متوسط/.test(t) ? 'المتوسطة' : /ابتدا/.test(t) ? 'الابتدائية' : ''; };
+  const subjectName = () => (liveSlots[0] && liveSlots[0].subjectName) || (Object.values(getDists())[0] || {}).name || '';
+  const STAGE_GOALS = {
+    'الثانوية': '• ترسيخ العقيدة والقيم والهوية الوطنية.\n• تنمية التفكير العلمي والبحث وحل المشكلات.\n• إعداد الطالب للجامعة وسوق العمل وفق ميوله وقدراته.\n• تنمية المسؤولية والمشاركة المجتمعية.',
+    'المتوسطة': '• تعزيز القيم والهوية الوطنية.\n• تنمية مهارات التفكير والاستقصاء.\n• اكتشاف الميول والقدرات وتوجيهها.\n• تنمية العمل التعاوني والاعتماد على النفس.',
+    'الابتدائية': '• غرس القيم والهوية الوطنية.\n• إتقان مهارات القراءة والكتابة والحساب.\n• تنمية حب التعلم والملاحظة.\n• بناء العادات الصحية والاجتماعية السليمة.'
+  };
+  const subjectGoals = () => /رياضيات/.test(subjectName())
+    ? '• بناء الفهم المفاهيمي والطلاقة الإجرائية.\n• تنمية التبرير والبرهان وحل المشكلات.\n• ربط الرياضيات بالحياة والعلوم الأخرى.\n• التواصل بلغة الرياضيات وتمثيلاتها.\n• توظيف التقنية في الاستكشاف والنمذجة.\n• تعزيز الثقة والاتجاه الإيجابي نحو المادة.'
+    : '• إتقان المفاهيم والمهارات الأساسية للمادة.\n• ربط التعلم بحياة الطالب.\n• تنمية التفكير وحل المشكلات.\n• تعزيز الاتجاه الإيجابي نحو المادة.';
+  const PROF_FIELDS = [['major', 'التخصص'], ['degree', 'المؤهل'], ['years', 'سنوات الخبرة'], ['rank', 'الرتبة المهنية'], ['region', 'إدارة التعليم / المنطقة'], ['year', 'العام الدراسي']];
+  const PROF_TEXTS = [
+    ['myvision', 'رؤيتي', () => 'متعلم واثق يفكر ويبتكر، ويوظف ما يتعلمه في حياته.'],
+    ['mymission', 'رسالتي', () => 'أقدم تعليمًا نشطًا يراعي الفروق الفردية، ويقيس أثره، ويتطور باستمرار.'],
+    ['vision', 'رؤية وزارة التعليم ورسالتها', () => 'الرؤية: تحقيق تعليم في صدارة المنافسة العالمية.\nالرسالة: تعليم عالي الجودة يعزز القيم، متاح للجميع، في بيئة آمنة ومحفزة.'],
+    ['general', 'أهداف التعليم العامة', () => '• تعزيز مشاركة الأسرة في إعداد الأبناء.\n• بناء رحلة تعليمية متكاملة.\n• تحسين تكافؤ فرص التعليم.\n• رفع مستوى المخرجات الأساسية.\n• تقدم ترتيب المؤسسات التعليمية.\n• رعاية المتميزين في المجالات ذات الأولوية.\n• مواءمة المخرجات مع سوق العمل.'],
+    ['stage', 'أهداف المرحلة (صياغة مقترحة)', () => STAGE_GOALS[stageName()] || STAGE_GOALS['الثانوية']],
+    ['subject', 'أهداف المادة (صياغة مقترحة)', subjectGoals],
+    ['ethics', 'ميثاقي المهني', () => '• الأمانة والعدل بين الطلاب.\n• حفظ خصوصية الطلاب وكرامتهم.\n• القدوة الحسنة.\n• التطوير المهني المستمر.\n• التعاون مع الأسرة وزملاء المهنة.']
+  ];
+  const prof = () => safeParse(getState(K_PROF), {});
+  const profVal = (k) => { const v = prof()[k]; if (v !== undefined) return v; const t = PROF_TEXTS.find(x => x[0] === k); return t ? t[2]() : ''; };
+  const PERF = ['أداء الواجبات الوظيفية', 'التفاعل مع المجتمع المهني', 'التفاعل مع أولياء الأمور', 'التنويع في استراتيجيات التدريس', 'تحسين نتائج المتعلمين', 'إعداد وتنفيذ خطة التعلم', 'توظيف تقنيات ووسائل التعلم المناسبة', 'تهيئة البيئة التعليمية', 'الإدارة الصفية', 'تحليل نتائج المتعلمين وتشخيص مستوياتهم', 'تنوع أساليب التقويم'];
+  const PLANS = {
+    remedial: ['الخطة العلاجية', 'ضعف في المهارة | تعليم الأقران وأمثلة متدرجة | أسبوعان | اختبار قصير\nعدم إكمال الواجبات | متابعة يومية وإشعار ولي الأمر | شهر | نسبة التسليم'],
+    nafs: ['ملف نافس', 'تحليل نتائج الاختبار التشخيصي | تحديد المهارات الأضعف | الأسبوع الأول | تقرير المهارات\nالتدريب على نماذج محاكية | 10 دقائق في حصتين أسبوعيًا | طوال الفصل | مقارنة النتائج']
+  };
+  const planRows = (k) => { const v = prof()['plan_' + k]; return String(v === undefined ? PLANS[k][1] : v).split('\n').filter(l => l.trim()).map(l => l.split('|').map(c => c.trim())); };
+  const tblHtml = (head, rows) => '<table style="width:100%;border-collapse:collapse;font-size:12px;"><tr>' + head.map(h => '<th style="border:1px solid #94a3b8;padding:4px 6px;text-align:right;">' + h + '</th>').join('') + '</tr>' +
+    rows.map(r => '<tr>' + head.map((_, i) => '<td style="border:1px solid #94a3b8;padding:4px 6px;">' + escHtml(r[i] || '') + '</td>').join('') + '</tr>').join('') + '</table>';
+  const timetable = () => tblHtml(['اليوم', 'الحصص'], DAY_NAMES.map(d => [d, liveSlots.filter(s => s.dayName === d).sort((a, b) => a.periodOrder - b.periodOrder).map(s => (s.periodNum || s.periodOrder) + ': ' + s.gradeName + ' / ' + s.sectionCode).join('، ')]));
+  const planTable = (k) => tblHtml(['المهارة أو المشكلة', 'الإجراء', 'المدة', 'قياس الأثر'], planRows(k));
+  const perfRows = (x) => PERF.map((name, i) => {
+    const auto = i === 5 && x.plans.length ? 'توزيع المنهج المعتمد' : i === 10 && x.tasks.length ? x.tasks.length + ' من الواجبات والأنشطة والاختبارات المعدّة عبر الأداة' : i === 6 && x.log.length ? x.log.length + ' عملية تحضير مسجلة في الأداة' : '';
+    const imgs = evList.filter(e => e.el === String(i)).length;
+    return [String(i + 1), name, [auto, prof()['perf_' + i] || '', imgs ? 'صور مرفقة: ' + imgs : ''].filter(Boolean).join(' · ')];
+  });
+
   function portTables(x) {
-    const tbl = (head, rows) => rows.length ? '<table style="width:100%;border-collapse:collapse;font-size:12px;"><tr>' + head.map(h => '<th style="border:1px solid #cbd5e1;padding:4px 6px;text-align:right;">' + h + '</th>').join('') + '</tr>' +
-      rows.map(r => '<tr>' + r.map(c => '<td style="border:1px solid #cbd5e1;padding:4px 6px;">' + escHtml(c) + '</td>').join('') + '</tr>').join('') + '</table>' : '<div style="font-size:12px;opacity:.6;">لا توجد بيانات بعد</div>';
-    const planRows = []; x.plans.forEach(p => p.secs.forEach(c => planRows.push([p.d.name, c.sk, String(c.total), String(c.before), String(c.byTool), Math.round(100 * (c.before + c.byTool) / (c.total || 1)) + '%'])));
-    const cnt = {}; x.tasks.forEach(t => { cnt[t.kind] = (cnt[t.kind] || 0) + 1; });
+    const planRowsDone = []; x.plans.forEach(p => p.secs.forEach(c => planRowsDone.push([p.d.name, c.sk, String(c.total), String(c.before), String(c.byTool), Math.round(100 * (c.before + c.byTool) / (c.total || 1)) + '%'])));
+    const tbl = (head, rows) => rows.length ? tblHtml(head, rows) : '<div style="font-size:12px;opacity:.6;">تُملأ تلقائيًا مع استخدام الأداة</div>';
     return [
-      ['الخطة مقابل المنفذ', tbl(['المقرر', 'الفصل', 'حصص الخطة', 'قبل الأداة (بإفادة المعلم)', 'محضّرة عبر الأداة', 'النسبة'], planRows)],
-      ['الواجبات والأنشطة والاختبارات', '<div style="font-size:12px;margin-bottom:4px;">' + escHtml(Object.entries(cnt).map(e => e[0] + ': ' + e[1]).join(' · ')) + '</div>' + tbl(['النوع', 'الدرس', 'الفصل', 'تاريخ الإعداد'], x.tasks.slice(0, 80).map(t => [t.kind, t.lesson, t.sec, t.at]))],
+      ['الخطة مقابل المنفذ', tbl(['المقرر', 'الفصل', 'حصص الخطة', 'قبل الأداة (بإفادة المعلم)', 'محضّرة عبر الأداة', 'النسبة'], planRowsDone)],
+      ['الواجبات والأنشطة والاختبارات', tbl(['النوع', 'الدرس', 'الفصل', 'تاريخ الإعداد'], x.tasks.slice(0, 80).map(t => [t.kind, t.lesson, t.sec, t.at]))],
       ['متابعة الطلاب (مجمّعة)', tbl(['الفصل', 'حصص مرصودة عبر الأداة', 'نسبة الحضور', 'نجوم التحفيز'], Object.entries(x.att).map(([sec, a]) => [sec, String(a.n), Math.round(100 * a.present / (a.total || 1)) + '%', String(a.stars)]))]
     ];
   }
+  const area = (s, key, rows) => '<textarea data-d="prof" data-k="' + key + '" rows="' + rows + '" style="' + s.inp + 'width:100%;box-sizing:border-box;line-height:1.9;">' + escHtml(profVal(key)) + '</textarea>';
+  const block = (s, t, inner, open) => '<details style="' + s.card + '"' + (open ? ' open' : '') + '><summary style="cursor:pointer;font-weight:800;font-size:13px;color:' + s.p.brandDark + ';">' + t + '</summary><div style="margin-top:8px;">' + inner + '</div></details>';
+  const back = (s, t) => '<div style="display:flex;gap:10px;align-items:center;margin-bottom:10px;"><button data-d="go" data-to="hub" style="' + s.btn + '">→ الخدمات</button><b style="font-size:15px;color:' + s.p.brandDark + ';">' + t + '</b>' + '</div>';
+  const openState = new Set(['بياناتي']);
   function renderPortTab(body) {
     if (typing(body)) return;
     const s = ui(), x = portData(), refl = safeParse(getState(K_REFL), {});
     const units = Array.from(new Set(x.plans.reduce((a, p) => a.concat(planOf(p.d).items.map(i => i.unit)), [])));
-    const lessons = Array.from(new Set(x.log.map(e => e.lessonName).filter(n => n && n !== '—')));
-    const sec = (t, inner) => '<div style="' + s.card + '"><div style="font-weight:800;font-size:13px;color:' + s.p.brandDark + ';margin-bottom:8px;">' + t + '</div>' + inner + '</div>';
-    body.innerHTML = '<div style="max-width:860px;margin:0 auto;">' + whoFields(s) + portTables(x).map(t => sec(t[0], t[1])).join('') +
-      sec('الشواهد', '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + evList.map(e => '<div style="width:130px;text-align:center;font-size:11px;"><img src="' + e.img + '" style="width:130px;height:90px;object-fit:cover;border-radius:8px;"><div>' + escHtml(e.lesson) + '</div><button data-d="ev-del" data-id="' + e.id + '" style="' + s.btn + 'padding:1px 8px;">حذف</button></div>').join('') + '</div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;"><select id="td-ev-lesson" style="' + s.inp + '"><option value="">درس عام</option>' + lessons.map(l => '<option>' + escHtml(l) + '</option>').join('') + '</select>' +
-        '<label style="' + s.btn + '">إضافة صورة<input data-d="ev-add" type="file" accept="image/*" style="display:none;"></label><span style="font-size:11px;color:' + s.p.muted + ';">أخفِ أسماء الطلاب ووجوههم قبل الإضافة</span></div>') +
+    const sec = (t, inner) => block(s, t, inner, openState.has(t)).replace('<details', '<details data-sec-title="' + escHtml(t) + '"');
+    body.innerHTML = '<div style="max-width:860px;margin:0 auto;">' + back(s, 'ملف الإنجاز') + studio(s, 'port') +
+      sec('بياناتي', whoFields(s) + '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + PROF_FIELDS.map(f => '<input data-d="prof" data-k="' + f[0] + '" placeholder="' + f[1] + '" value="' + escHtml(profVal(f[0])) + '" style="' + s.inp + 'flex:1 1 180px;">').join('') + '</div>') +
+      PROF_TEXTS.map(t => sec(t[1], area(s, t[0], 6))).join('') +
+      sec('جدولي الأسبوعي', timetable()) + portTables(x).map(t => sec(t[0], t[1])).join('') +
+      sec('شواهد الأداء الوظيفي', perfRows(x).map((r, i) => '<div style="font-size:12px;font-weight:700;margin-top:6px;">' + r[0] + '. ' + r[1] + '</div><div style="font-size:11px;opacity:.7;">' + escHtml(r[2]) + '</div><input data-d="prof" data-k="perf_' + i + '" value="' + escHtml(prof()['perf_' + i] || '') + '" placeholder="صف شاهدك" style="' + s.inp + 'width:100%;box-sizing:border-box;">').join('')) +
+      sec('صور الشواهد', '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + evList.map(e => '<div style="width:130px;text-align:center;font-size:11px;"><img src="' + e.img + '" style="width:130px;height:90px;object-fit:cover;border-radius:8px;"><div>' + escHtml(e.lesson) + '</div><button data-d="ev-del" data-id="' + e.id + '" style="' + s.btn + 'padding:1px 8px;">حذف</button></div>').join('') + '</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;"><select id="td-ev-el" style="' + s.inp + '"><option value="">بلا عنصر</option>' + PERF.map((n, i) => '<option value="' + i + '">' + n + '</option>').join('') + '</select><input id="td-ev-lesson" placeholder="عنوان الشاهد" style="' + s.inp + '">' +
+        '<label style="' + s.btn + '">إضافة صورة<input data-d="ev-add" type="file" accept="image/*" style="display:none;"></label><span style="font-size:11px;color:' + s.p.muted + ';">أخفِ أسماء الطلاب ووجوههم</span></div>') +
       sec('تأملي في الوحدات', units.length ? units.map(u => '<div style="font-size:12px;font-weight:700;margin:6px 0 3px;">' + escHtml(u) + '</div><textarea data-d="refl" data-u="' + escHtml(u) + '" rows="2" placeholder="ما نجح، وما سأغيره" style="' + s.inp + 'width:100%;box-sizing:border-box;">' + escHtml(refl[u] || '') + '</textarea>').join('') : '<div style="font-size:12px;opacity:.6;">تظهر الوحدات بعد اعتماد التوزيع</div>') +
       '<button data-d="port-print" style="' + s.main + '">تحميل ملف الإنجاز PDF</button></div>';
+    body.querySelectorAll('details[data-sec-title]').forEach(d => d.addEventListener('toggle', () => { d.open ? openState.add(d.dataset.secTitle) : openState.delete(d.dataset.secTitle); }));
   }
   function printPort() {
-    const x = portData(), refl = safeParse(getState(K_REFL), {});
-    printDoc('ملف إنجاز المعلم', portTables(x).map(t => '<h2>' + t[0] + '</h2>' + t[1]).join('') +
-      (evList.length ? '<h2>الشواهد</h2>' + evList.map(e => '<div class="ev"><img src="' + e.img + '"><div>' + escHtml(e.lesson) + '</div></div>').join('') : '') +
-      (Object.values(refl).some(Boolean) ? '<h2>تأملات المعلم</h2>' + Object.entries(refl).filter(r => r[1]).map(r => '<p><b>' + escHtml(r[0]) + ':</b> ' + escHtml(r[1]) + '</p>').join('') : ''));
+    const x = portData(), refl = safeParse(getState(K_REFL), {}), w = getWho();
+    const h = (t, inner) => '<h2>' + t + '</h2>' + inner;
+    printDoc('ملف إنجاز المعلم',
+      coverHtml('ملف الإنجاز المهني') +
+      h('البيانات الأساسية', tblHtml(['البيان', 'القيمة'], [['الاسم', w.teacher], ['المدرسة', w.school], ['مدير المدرسة', w.principal]].concat(PROF_FIELDS.map(f => [f[1], profVal(f[0])])))) +
+      PROF_TEXTS.map(t => h(t[1].replace(' (صياغة مقترحة)', ''), '<div class="box">' + escHtml(profVal(t[0])) + '</div>')).join('') +
+      h('الجدول الأسبوعي', timetable()) + portTables(x).map(t => h(t[0], t[1])).join('') +
+      h('شواهد الأداء الوظيفي', tblHtml(['م', 'العنصر', 'الشاهد'], perfRows(x))) +
+      h('الخطة العلاجية', planTable('remedial')) + h('خطة نافس', planTable('nafs')) +
+      (evList.length ? h('صور الشواهد', evList.map(e => '<div class="ev"><img src="' + e.img + '"><div>' + escHtml(e.lesson) + (e.el ? ' · ' + PERF[e.el] : '') + '</div></div>').join('')) : '') +
+      (Object.values(refl).some(Boolean) ? h('تأملات المعلم', Object.entries(refl).filter(r => r[1]).map(r => '<p><b>' + escHtml(r[0]) + ':</b> ' + escHtml(r[1]) + '</p>').join('')) : ''), { bare: true, kind: 'port' });
+  }
+
+  const coverHtml = (name) => { const w = getWho(); return '<div class="cover"><div>وزارة التعليم</div><div>' + escHtml(profVal('region')) + '</div><div>' + escHtml(w.school) + '</div><br><b>' + name + '</b><div>' + escHtml(subjectName()) + (stageName() ? ' · المرحلة ' + stageName() : '') + '</div><div style="font-size:26px;font-weight:800;">' + escHtml(w.teacher) + '</div><div>' + escHtml(profVal('year')) + '</div></div>'; };
+  const perfInputs = (s) => perfRows(portData()).map((r, i) => '<div style="font-size:12px;font-weight:700;margin-top:6px;">' + r[0] + '. ' + r[1] + '</div><div style="font-size:11px;opacity:.7;">' + escHtml(r[2]) + '</div><input data-d="prof" data-k="perf_' + i + '" value="' + escHtml(prof()['perf_' + i] || '') + '" placeholder="صف شاهدك" style="' + s.inp + 'width:100%;box-sizing:border-box;">').join('');
+  const evBox = (s) => '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + evList.map(e => '<div style="width:130px;text-align:center;font-size:11px;"><img src="' + e.img + '" style="width:130px;height:90px;object-fit:cover;border-radius:8px;"><div>' + escHtml(e.lesson) + '</div><button data-d="ev-del" data-id="' + e.id + '" style="' + s.btn + 'padding:1px 8px;">حذف</button></div>').join('') + '</div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;"><select id="td-ev-el" style="' + s.inp + '"><option value="">بلا عنصر</option>' + PERF.map((n, i) => '<option value="' + i + '">' + n + '</option>').join('') + '</select><input id="td-ev-lesson" placeholder="عنوان الشاهد" style="' + s.inp + '">' +
+    '<label style="' + s.btn + '">إضافة صورة<input data-d="ev-add" type="file" accept="image/*" style="display:none;"></label><span style="font-size:11px;color:' + s.p.muted + ';">أخفِ أسماء الطلاب ووجوههم</span></div>';
+  function renderPerf(body) {
+    if (typing(body)) return;
+    const s = ui();
+    body.innerHTML = '<div style="max-width:860px;margin:0 auto;">' + back(s, 'ملف الأداء الوظيفي') + studio(s, 'perf') + whoFields(s) +
+      block(s, 'شواهد العناصر', perfInputs(s), true) + block(s, 'صور الشواهد', evBox(s)) + '<button data-d="perf-print" style="' + s.main + '">تحميل PDF</button></div>';
+  }
+  function printPerf() {
+    const rows = perfRows(portData()), m = modelOf('perf'), t = theme('perf');
+    const imgs = (i) => evList.filter(e => e.el === String(i)).map(e => '<div class="ev"><img src="' + e.img + '"><div>' + escHtml(e.lesson) + '</div></div>').join('');
+    let body;
+    if (m === 'cards') body = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' + rows.map(r => '<div style="border-radius:10px;border-top:6px solid ' + t.c1 + ';background:' + soft(t.c2, .1) + ';padding:8px 12px;min-height:80px;break-inside:avoid;"><b style="color:' + t.c1 + '">' + r[0] + '. ' + r[1] + '</b><div style="margin-top:6px;line-height:1.8;">' + escHtml(r[2]) + '</div></div>').join('') + '</div>';
+    else if (m === 'pages') body = rows.map((r, i) => '<div style="' + (i ? 'break-before:page;' : '') + '"><h2>' + r[0] + '. ' + r[1] + '</h2><div class="box" style="min-height:90px;">' + escHtml(r[2]) + '</div>' + imgs(i) + '</div>').join('');
+    else if (m === 'check') body = tblHtml(['م', 'العنصر', 'متوفر', 'الشاهد', 'ملاحظات المقيّم'], rows.map(r => [r[0], r[1], r[2] ? '☑' : '☐', r[2], '']));
+    else body = tblHtml(['م', 'العنصر', 'الشاهد'], rows);
+    if (m !== 'pages' && evList.some(e => e.el)) body += '<h2>صور الشواهد</h2>' + rows.map((r, i) => imgs(i)).join('');
+    printDoc('ملف الأداء الوظيفي', coverHtml('ملف الأداء الوظيفي') + body, { bare: true, kind: 'perf', model: 'frame' });
+  }
+
+  // ---------- الاختبارات وأوراق العمل ----------
+  const EXAM_TYPES = ['ورقة عمل', 'اختبار قصير', 'اختبار فصل من الكتاب', 'اختبار فتري', 'اختبار شهري', 'اختبار نهائي'];
+  const examDefault = (type) => type === 'ورقة عمل' ? 'sheet' : type === 'اختبار نهائي' ? 'mirror' : 'simple';
+  // لكل نوع ونطاق أسئلته المحفوظة
+  const examType = () => EXAM_TYPES.includes(prof().ex_type) ? prof().ex_type : EXAM_TYPES[0];
+  const qKey = (type, scope) => 'q|' + type + '|' + (scope || '');
+  const questions = () => { const v = prof(), own = v[qKey(examType(), v.ex_scope)]; return own !== undefined ? own : v.ex_scope ? '' : (v.ex_q || ''); };
+  // سطر السؤال (ودرجته بين قوسين في آخره)، ثم خيارات تبدأ بـ - (والصحيح بـ *). وبين كل سؤالين سطر فارغ
+  const parseQuestions = (t) => String(t || '').split(/\n\s*\n/).map(b => b.split('\n').map(l => l.trim()).filter(Boolean)).filter(b => b.length)
+    .map(b => { const m = b[0].match(/^(.*?)\s*\((\d+(?:\.\d+)?)\)\s*$/); return { q: m ? m[1] : b[0], mark: m ? Number(m[2]) : 0, opts: b.slice(1).filter(l => /^[*-]/.test(l)).map(l => ({ t: l.replace(/^[*-]\s*/, ''), ok: l[0] === '*' })) }; });
+  const AB = ['أ', 'ب', 'ج', 'د', 'هـ', 'و'];
+  function renderExam(body) {
+    if (typing(body)) return;
+    const s = ui(), v = prof(), type = examType(), lessons = [];
+    Object.values(getDists()).forEach(d => d.units.forEach(u => { lessons.push(u.title); u.lessons.forEach(l => lessons.push(u.title + ' - ' + l.title)); }));
+    const inp = (k, ph, w) => '<input data-d="prof" data-k="' + k + '" placeholder="' + ph + '" value="' + escHtml(profVal(k) || '') + '" style="' + s.inp + 'width:' + w + ';">';
+    body.innerHTML = '<div style="max-width:860px;margin:0 auto;">' + back(s, type === 'ورقة عمل' ? 'أوراق العمل' : 'الاختبارات') +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><select data-d="prof" data-k="ex_type" style="' + s.inp + '">' + EXAM_TYPES.map(t => '<option' + (type === t ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
+      '<select data-d="prof" data-k="ex_scope" style="' + s.inp + 'max-width:340px;"><option value="">اختر الدرس أو الفصل</option>' + lessons.map(l => '<option value="' + escHtml(l) + '"' + (v.ex_scope === l ? ' selected' : '') + '>' + (v[qKey(type, l)] ? '✔ ' : '') + escHtml(l) + '</option>').join('') + '</select></div>' +
+      studio(s, 'exam', 'exam_' + type, examDefault(type)) +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' + inp('ex_grade', 'الصف', '110px') + inp('ex_time', 'الزمن', '90px') + inp('ex_marks', 'الدرجة الكلية', '110px') + inp('ex_term', 'الفصل الدراسي', '120px') + inp('year', 'العام الدراسي', '110px') + inp('region', 'إدارة التعليم', '160px') + inp('office', 'مكتب التعليم', '140px') + '</div>' + whoFields(s) +
+      '<textarea data-d="prof" data-k="' + escHtml(qKey(type, v.ex_scope)) + '" rows="14" placeholder="اكتب أو الصق أسئلتك هكذا:&#10;ما قيمة 3 + 4 ؟ (2)&#10;- 6&#10;* 7&#10;- 8&#10;&#10;برهن أن مجموع زوايا المثلث 180 درجة. (5)" style="' + s.inp + 'width:100%;box-sizing:border-box;line-height:1.9;">' + escHtml(questions()) + '</textarea>' +
+      '<div style="font-size:11px;color:' + s.p.muted + ';margin:6px 0;">درجة السؤال بين قوسين في آخر سطره. وضع * قبل الإجابة الصحيحة، فتظهر في نموذج الإجابة وحده. وتُحفظ أسئلة كل درس على حدة.</div>' +
+      '<div style="display:flex;gap:8px;"><button data-d="ex-print" data-key="" style="' + s.main + '">ورقة الطالب</button><button data-d="ex-print" data-key="1" style="' + s.btn + '">نموذج الإجابة</button></div></div>';
+  }
+  function printExam(withKey) {
+    const v = prof(), type = examType(), qs = parseQuestions(questions()), w = getWho(), t = theme('exam');
+    if (!qs.length) { showToast('اكتب سؤالًا واحدًا على الأقل', 'warn'); return; }
+    const m = modelOf('exam', 'exam_' + type, examDefault(type));
+    const sum = qs.reduce((a, q) => a + q.mark, 0), total = v.ex_marks || (sum ? String(sum) : '');
+    const title = type + ' - ' + subjectName() + (withKey ? ' (نموذج الإجابة)' : '');
+    const e = (x) => escHtml(x || '');
+    const student = '<table><tr><td style="width:55%">اسم الطالب:</td><td>الفصل:</td><td>الدرجة:&emsp;&emsp;/ ' + e(total) + '</td></tr></table>';
+    const official = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;text-align:center;line-height:1.9;border-bottom:3px solid ' + t.c1 + ';padding-bottom:6px;margin-bottom:8px;">' +
+      '<div style="text-align:right">المملكة العربية السعودية<br>وزارة التعليم<br>إدارة التعليم: ' + e(profVal('region')) + '<br>مكتب التعليم: ' + e(profVal('office')) + '<br>المدرسة: ' + e(w.school) + '</div>' +
+      '<div style="align-self:center;font-size:17px;font-weight:800;color:' + t.c1 + '">' + e(title) + '<br><span style="font-size:13px">' + e(v.ex_scope) + '</span></div>' +
+      '<div style="text-align:left">المادة: ' + e(subjectName()) + '<br>الصف: ' + e(v.ex_grade) + '<br>الفصل الدراسي: ' + e(v.ex_term) + '<br>العام الدراسي: ' + e(profVal('year')) + '<br>الزمن: ' + e(v.ex_time) + '</div></div>';
+    const plain = '<h1>' + e(title) + '</h1>' + (v.ex_scope ? '<p style="text-align:center;margin:2px 0 8px">' + e(v.ex_scope) + '</p>' : '');
+    let head;
+    if (m === 'official') head = official + student;
+    else if (m === 'sheet') head = '<div style="background:' + grad(t) + ';color:#fff;border-radius:16px;padding:12px 18px;margin-bottom:10px;"><div style="font-size:22px;font-weight:800;">' + e(type + (withKey ? ' (نموذج الإجابة)' : '')) + ' · ' + e(subjectName()) + '</div><div>' + e(v.ex_scope) + '</div></div>' +
+      '<div style="display:flex;gap:20px;margin-bottom:12px;"><span style="flex:2;border-bottom:1px dotted #64748b">الاسم:</span><span style="flex:1;border-bottom:1px dotted #64748b">الفصل:</span><span style="flex:1;border-bottom:1px dotted #64748b">التاريخ:</span></div>';
+    else if (m === 'mirror' && !withKey) {
+      const cell = 'height:' + (qs.length > 12 ? 22 : 34) + 'px;';
+      head = official + '<p style="line-height:2.4">اسم الطالب: ..................................................&emsp;رقم الجلوس: ....................&emsp;الفصل: ..........</p>' +
+        '<table style="text-align:center"><tr><th>السؤال</th><th>درجة السؤال</th><th>درجة الطالب رقمًا</th><th>كتابةً</th><th>المصحح</th><th>المراجع</th></tr>' +
+        qs.map((q, i) => '<tr style="' + cell + '"><td>س' + (i + 1) + '</td><td>' + (q.mark || '') + '</td><td></td><td></td><td></td><td></td></tr>').join('') +
+        '<tr style="' + cell + '"><th>المجموع</th><th>' + e(total) + '</th><td></td><td></td><td></td><td></td></tr></table>' +
+        '<p style="margin-top:14px;line-height:2.2">عدد الأسئلة: ' + qs.length + ' · أجب مستعينًا بالله عن جميع الأسئلة في الصفحات التالية.</p><div style="break-after:page;text-align:left">معلم المادة: ' + e(w.teacher) + '</div>';
+    } else head = plain + (withKey ? '' : student);
+    const qHtml = qs.map((q, i) => '<div class="q"' + (m === 'sheet' ? ' style="border:2px solid ' + soft(t.c2, .45) + ';border-radius:12px;padding:8px 14px;"' : '') + '><b style="color:' + t.c1 + '">س' + (i + 1) + ': </b><b>' + e(q.q) + '</b>' + (q.mark ? ' <span style="font-size:11px">(' + q.mark + ')</span>' : '') + '<br>' +
+      (q.opts.length ? q.opts.map((o, j) => '<span class="o"' + (withKey && o.ok ? ' style="background:#bbf7d0;font-weight:800;"' : '') + '>' + AB[j % 6] + ') ' + e(o.t) + '</span>').join('') : withKey ? '' : '<div style="height:70px;border-bottom:1px dotted #64748b;"></div>') + '</div>').join('');
+    printDoc(title, head + '<div style="margin-top:12px">' + qHtml + '</div>' + (m === 'mirror' && !withKey ? '<p style="text-align:center">انتهت الأسئلة</p>' : '<p style="margin-top:18px">معلم المادة: ' + e(w.teacher) + '</p>'), { bare: true, noSign: true, kind: 'exam', model: m });
+  }
+
+  // ---------- الخطط ----------
+  function renderPlanTab(body, k) {
+    if (typing(body)) return;
+    const s = ui(), v = prof()['plan_' + k];
+    body.innerHTML = '<div style="max-width:860px;margin:0 auto;">' + back(s, PLANS[k][0]) + studio(s, 'plan') +
+      '<div style="font-size:12px;margin-bottom:6px;">كل سطر: المهارة | الإجراء | المدة | قياس الأثر</div>' +
+      '<textarea data-d="prof" data-k="plan_' + k + '" rows="8" style="' + s.inp + 'width:100%;box-sizing:border-box;line-height:1.9;">' + escHtml(v === undefined ? PLANS[k][1] : v) + '</textarea>' +
+      '<div style="margin:10px 0;">' + planTable(k) + '</div>' + whoFields(s) + '<button data-d="plan-print" data-k="' + k + '" style="' + s.main + '">تحميل PDF</button></div>';
+  }
+
+  // ---------- خدمات أخرى ----------
+  const SERVICES = [
+    ['dist', '🗓️', 'توزيع المنهج', '#dbeafe'], ['port', '🏅', 'ملف الإنجاز', '#fef3c7'], ['exam', '📝', 'الاختبارات', '#fce7f3'],
+    ['sheet', '📄', 'أوراق العمل', '#fef9c3'], ['perf', '⭐', 'الأداء الوظيفي', '#fee2e2'],
+    ['remedial', '🩺', 'الخطط العلاجية', '#dcfce7'], ['nafs', '🎯', 'ملف نافس', '#e0e7ff'], ['rep-att', '✅', 'الحضور والغياب', '#ccfbf1'],
+    ['rep-grade', '📊', 'درجات الطلاب', '#ffedd5'], ['rep-all', '👥', 'سجلات الطلاب', '#f3e8ff']
+  ];
+  function renderHub(body) {
+    body.innerHTML = '<div style="max-width:860px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;">' +
+      SERVICES.map(x => '<button data-d="go" data-to="' + x[0] + '" type="button" style="aspect-ratio:1;border:0;border-radius:18px;background:' + x[3] + ';color:#0f2f38;cursor:pointer;font-family:inherit;font-size:14px;font-weight:800;"><div style="font-size:38px;margin-bottom:6px;">' + x[1] + '</div>' + x[2] + '</button>').join('') + '</div>';
+  }
+  function goService(to) {
+    if (to === 'rep-all') return studentReports();
+    if (to === 'rep-grade') { location.href = '/Gradebook'; return; }
+    if (to === 'rep-att') {
+      const key = ssGet('td_school_key');
+      if (key) location.href = '/TeachersReports/Students/AttendanceReport/' + key; else studentReports();
+      return;
+    }
+    if (to === 'sheet' || (to === 'exam' && examType() === 'ورقة عمل')) { const v = prof(); v.ex_type = to === 'sheet' ? 'ورقة عمل' : 'اختبار فتري'; setState(K_PROF, JSON.stringify(v)); to = 'exam'; }
+    activeTab = to; setState(K_TAB, to); redraw();
   }
 
   const redraw = () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); renderDashboard(); };
   document.addEventListener('input', (e) => {
     const el = e.target.closest && e.target.closest('#td-app [data-d]'); if (!el) return;
     if (el.dataset.d === 'who') { const w = getWho(); w[el.dataset.f] = el.value; setState(K_WHO, JSON.stringify(w)); }
+    if (el.dataset.d === 'prof') { const v = prof(); v[el.dataset.k] = el.value; setState(K_PROF, JSON.stringify(v)); }
     if (el.dataset.d === 'refl') { const r = safeParse(getState(K_REFL), {}); r[el.dataset.u] = el.value; setState(K_REFL, JSON.stringify(r)); }
   });
   document.addEventListener('change', (e) => {
     const el = e.target.closest && e.target.closest('#td-app [data-d]'); if (!el) return;
     const act = el.dataset.d;
     if (act === 'who' || act === 'refl') return;
+    if (act === 'prof') { if (el.tagName === 'SELECT') { const v = prof(); v[el.dataset.k] = el.value; setState(K_PROF, JSON.stringify(v)); redraw(); } return; }
+    if (act === 'color') { const k = el.dataset.kind, t = theme(k); setLook('t_' + k, { c1: t.c1, c2: t.c2, [el.dataset.c]: el.value }); return redraw(); }
+    if (act === 'font') { setState('td_v5_font', el.value); screenFont(); return redraw(); }
+    if (act === 'perRow') { setState('td_v5_perrow', el.value); return redraw(); }
     if (act === 'ev-add') {
       const file = el.files && el.files[0]; if (!file) return;
-      const lesson = (document.getElementById('td-ev-lesson') || {}).value || 'درس عام';
-      shrink(file).then(img => evStore('readwrite', st => st.put({ id: String(Date.now()), lesson, img }))).then(loadEv).then(redraw).catch(() => showToast('تعذّر حفظ الصورة', 'error'));
+      const lesson = (document.getElementById('td-ev-lesson') || {}).value || 'شاهد', elem = (document.getElementById('td-ev-el') || {}).value || '';
+      shrink(file).then(img => evStore('readwrite', st => st.put({ id: String(Date.now()), lesson, el: elem, img }))).then(loadEv).then(redraw).catch(() => showToast('تعذّر حفظ الصورة', 'error'));
       return;
     }
     if (act === 'pick') { distPick = el.value; return redraw(); }
@@ -3037,6 +3388,12 @@
   document.addEventListener('click', (e) => {
     const el = e.target.closest && e.target.closest('#td-app button[data-d]'); if (!el) return;
     const act = el.dataset.d;
+    if (act === 'go') return goService(el.dataset.to);
+    if (act === 'ex-print') return printExam(!!el.dataset.key);
+    if (act === 'model') { setLook('m_' + el.dataset.key, el.dataset.m); return redraw(); }
+    if (act === 'theme') { setLook('t_' + el.dataset.kind, Number(el.dataset.i)); return redraw(); }
+    if (act === 'perf-print') return printPerf();
+    if (act === 'plan-print') return printDoc(PLANS[el.dataset.k][0], planTable(el.dataset.k));
     if (act === 'ev-del') { evStore('readwrite', st => st.delete(el.dataset.id)).then(loadEv).then(redraw); return; }
     if (act === 'port-print') return printPort();
     const all = getDists(), dist = all[distPick]; if (!dist) return;
@@ -3869,11 +4226,15 @@
     if (!body) return;
     const p = palette();
     document.querySelectorAll('[data-tab]').forEach(btn => {
-      const act = btn.getAttribute('data-tab') === activeTab;
+      const t = btn.getAttribute('data-tab'), act = t === activeTab || (t === 'hub' && ['dist', 'port', 'perf', 'exam', 'remedial', 'nafs'].includes(activeTab));
       btn.style.background = act ? p.brand : 'transparent';
       btn.style.color = act ? '#fff' : p.muted;
     });
     if (activeTab === 'schedule') renderScheduleTab(body);
+    else if (activeTab === 'hub') renderHub(body);
+    else if (activeTab === 'exam') renderExam(body);
+    else if (activeTab === 'perf') renderPerf(body);
+    else if (activeTab === 'remedial' || activeTab === 'nafs') renderPlanTab(body, activeTab);
     else if (activeTab === 'dist') renderDistTab(body);
     else if (activeTab === 'port') renderPortTab(body);
     else if (activeTab === 'templates') renderTemplatesTab(body);
@@ -3924,11 +4285,10 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 9.1</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 10.2</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
-            '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الجدول</button>' +
-            '<button data-tab="dist" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">توزيع المنهج</button>' +
-            '<button data-tab="port" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">ملف الإنجاز</button>' +
+            '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
+            '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
             '<button data-tab="settings" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الإعدادات</button>' +
           '</div>' +
           '<button data-action="minimize-app" type="button" style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:0 12px;height:32px;font-weight:700;font-size:12px;cursor:pointer;" title="تصغير الأداة">— تصغير</button>' +
