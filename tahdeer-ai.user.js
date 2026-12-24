@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      10.6
+// @version      10.7
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -1350,11 +1350,15 @@
     const mode = ASSIGN_BTN[wanted] ? wanted : 'enrichment';
     if (currentBank()) return false; // لا نضغط «إضافة إثراء» داخل البنك
     setStep(5);
-    const extra = !!(run.wantHomework && run.enrichDone); // الإثراء الجديد أُضيف للدرس
-    const order = extra ? ['homework'] : [mode, 'enrichment', 'homework', 'activity', 'test'].filter((v, i, a) => v !== 'none' && a.indexOf(v) === i);
+    const want = Array.from(new Set([mode].concat(cfg.extraAddons || []))), multi = want.length > 1;
+    const doneNow = () => ((getRun() || run).done || []);
+    const extra = !multi && !!(run.wantHomework && run.enrichDone); // الإثراء الجديد أُضيف للدرس
+    const order = extra ? ['homework'] : want.concat(['enrichment', 'homework', 'activity', 'test']).filter((v, i, a) => v !== 'none' && a.indexOf(v) === i);
     for (const type of order) {
       const tried = (getRun() || run).tried || [];
-      if (tried.includes(type)) continue;
+      // المطلوب كله أولًا؛ والبدائل لا تُجرَّب إلا إذا لم يُضف شيء
+      if (!extra && !want.includes(type) && doneNow().length) break;
+      if (tried.includes(type) || doneNow().includes(type)) continue;
       const btn = findBtn(ASSIGN_BTN[type]) || (type === 'enrichment' ? byEnrichXPath('إضافة إثراء') : null);
       patchRun({ tried: tried.concat([type]) });
       if (!btn || btn.disabled) continue;
@@ -1365,10 +1369,15 @@
         const m = findTopModal(); if (m) return { modal: m };
         return null;
       };
-      let res = await waitFor(opened, 10000);
-      if (!res) { const again = findBtn(ASSIGN_BTN[type]); if (again) { hardClick(again); res = await waitFor(opened, 15000); } }
+      let res = await waitFor(opened, 6000);
+      // ضغط المنصة قد يبتلع الضغطة: نعيدها حتى تظهر
+      for (let t = 0; !res && t < 3; t++) { const again = findBtn(ASSIGN_BTN[type]) || btn; engineSay('إعادة المحاولة…'); hardClick(again); res = await waitFor(opened, 7000 + t * 3000); }
       if (res && res.modal) {
-        if (await fillModal(res.modal, run, cfg, tpl)) { patchRun({ assignDone: true, assignType: type }); return true; }
+        if (await fillModal(res.modal, run, cfg, tpl)) {
+          patchRun({ assignDone: !multi, assignType: type, done: doneNow().concat(type) });
+          if (!multi) return true;
+          continue;
+        }
         // أغلق النافذة الفاشلة حتى لا تعطّل الخيار التالي
         const open = findTopModal();
         if (open) {
@@ -1380,6 +1389,7 @@
         return false;
       }
     }
+    if (doneNow().length) { patchRun({ assignDone: true }); return true; }
     return extra; // الإثراء مضاف، فلا يتوقف التحضير إن تعذّر الواجب
   }
 
@@ -1538,9 +1548,10 @@
     if (!add || !lesson) return null;
     engineSay(kind === 'enrichment' ? 'لا يوجد إثراء للدرس — جاري إنشاء إثراء برابط منصة عين…' : 'لا يوجد واجب للدرس — جاري إنشاء «' + HOMEWORK_TEXT + '»…');
     hardClick(add);
-    const x = await waitFor(() => addForm(), 25000, 300);
+    let x = await waitFor(() => addForm(), 9000, 200);
+    if (!x) { hardClick(findBtn(CREATE_BTN[kind]) || add); x = await waitFor(() => addForm(), 20000, 200); }
     if (!x) return null;
-    await sleep(1200);
+    await sleep(500);
     let name;
     if (kind === 'enrichment') {
       name = ('إثراء درس ' + lesson + ' - منصة عين').slice(0, 100);
@@ -1577,7 +1588,7 @@
       if (close) hardClick(close);
       return null;
     }
-    await sleep(2500);
+    await sleep(900);
     return name;
   }
   // زر الاختيار الخاص بالعنصر الذي أنشأناه
@@ -1625,7 +1636,8 @@
     }
     if (!btn) { engineSay('لا يوجد عنصر في هذا البنك — الانتقال للخيار التالي'); await goBack(); return; }
     // يُسجَّل قبل الضغط لأن الصفحة قد تنتقل فوراً
-    patchRun({ assignDone: true });
+    const multi = (getCfg().extraAddons || []).some(t => t !== (getCfg().defaultAddon || 'enrichment'));
+    patchRun({ assignDone: !multi, done: (((getRun() || run).done) || []).concat(kind) });
     hardClick(btn);
     // المنصة تنتقل وحدها إلى صفحة الحفظ: ننتظرها ولا نضغط «عودة» بعد الاختيار
     let confirmed = false;
@@ -1642,12 +1654,12 @@
       // أنشأنا إثراءً لأن الدرس بلا محتوى: نضيف معه الواجب
       if (kind === 'enrichment' && now.wantHomework) patchRun({ enrichDone: true, assignDone: false, tried: (now.tried || []).filter(t => t !== 'homework') });
       if (kind === 'homework') patchRun({ wantHomework: false });
-      await sleep(1500);
+      await sleep(500);
       return;
     }
     // لم تنتقل الصفحة: الاختيار لم يتم
     const tries = (getRun() || run).pickTries || 0;
-    patchRun({ assignDone: false, pickTries: tries + 1, tried: tries < 1 ? [] : (getRun() || run).tried });
+    patchRun({ assignDone: false, done: ((getRun() || run).done || []).filter(t => t !== kind), pickTries: tries + 1, tried: tries < 1 ? [] : (getRun() || run).tried });
     await goBack();
   }
 
@@ -2413,7 +2425,7 @@
   }
   function autoSyncTick(fast) {
     if (getState(K_PREP_BUSY) === '1' || document.hidden) return;
-    if (Date.now() - lastTick < (fast ? 1200 : 2200)) return;
+    if (Date.now() - lastTick < (fast ? 500 : 1200)) return;
     lastTick = Date.now();
     if (resumeQueue()) return;
     const g = gridScan(true);
@@ -2481,9 +2493,9 @@
           '<div style="font-size:12px;color:' + p.muted + ';margin-bottom:10px;">رسالة مدرستي: ' + escHtml(platformMsg) + '</div>' +
           '<div style="display:grid;gap:7px;">' +
             Object.keys(LATE_REASONS).map(k => '<button type="button" data-late="' + k + '" style="' + btn + '">' + LATE_REASONS[k] + '</button>').join('') +
+            '<button type="button" id="td-late-other" style="' + btn + '">أخرى</button>' +
           '</div>' +
-          '<div style="margin:10px 0 4px;font-size:12px;font-weight:700;">أو اكتب سبباً آخر:</div>' +
-          '<textarea id="td-late-text" rows="3" maxlength="160" style="width:100%;box-sizing:border-box;border:1px solid ' + p.border + ';border-radius:9px;padding:8px;background:' + p.surface + ';color:' + p.text + ';font-family:inherit;font-size:13px;"></textarea>' +
+          '<textarea id="td-late-text" rows="3" maxlength="160" placeholder="اكتب السبب هنا" style="display:none;margin-top:10px;width:100%;box-sizing:border-box;border:1px solid ' + p.border + ';border-radius:9px;padding:8px;background:' + p.surface + ';color:' + p.text + ';font-family:inherit;font-size:13px;"></textarea>' +
           '<div style="display:flex;gap:8px;margin-top:10px;">' +
             '<button type="button" id="td-late-send" style="flex:1;background:' + p.brand + ';color:#fff;border:none;border-radius:9px;padding:10px;font-weight:800;font-size:13px;cursor:pointer;">حفظ وإرسال للموافقة</button>' +
             '<button type="button" id="td-late-cancel" style="border:1px solid ' + p.red + ';background:' + p.surface + ';color:' + p.red + ';border-radius:9px;padding:10px 14px;font-weight:700;font-size:13px;cursor:pointer;">إلغاء</button>' +
@@ -2491,7 +2503,8 @@
         '</div>';
       mountOverlay(d);
       const ta = d.querySelector('#td-late-text');
-      d.querySelectorAll('[data-late]').forEach(b => b.onclick = () => { ta.value = LATE_REASONS[b.getAttribute('data-late')]; ta.dataset.key = b.getAttribute('data-late'); });
+      d.querySelectorAll('[data-late]').forEach(b => b.onclick = () => { ta.style.display = 'none'; ta.value = LATE_REASONS[b.getAttribute('data-late')]; ta.dataset.key = b.getAttribute('data-late'); d.querySelectorAll('[data-late],#td-late-other').forEach(x => { x.style.outline = x === b ? '2px solid ' + p.brand : 'none'; }); });
+      d.querySelector('#td-late-other').onclick = (e) => { ta.value = ''; ta.dataset.key = ''; ta.style.display = 'block'; d.querySelectorAll('[data-late]').forEach(x => { x.style.outline = 'none'; }); e.target.style.outline = '2px solid ' + p.brand; ta.focus(); };
       ta.addEventListener('input', () => { ta.dataset.key = ''; });
       d.querySelector('#td-late-send').onclick = () => {
         const v = ta.value.trim();
@@ -2590,7 +2603,7 @@
     // رفض الحفظ لعدم وجود تكليف: أعد اختيار الإثراء مرة واحدة
     const now = getRun() || run;
     if (!now.assignRetry && /اثراء|واجب|نشاط|اختبار|يتعين/.test(lastMsg)) {
-      patchRun({ assignRetry: true, assignDone: false, tried: [], step2Runs: 0 });
+      patchRun({ assignRetry: true, assignDone: false, done: [], tried: [], step2Runs: 0 });
       return false;
     }
     abortRun('تعذّر الحفظ تلقائياً.' + (lastText ? ' رسالة المنصة: ' + lastText : ' لم تظهر رسالة من المنصة.'), 'error', false);
@@ -2832,19 +2845,59 @@
         units.push({ id: u.Id, title: u.Title, lessons: (await get(u.Id)).map(l => ({ id: l.Id, title: l.Title })) });
       }
       if (!units.length || !units.some(u => u.lessons.length)) return false;
-      const o = orderUnits(units), old = all[key] || {};
-      all[key] = Object.assign({
-        path, name: path.split(' - ').pop().trim(), semester: 1, split: Math.ceil(o.units.length / 2), perWeek: 0,
-        terms: { 1: { from: '2026-08-23', to: '2026-12-24', off: '2026-09-23..2026-09-24\n2026-11-22..2026-11-26' }, 2: { from: '2027-01-17', to: '2027-06-03', off: '2027-02-21..2027-02-22\n2027-02-28..2027-03-11\n2027-05-09..2027-05-20' } },
-        extra: {}, start: {}, done: {}, approved: false
-      }, old, { units: o.units, sure: o.sure });
-      saveDists(all);
-      showToast('قُرئ مقرر «' + all[key].name + '». افتح «خدمات أخرى» ثم توزيع المنهج لاعتماده.', 'success');
+      putDist(path, units);
+      showToast('قُرئ مقرر «' + path.split(' - ').pop().trim() + '». افتح «خدمات أخرى» ثم توزيع المنهج لاعتماده.', 'success');
       return true;
     } catch (e) { console.error('[TD5][tree]', e); return false; }
     finally { treeBusy = false; }
   }
   setInterval(() => { captureTree(false).catch(() => {}); }, 4000);
+  function putDist(path, units) {
+    const all = getDists(), key = nrm(path), o = orderUnits(units);
+    all[key] = Object.assign({
+      path, name: path.split(' - ').pop().trim(), semester: 1, split: Math.ceil(o.units.length / 2), perWeek: 0,
+      terms: { 1: { from: '2026-08-23', to: '2026-12-24', off: '2026-09-23..2026-09-24\n2026-11-22..2026-11-26' }, 2: { from: '2027-01-17', to: '2027-06-03', off: '2027-02-21..2027-02-22\n2027-02-28..2027-03-11\n2027-05-09..2027-05-20' } },
+      extra: {}, start: {}, done: {}, approved: false
+    }, all[key] || {}, { units: o.units, sure: o.sure });
+    saveDists(all);
+  }
+  // مقررات المعلم ووحداتها ودروسها من صفحة «بنك الأسئلة»، دون فتح أي حصة
+  const K_SUBS = 'td_v5_subs';
+  let syncBusy = false;
+  async function autoSync(force) {
+    const a = Array.from(document.querySelectorAll('a[href*="QuestionBank/ManageQuestions"]')).find(x => !inApp(x));
+    if (syncBusy || getState(K_PREP_BUSY) === '1') return;
+    if (!a) { if (force) showToast('ادخل إحدى مدارسك كمعلم أولًا، ثم تُقرأ موادك تلقائيًا', 'warn'); return; }
+    const flag = 'td_sync|' + (getState(K_OWNER) || '') + '|' + (getState(K_SCHOOL) || '');
+    if (!force && ssGet(flag)) return;
+    syncBusy = true;
+    try {
+      const doc = new DOMParser().parseFromString(await (await fetch(a.href, { credentials: 'include' })).text(), 'text/html');
+      const sel = doc.querySelector('#treeLevel1'), url = (doc.querySelector('#hfDrawTree') || {}).value;
+      const school = (doc.querySelector('#hSchoolId') || {}).value || '';
+      if (!sel || !url) return;
+      const get = async (id) => {
+        const r = await (await fetch(url + (url.includes('?') ? '&' : '?') + 'id=' + encodeURIComponent(id) + '&schoolId=' + encodeURIComponent(school), { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } })).json();
+        return (Array.isArray(r) ? r : (r && r.obj) || []).filter(x => !x.IsDeleted);
+      };
+      const opts = Array.from(sel.options).filter(o => o.value), keys = [];
+      let added = 0;
+      for (const opt of opts) {
+        const path = opt.textContent.trim(), key = nrm(path); keys.push(key);
+        if (!force && getDists()[key]) continue;
+        const units = [];
+        for (const u of await get(opt.value)) units.push({ id: u.Id, title: u.Title, lessons: (await get(u.Id)).map(l => ({ id: l.Id, title: l.Title })) });
+        if (units.some(u => u.lessons.length)) { putDist(path, units); added++; }
+      }
+      const subs = safeParse(getState(K_SUBS), {}); subs[school || 'x'] = keys; setState(K_SUBS, JSON.stringify(subs));
+      ssSet(flag, '1');
+      if (added || force) showToast('تمت مزامنة موادك: ' + opts.map(o => o.textContent.split(' - ').pop().trim()).join('، '), 'success');
+      redraw();
+    } catch (e) { console.error('[TD5][sync]', e); if (force) showToast('تعذّرت المزامنة، أعد المحاولة', 'warn'); }
+    finally { syncBusy = false; }
+  }
+  const mySubKeys = () => new Set([].concat(...Object.values(safeParse(getState(K_SUBS), {}))));
+  setInterval(() => { autoSync(false); }, 2500);
 
   const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   function teachingWeeks(term) {
@@ -2933,7 +2986,9 @@
   // ---------- خطوط الملفات المطبوعة ----------
   const FONTS = [
     ['Noto Naskh Arabic', 'نسخ'], ['Amiri', 'نسخ تقليدي (الأميري)'], ['Aref Ruqaa', 'رقعة'], ['Noto Kufi Arabic', 'كوفي'],
-    ['Tajawal', 'تجوال (حديث)'], ['Cairo', 'القاهرة (حديث)'], ['Almarai', 'المراعي (حديث)']
+    ['Tajawal', 'تجوال (حديث)'], ['Cairo', 'القاهرة (حديث)'], ['Almarai', 'المراعي (حديث)'],
+    ['Scheherazade New', 'شهرزاد (نسخ)'], ['Lateef', 'لطيف (نسخ)'], ['Markazi Text', 'المركزي'], ['El Messiri', 'المسيري'], ['Reem Kufi', 'ريم كوفي'],
+    ['Changa', 'تشانجا'], ['IBM Plex Sans Arabic', 'IBM بلكس'], ['Readex Pro', 'ريدكس (واضح)'], ['Rubik', 'روبيك'], ['Alexandria', 'الإسكندرية'], ['Mada', 'مدى'], ['Harmattan', 'هرمتان']
   ];
   const docFont = () => FONTS.some(f => f[0] === getState('td_v5_font')) ? getState('td_v5_font') : 'Tajawal';
   const fontUrl = (n) => 'https://fonts.googleapis.com/css2?family=' + n.replace(/ /g, '+') + ':wght@400;700&display=swap';
@@ -3180,7 +3235,7 @@
     if (typing(body)) return;
     const s = ui(), dist = pickDist();
     screenFont();
-    if (!dist) { body.innerHTML = '<div style="' + s.card + 'text-align:center;padding:30px;font-size:13px;line-height:2;">' + (mySubjects().length ? 'المواد المسندة لك: <b>' + escHtml(mySubjects().join('، ')) + '</b><br>' : accName() ? 'افتح «التحضير الذكي» على الجدول الدراسي أولًا لتُقرأ موادك.<br>' : '') + 'افتح حصة من مادتك بزر <b>«تعديل»</b> مرة واحدة، فتقرأ الأداة وحداتها ودروسها تلقائيًا.</div>' + actbar(s); return; }
+    if (!dist) { body.innerHTML = '<div style="' + s.card + 'text-align:center;padding:30px;font-size:13px;line-height:2;">' + (mySubjects().length ? 'المواد المسندة لك: <b>' + escHtml(mySubjects().join('، ')) + '</b><br>' : accName() ? 'افتح «التحضير الذكي» على الجدول الدراسي أولًا لتُقرأ موادك.<br>' : '') + 'افتح حصة من مادتك بزر <b>«تعديل»</b> مرة واحدة، فتقرأ الأداة وحداتها ودروسها تلقائيًا.<br><button data-d="sync" style="' + s.main + '">مزامنة موادي الآن</button></div>' + schoolBar() + actbar(s); return; }
     const plan = planOf(dist), term = dist.terms[dist.semester];
     const lbl = (t, inner) => '<label style="display:grid;gap:3px;font-size:11px;color:' + s.p.muted + ';">' + t + inner + '</label>';
     let lastUnit = '';
@@ -3226,7 +3281,7 @@
     return '';
   }
   const ownerKey = (name) => { const w = nrm(name).split(/\s+/).filter(Boolean); return w.length ? w[0] + ' ' + w[w.length - 1] : ''; };
-  const ownKeys = () => [K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_QUEUE, K_RUN, K_ATT];
+  const ownKeys = () => [K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT];
   const dropState = (k) => { try { localStorage.removeItem(k); } catch (e) {} try { sessionStorage.removeItem(k); } catch (e) {} };
   // لكل معلم على المتصفح نفسه بياناته: تُحفظ بيانات السابق وتُستعاد بيانات الحالي
   function syncAccount() {
@@ -3260,23 +3315,52 @@
   const taught = (d) => assigned().find(m => slotFits(d, { subjectName: m.s, gradeName: m.g }));
   function myDists() {
     const all = getDists();
+    const subs = mySubKeys();
+    if (subs.size) return Object.fromEntries(Object.entries(all).filter(([k]) => subs.has(k)));
     // قبل معرفة الحساب نعرض الكل؛ وبعدها لا يظهر إلا المسند في الجدول
     return assigned().length || accName() ? Object.fromEntries(Object.entries(all).filter(([, d]) => taught(d))) : all;
   }
-  const mySubjects = () => Array.from(new Set(assigned().map(m => m.s)));
+  const mySubjects = () => Array.from(new Set(mySubKeys().size ? Object.values(myDists()).map(d => d.name) : assigned().map(m => m.s)));
   setInterval(() => { try { syncAccount(); syncSubjects(); } catch (e) { console.error('[TD5][account]', e); } }, 2000);
   document.addEventListener('DOMContentLoaded', () => { try { syncAccount(); } catch (e) {} });
-  // اسم المدرسة عند اختيارها من «قائمة المدارس»
+  // مدارس المعلم من «قائمة المدارس» للتبديل بينها من داخل الأداة
+  const K_SCHOOLS = 'td_v5_schools';
+  const SCHOOL_LINK = 'a[href*="ChangeUserTypeToTeacherFromParent"]';
+  const schoolName = (a) => { const c = a.closest('.card-body') || a.parentElement; return String(c.textContent || '').replace(/\s+/g, ' ').split('من نور')[0].trim().slice(0, 60); };
+  function learnSchools() {
+    const list = Array.from(document.querySelectorAll(SCHOOL_LINK)).filter(a => !inApp(a)).map(a => ({ n: schoolName(a), u: a.href })).filter(x => x.n);
+    if (!list.length) return;
+    const next = JSON.stringify(list);
+    if (next !== getState(K_SCHOOLS)) { setState(K_SCHOOLS, next); redraw(); }
+  }
+  setInterval(learnSchools, 1500);
   document.addEventListener('click', (e) => {
-    if (!/\/Dashboards\/Schools/i.test(location.pathname)) return;
-    let box = e.target;
-    for (let i = 0; box && i < 5; i++, box = box.parentElement) {
-      const hits = Array.from(new Set(Array.from(box.querySelectorAll('*')).filter(x => !x.children.length).map(x => x.textContent.replace(/\s+/g, ' ').trim())
-        .filter(t => t.length > 5 && t.length < 60 && /ابتدائي|متوسط|ثانوي|مجمع|مدرسة|روضة/.test(t) && !/اسم المدرسة|قائمة المدارس/.test(t))));
-      if (hits.length > 1) return;
-      if (hits.length === 1) return setState(K_SCHOOL, hits[0]);
-    }
+    const a = e.target.closest && e.target.closest(SCHOOL_LINK);
+    if (a && !inApp(a)) setState(K_SCHOOL, schoolName(a));
   }, true);
+  function schoolBar() {
+    const p = palette(), list = safeParse(getState(K_SCHOOLS), []), cur = getState(K_SCHOOL);
+    const chip = 'border-radius:99px;padding:7px 14px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit;';
+    return '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">' + (list.length
+      ? '<span style="font-size:12px;color:' + p.muted + ';">مدارسي:</span>' + list.map((x, i) => '<button type="button" data-school="' + i + '" style="' + chip + 'border:1px solid ' + p.brand + ';background:' + (x.n === cur ? p.brand : p.surface) + ';color:' + (x.n === cur ? '#fff' : p.brandDark) + ';">🏫 ' + escHtml(x.n) + '</button>').join('')
+      : '<button type="button" data-school="all" style="' + chip + 'border:1px solid ' + p.brand + ';background:' + p.surface + ';color:' + p.brandDark + ';">🏫 مدارسي</button>') + (/^\/Dashboards\/Schools\/?$/i.test(location.pathname) ? '<span style="flex-basis:100%;font-size:12px;font-weight:700;color:' + p.brandDark + ';">أنت في قائمة المدارس: اختر مدرستك ليظهر جدولها.</span>' : '') + '</div>';
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('#td-app button[data-school]'); if (!b) return;
+    if (getState(K_PREP_BUSY) === '1') return showToast('انتظر حتى ينتهي التحضير، أو أوقفه', 'warn');
+    if (b.dataset.school === 'all') return location.assign('/Dashboards/Schools');
+    const x = safeParse(getState(K_SCHOOLS), [])[Number(b.dataset.school)]; if (!x) return;
+    setState(K_SCHOOL, x.n); dropState(K_LIVE_SLOTS); liveSlots = []; ssSet('td_goto', String(Date.now()));
+    showToast('الانتقال إلى ' + x.n + '…', 'info'); location.assign(x.u);
+  });
+  // بعد التبديل: فتح الجدول الدراسي للمدرسة الجديدة
+  setInterval(() => {
+    if (Date.now() - Number(ssGet('td_goto') || 0) > 30000) return;
+    if (/TeacherSchedule/i.test(location.pathname)) return ssSet('td_goto', '');
+    if (/ChangeUserType|Dashboards\/Schools/i.test(location.pathname)) return;
+    const a = Array.from(document.querySelectorAll('a[href*="Schedule/TeacherSchedule"]')).find(x => !inApp(x));
+    if (a) { ssSet('td_goto', ''); location.assign(a.href); }
+  }, 400);
 
   // ---------- شواهد ملف الإنجاز ----------
   const evDb = () => new Promise((res, rej) => { const r = indexedDB.open('td_v5_evidence', 1); r.onupgradeneeded = () => r.result.createObjectStore('ev', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -3330,10 +3414,10 @@
     ['ethics', 'ميثاقي المهني', () => '• الأمانة والعدل بين الطلاب.\n• حفظ خصوصية الطلاب وكرامتهم.\n• القدوة الحسنة.\n• التطوير المهني المستمر.\n• التعاون مع الأسرة وزملاء المهنة.']
   ];
   const prof = () => safeParse(getState(K_PROF), {});
-  const curDist = () => (prof().ex_scope && (scopes().find(x => x.name === prof().ex_scope) || {}).dist) || Object.values(myDists())[0];
+  const curDist = () => (prof().ex_scope && (scopeByName(prof().ex_scope) || {}).dist) || Object.values(myDists())[0];
   const AUTO_FIELDS = {
     major: () => Array.from(new Set(mySubjects().map(x => x.replace(/[\s\d٠-٩\-]+$/, '')))).join('، '),
-    ex_grade: () => { const d = curDist(), m = d && taught(d); return (m && m.g !== '—' && m.g) || ''; },
+    ex_grade: () => { const d = curDist(), m = d && taught(d); return (m && m.g !== '—' && m.g) || (d && (d.path.split(' - ').find(x => /^(السنة|الصف|الأول|الثاني|الثالث)/.test(x)) || '')) || ''; },
     ex_term: () => { const d = curDist(); return d ? (d.semester === 1 ? 'الأول' : 'الثاني') : ''; }
   };
   const trackName = () => { const d = curDist(); return (d && d.path.split(' - ').find(x => /مسار/.test(x))) || ''; };
@@ -3540,7 +3624,38 @@
     }
     return it;
   }
-  const scopeNow = () => scopes().find(x => x.name === prof().ex_scope) || scopes()[0];
+  // نطاق باسمه؛ وقد يجمع أكثر من درس: «درس + درس»
+  function scopeByName(name) {
+    const list = scopes(), one = list.find(x => x.name === name);
+    if (one || !name) return one;
+    const parts = name.split(' + ').map(n => list.find(x => x.name === n)).filter(Boolean);
+    return parts.length ? { name, dist: parts[0].dist, targets: [].concat(...parts.map(x => x.targets)) } : undefined;
+  }
+  const scopeNow = () => scopeByName(prof().ex_scope) || scopes()[0];
+  function scopePicker(s, type) {
+    const v = prof(), all = scopes();
+    const done = (l) => v[qKey(type, l)] || (v['b|' + type + '|' + l] || []).length ? '✔ ' : '';
+    if (!MULTI(type)) {
+      const list = all.filter(x => type === 'الاختبار النهائي' ? x.kind === 'term' : x.kind === 'unit').map(x => x.name);
+      return '<select data-d="prof" data-k="ex_scope" style="' + s.inp + 'max-width:340px;"><option value="">' + (type === 'الاختبار النهائي' ? 'اختر الفصل الدراسي' : 'اختر الفصل من الكتاب') + '</option>' +
+        list.map(l => '<option value="' + escHtml(l) + '"' + (v.ex_scope === l ? ' selected' : '') + '>' + done(l) + escHtml(l) + '</option>').join('') + '</select>';
+    }
+    const chosen = new Set(String(v.ex_scope || '').split(' + '));
+    const box = (name, label, unit, bold) => '<label style="display:flex;gap:8px;align-items:center;padding:4px ' + (bold ? '0' : '18px') + ';font-size:12.5px;cursor:pointer;' + (bold ? 'font-weight:800;color:' + s.p.brandDark + ';' : '') + '"><input type="checkbox" data-lesson="' + escHtml(name) + '" data-unit="' + escHtml(unit) + '"' + (bold ? ' data-all="1"' : '') + ((bold ? all.some(x => x.kind === 'lesson' && x.unit === name) && all.filter(x => x.kind === 'lesson' && x.unit === name).every(x => chosen.has(x.name)) : chosen.has(name)) ? ' checked' : '') + '>' + escHtml(label) + '</label>';
+    const count = all.filter(x => x.kind === 'lesson' && chosen.has(x.name)).length;
+    return '<details data-pick-lessons style="flex:1 1 100%;' + s.card + 'margin:0;"' + (lessonsOpen ? ' open' : '') + '><summary style="cursor:pointer;font-size:12.5px;font-weight:800;">اختر درسًا أو أكثر' + (count ? ' — المحدد: ' + count : '') + '</summary><div style="max-height:260px;overflow:auto;margin-top:6px;">' +
+      all.filter(x => x.kind === 'unit').map(u => box(u.name, u.name, u.name, true) + all.filter(x => x.kind === 'lesson' && x.unit === u.name && x.dist === u.dist).map(l => box(l.name, l.label, u.name)).join('')).join('') + '</div></details>';
+  }
+  let lessonsOpen = false;
+  document.addEventListener('change', (e) => {
+    const c = e.target.closest && e.target.closest('#td-app input[data-lesson]'); if (!c) return;
+    const boxes = Array.from(c.closest('details').querySelectorAll('input[data-lesson]'));
+    if (c.dataset.all) boxes.filter(b => b.dataset.unit === c.dataset.unit).forEach(b => { b.checked = c.checked; });
+    else boxes.filter(b => b.dataset.all && b.dataset.unit === c.dataset.unit).forEach(b => { b.checked = false; });
+    const v = prof();
+    v.ex_scope = boxes.filter(b => b.checked && !b.dataset.all).map(b => b.dataset.lesson).join(' + ');
+    setState(K_PROF, JSON.stringify(v)); lessonsOpen = true; redraw();
+  });
   // يكمل ما ينقص أسئلة الورقة من إجابات ورسوم
   async function ensureDetails() {
     const list = picked(), need = list.filter(q => !q.d).map(q => q.id);
@@ -3564,18 +3679,18 @@
       const many = Object.keys(myDists()).length > 1 ? ' (' + d.name + ')' : '';
       [1, 2].forEach(n => {
         const units = n === 1 ? d.units.slice(0, d.split) : d.units.slice(d.split);
-        out.push({ name: 'الفصل الدراسي ' + (n === 1 ? 'الأول' : 'الثاني') + ' كاملًا' + many, dist: d, targets: units.flatMap(u => u.lessons.filter(l => !isExtra(l.title)).map(l => ({ unit: u, lesson: l }))) });
+        out.push({ kind: 'term', name: 'الفصل الدراسي ' + (n === 1 ? 'الأول' : 'الثاني') + ' كاملًا' + many, dist: d, targets: units.flatMap(u => u.lessons.filter(l => !isExtra(l.title)).map(l => ({ unit: u, lesson: l }))) });
       });
       d.units.forEach(u => {
-        out.push({ name: u.title + many, dist: d, targets: u.lessons.filter(l => !isExtra(l.title)).map(l => ({ unit: u, lesson: l })) });
-        u.lessons.forEach(l => out.push({ name: u.title + ' - ' + l.title + many, dist: d, targets: [{ unit: u, lesson: l }] }));
+        out.push({ kind: 'unit', name: u.title + many, dist: d, targets: u.lessons.filter(l => !isExtra(l.title)).map(l => ({ unit: u, lesson: l })) });
+        u.lessons.forEach(l => out.push({ kind: 'lesson', unit: u.title + many, label: l.title, name: u.title + ' - ' + l.title + many, dist: d, targets: [{ unit: u, lesson: l }] }));
       });
     });
     return out;
   }
   const bank = { scope: null, state: '', list: [], sel: new Set(), type: '', n: {} };
   async function searchBank() {
-    const sc = scopes().find(x => x.name === prof().ex_scope);
+    const sc = scopeByName(prof().ex_scope);
     if (!sc || !sc.targets.length) return showToast('اختر الدرس أو الفصل أولًا', 'warn');
     const name = sc.name; Object.assign(bank, { scope: name, state: 'loading', list: [], sel: new Set(), type: '', n: {} }); redraw();
     try {
@@ -3641,8 +3756,9 @@
   }
 
   // ---------- الاختبارات وأوراق العمل ----------
-  const EXAM_TYPES = ['ورقة عمل', 'اختبار قصير', 'اختبار فصل من الكتاب', 'اختبار فتري', 'اختبار شهري', 'اختبار نهائي'];
-  const examDefault = (type) => type === 'ورقة عمل' ? 'sheet' : type === 'اختبار نهائي' ? 'mirror' : 'simple';
+  const EXAM_TYPES = ['ورقة عمل', 'اختبار الفترة', 'اختبار الفصل', 'الاختبار النهائي'];
+  const MULTI = (type) => type === 'ورقة عمل' || type === 'اختبار الفترة';
+  const examDefault = (type) => type === 'ورقة عمل' ? 'sheet' : type === 'الاختبار النهائي' ? 'mirror' : 'simple';
   // لكل نوع ونطاق أسئلته المحفوظة
   const examType = () => EXAM_TYPES.includes(prof().ex_type) ? prof().ex_type : EXAM_TYPES[0];
   const qKey = (type, scope) => 'q|' + type + '|' + (scope || '');
@@ -3657,10 +3773,10 @@
     const inp = (k, ph, w) => '<input data-d="prof" data-k="' + k + '" placeholder="' + ph + '" value="' + escHtml(profVal(k) || '') + '" style="' + s.inp + 'width:' + w + ';">';
     body.innerHTML = '<div style="max-width:860px;margin:0 auto;">' + back(s, type === 'ورقة عمل' ? 'أوراق العمل' : 'الاختبارات') +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><select data-d="prof" data-k="ex_type" style="' + s.inp + '">' + EXAM_TYPES.map(t => '<option' + (type === t ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
-      '<select data-d="prof" data-k="ex_scope" style="' + s.inp + 'max-width:340px;"><option value="">اختر الدرس أو الفصل</option>' + lessons.map(l => '<option value="' + escHtml(l) + '"' + (v.ex_scope === l ? ' selected' : '') + '>' + (v[qKey(type, l)] || (v['b|' + type + '|' + l] || []).length ? '✔ ' : '') + escHtml(l) + '</option>').join('') + '</select></div>' +
+      scopePicker(s, type) + (MULTI(type) && v.ex_scope ? '<button data-d="qb-search" style="' + s.main + '">جلب أسئلة المحدد</button>' : '') + '</div>' +
       studio(s, 'exam', 'exam_' + type, examDefault(type)) +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' + inp('ex_grade', 'الصف', '110px') + inp('ex_time', 'الزمن', '90px') + inp('ex_marks', 'الدرجة الكلية', '110px') + inp('ex_term', 'الفصل الدراسي', '120px') + inp('year', 'العام الدراسي', '110px') + inp('region', 'إدارة التعليم', '160px') + inp('office', 'مكتب التعليم', '140px') + '</div>' + whoFields(s) +
-      (lessons.length ? bankPanel(s) : '<div style="' + s.card + 'font-size:12px;">ليتاح البحث في بنك الأسئلة' + (mySubjects().length ? ' في ' + escHtml(mySubjects().join('، ')) : '') + ': افتح حصة من مادتك بزر «تعديل» مرة واحدة.</div>') +
+      (lessons.length ? bankPanel(s) : '<div style="' + s.card + 'font-size:12px;">ليتاح البحث في بنك الأسئلة' + (mySubjects().length ? ' في ' + escHtml(mySubjects().join('، ')) : '') + ': تُقرأ موادك تلقائيًا عند دخولك المدرسة. <button data-d="sync" style="' + s.btn + '">مزامنة الآن</button></div>' + schoolBar()) +
       '<div style="font-size:12px;font-weight:800;margin-bottom:4px;">أسئلة من عندك (اختياري)</div>' +
       '<textarea data-d="prof" data-k="' + escHtml(qKey(type, v.ex_scope)) + '" rows="8" placeholder="اكتب أو الصق أسئلتك هكذا:&#10;ما قيمة 3 + 4 ؟ (2)&#10;- 6&#10;* 7&#10;- 8&#10;&#10;برهن أن مجموع زوايا المثلث 180 درجة. (5)" style="' + s.inp + 'width:100%;box-sizing:border-box;line-height:1.9;">' + escHtml(questions()) + '</textarea>' +
       '<div style="font-size:11px;color:' + s.p.muted + ';margin:6px 0;">درجة السؤال بين قوسين في آخر سطره. وضع * قبل الإجابة الصحيحة، فتظهر في نموذج الإجابة وحده. وتُحفظ أسئلة كل درس على حدة.</div>' +
@@ -3788,7 +3904,7 @@
     if (act === 'qb-n') { bank.n[el.dataset.t] = el.value; return; }
     if (act === 'qb-type') { bank.type = el.value; return redraw(); }
     if (act === 'qb-mark') { const list = picked(); list[Number(el.dataset.i)].mark = Number(el.value) || 0; savePicked(list); return; }
-    if (act === 'prof') { if (el.tagName === 'SELECT') { const v = prof(); v[el.dataset.k] = el.value; setState(K_PROF, JSON.stringify(v)); redraw(); if (el.dataset.k === 'ex_scope' && el.value) searchBank(); } return; }
+    if (act === 'prof') { if (el.tagName === 'SELECT') { const v = prof(); v[el.dataset.k] = el.value; if (el.dataset.k === 'ex_type') { v.ex_scope = ''; lessonsOpen = true; } setState(K_PROF, JSON.stringify(v)); redraw(); if (el.dataset.k === 'ex_scope' && el.value) searchBank(); } return; }
     if (act === 'color') { const k = el.dataset.kind, t = theme(k); setLook('t_' + k, { c1: t.c1, c2: t.c2, [el.dataset.c]: el.value }); return redraw(); }
     if (act === 'font') { setState('td_v5_font', el.value); screenFont(); return redraw(); }
     if (act === 'perRow') { setState('td_v5_perrow', el.value); return redraw(); }
@@ -3813,6 +3929,7 @@
     const act = el.dataset.d;
     if (act.startsWith('qb-')) return bankClick(el);
     if (act === 'go') return goService(el.dataset.to);
+    if (act === 'sync') return autoSync(true);
     if (act === 'ex-print') return examPrint(!!el.dataset.key);
     if (act === 'ex-view') return previewExam();
     if (act === 'model') { setLook('m_' + el.dataset.key, el.dataset.m); return redraw(); }
@@ -4436,7 +4553,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '10.6', source: scanSource, url: location.pathname,
+      version: '10.7', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -4446,7 +4563,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة (Ctrl+V) ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 10.6'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر (Ctrl+V):\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 10.7'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر (Ctrl+V):\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -4584,6 +4701,9 @@
           '<select id="td-cfg-addon" style="' + inpCss + '">' +
             ['enrichment', 'homework', 'activity', 'test', 'none'].map(k => '<option value="' + k + '" ' + (c.defaultAddon === k ? 'selected' : '') + '>' + ADDON_LABEL[k] + '</option>').join('') +
           '</select></div>' +
+        '<div><label style="display:block;font-size:12px;font-weight:700;color:' + p.text + ';margin-bottom:4px;">ويُرفق معه أيضًا (أول جاهز)</label><div style="display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;color:' + p.text + ';">' +
+          ['enrichment', 'homework', 'activity', 'test'].map(k => '<label style="display:flex;gap:4px;align-items:center;"><input type="checkbox" data-addon="' + k + '"' + ((c.extraAddons || []).includes(k) ? ' checked' : '') + '>' + ADDON_LABEL[k] + '</label>').join('') +
+        '</div></div>' +
         '<div><label style="display:block;font-size:12px;font-weight:700;color:' + p.text + ';margin-bottom:4px;">طريقة اختيار الدرس</label>' +
           '<select id="td-cfg-lessonmode" style="' + inpCss + '">' +
             '<option value="sequential" ' + (c.lessonMode === 'sequential' ? 'selected' : '') + '>تسلسلي (الدرس التالي)</option>' +
@@ -4667,8 +4787,8 @@
       btn.style.background = act ? p.brand : 'transparent';
       btn.style.color = act ? '#fff' : p.muted;
     });
-    if (activeTab === 'schedule') renderScheduleTab(body);
-    else if (activeTab === 'hub') renderHub(body);
+    if (activeTab === 'schedule') { renderScheduleTab(body); body.insertAdjacentHTML('afterbegin', schoolBar()); }
+    else if (activeTab === 'hub') { renderHub(body); body.insertAdjacentHTML('afterbegin', schoolBar()); }
     else if (activeTab === 'exam') renderExam(body);
     else if (activeTab === 'perf') renderPerf(body);
     else if (activeTab === 'remedial' || activeTab === 'nafs') renderPlanTab(body, activeTab);
@@ -4723,7 +4843,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 10.6</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 10.7</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
@@ -4856,6 +4976,7 @@
           autoSaveTemplate: document.getElementById('td-cfg-autosave').checked,
           objectivesCount: Number(document.getElementById('td-cfg-objn').value) || 0,
           lateReasonDefault: document.getElementById('td-cfg-late').value,
+          extraAddons: Array.from(document.querySelectorAll('#td-app input[data-addon]:checked')).map(x => x.dataset.addon),
           autoOpenSchedule: document.getElementById('td-cfg-autoopen').checked
         });
         saveCfg(next);
@@ -4887,6 +5008,7 @@
       mt = setTimeout(() => { mt = null; try { if (!getAct()) autoSyncTick(true); } catch (e) {} }, 700);
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
   } catch (e) {}
+  let ticks = 0;
   setInterval(() => {
     try {
       buildUI();
@@ -4895,10 +5017,10 @@
       if (!getAct()) autoSyncTick();
       actionTick();
       if (getAct()) return;
-      attendanceTick();
+      if (++ticks % 3 === 0) attendanceTick();
       handleLessonPrepFlow();
     } catch (e) {}
-  }, 950);
+  }, 350);
   dropSnap();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
