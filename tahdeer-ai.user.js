@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      10.4
+// @version      10.5
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -1161,7 +1161,9 @@
       if (mode === 'first') return opts[0];
       if (mode === 'sequential') {
         const q = seqGet(ctx.pathKey, slot);
-        return opts.find(o => !q.done.includes(nrm(o.text))) || opts[opts.length - 1];
+        // انتهت كل الوحدات: نبقى على وحدة آخر درس حُضّر
+        const lu = hist.lastUnit ? nrm(hist.lastUnit) : '';
+        return opts.find(o => !q.done.includes(nrm(o.text))) || opts.find(o => nrm(o.text) === lu) || opts[opts.length - 1];
       }
       const done = new Set(hist.unitDone || []);
       const notDone = opts.filter(o => !done.has(nrm(o.text)));
@@ -1180,7 +1182,9 @@
       if (mode === 'first') return opts[0];
       if (mode === 'sequential') {
         const q = seqGet(ctx.pathKey, slot), u = nrm(ctx.unit || '');
-        return opts.find(o => (q.count[u + '>' + nrm(o.text)] || q.count[nrm(o.text)] || 0) < perLesson()) || opts[opts.length - 1];
+        // انتهت الدروس: يُعاد آخر درس حُضّر
+        const ll = hist.lastLesson ? nrm(hist.lastLesson) : '';
+        return opts.find(o => (q.count[u + '>' + nrm(o.text)] || q.count[nrm(o.text)] || 0) < perLesson()) || opts.find(o => nrm(o.text) === ll) || opts.filter(o => !isExtra(o.text)).pop() || opts[opts.length - 1];
       }
       const used = (hist.units && hist.units[nrm(ctx.unit || '')]) || [];
       if (mode === 'same' && hist.lastLesson) {
@@ -2876,13 +2880,22 @@
     const weeks = teachingWeeks(dist.terms[dist.semester]), per = perWeekOf(dist);
     weeks.forEach(w => { w.cap = Math.round(per * w.days / 5); });
     const total = weeks.reduce((a, w) => a + w.cap, 0);
-    // الحصص الزائدة تذهب للأطول: الأكبر نسبةً بين صفحاته وحصصه
-    const core = items.filter(i => !i.extra);
-    for (let left = total - items.length; left > 0 && core.length; left--) core.reduce((b, i) => (i.pages / i.n > b.pages / b.n ? i : b)).n++;
-    items.forEach(i => { i.n = Math.max(1, i.n + (dist.extra[i.id] || 0)); });
+    const fix = dist.fix || {}, mode = Number(dist.mode) || 0;
+    items.forEach(i => { if (fix[i.id]) i.n = fix[i.id]; else if (mode && !i.extra) i.n = mode; });
+    // تلقائيًا: الحصص الزائدة تذهب للأطول (الأكبر نسبةً بين صفحاته وحصصه)، ولا تمس ما حدده المعلم
+    const core = items.filter(i => !i.extra && !fix[i.id]);
+    for (let left = mode ? 0 : total - items.reduce((a, i) => a + i.n, 0); left > 0; left--) {
+      const open = core.filter(i => i.n < 3); if (!open.length) break;
+      open.reduce((b, i) => (i.pages / i.n > b.pages / b.n ? i : b)).n++;
+    }
+    items.forEach(i => { if (!fix[i.id]) i.n = Math.max(1, i.n + (dist.extra[i.id] || 0)); });
     const seq = []; items.forEach((it, k) => { for (let j = 0; j < it.n; j++) seq.push(k); });
-    return { items, weeks, total, seq, per };
+    // ما يبقى من الحصص بعد انتهاء الدروس يُعاد فيه آخر درس
+    const last = lastLesson(items), planned = seq.length;
+    while (last >= 0 && seq.length < total) { seq.push(last); items[last].again = (items[last].again || 0) + 1; }
+    return { items, weeks, total, seq, per, planned };
   }
+  const lastLesson = (items) => { for (let i = items.length - 1; i >= 0; i--) if (!items[i].extra && !/اختبار|مراجعة|دليل الدراسة/.test(items[i].lesson)) return i; return items.length - 1; };
   // الدرس المستحق لهذه الحصة حسب التوزيع المعتمد
   function distTarget(slot, pathKey, weekKey) {
     const dist = getDists()[pathKey];
@@ -2893,8 +2906,9 @@
     const hit = done.find(x => x.k === weekKey + '|' + slot.id);
     const after = dist.start[sk] === '' ? 0 : plan.seq.lastIndexOf(plan.items.findIndex(i => String(i.id) === String(dist.start[sk]))) + 1;
     const pos = hit ? hit.pos : after + done.length;
-    if (pos >= plan.seq.length) return { error: 'انتهت دروس الفصل الدراسي في التوزيع (' + sk + ')' };
-    const it = plan.items[plan.seq[pos]];
+    // بعد آخر حصة في التوزيع يستمر التحضير على آخر درس
+    const it = plan.items[pos < plan.seq.length ? plan.seq[pos] : lastLesson(plan.items)];
+    if (!it) return { error: 'لا توجد دروس في التوزيع (' + sk + ')' };
     return { unit: it.unit, lesson: it.lesson, pos };
   }
   function distRecord(run) {
@@ -3078,8 +3092,8 @@
       const range = shortH(d) + ' - ' + shortH(thu);
       if (!w) { out.push({ range, holiday: true }); continue; }
       const cell = () => {
-        const it = plan.items[plan.seq[pos]];
-        if (!it) return { t: 'مراجعة', c: '#f1f5f9' };
+        const it = plan.items[pos < plan.seq.length ? plan.seq[pos] : lastLesson(plan.items)];
+        if (!it) return { t: '', c: '#fff' };
         pos++;
         return { t: it.lesson, c: it.extra ? '#f1f5f9' : UNIT_COLORS[units.indexOf(it.unit) % UNIT_COLORS.length] };
       };
@@ -3182,6 +3196,7 @@
         lbl('أسابيع في الصف', '<select data-d="perRow" style="' + s.inp + '"><option value="4">4</option><option value="2"' + (perRow() === 2 ? ' selected' : '') + '>2</option></select>') +
         '<select data-d="semester" style="' + s.inp + '"><option value="1"' + (dist.semester === 1 ? ' selected' : '') + '>الفصل الأول</option><option value="2"' + (dist.semester === 2 ? ' selected' : '') + '>الفصل الثاني</option></select>' +
         lbl('وحدات الفصل الأول', '<input data-d="split" type="number" min="1" max="' + dist.units.length + '" value="' + dist.split + '" style="' + s.inp + 'width:80px;">') +
+        lbl('حصص كل درس', '<select data-d="mode" style="' + s.inp + '">' + [[0, 'تلقائي: 1–3 حسب طول الدرس'], [1, 'حصة'], [2, 'حصتان'], [3, '3 حصص']].map(m => '<option value="' + m[0] + '"' + ((Number(dist.mode) || 0) === m[0] ? ' selected' : '') + '>' + m[1] + '</option>').join('') + '</select>') +
         lbl('حصص الأسبوع', '<input data-d="perWeek" type="number" min="1" max="12" value="' + plan.per + '" style="' + s.inp + 'width:70px;">') + '</div>' +
       studio(s, 'dist') +
       '<details style="' + s.card + '"><summary style="cursor:pointer;font-size:12px;font-weight:700;">التقويم (راجعه قبل الاعتماد)</summary><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">' +
@@ -3189,9 +3204,10 @@
         lbl('الإجازات (سطر لكل فترة)', '<textarea data-d="off" rows="3" dir="ltr" style="' + s.inp + 'width:230px;">' + escHtml(term.off) + '</textarea>') + '</div></details>' +
       (secs ? '<div style="' + s.card + 'display:flex;gap:10px;flex-wrap:wrap;">' + secs + '</div>' : '') +
       (dist.sure ? '' : '<div style="' + s.card + 'border-color:#f59e0b;font-size:12px;">تعذّر الجزم بترتيب الوحدات. رتّبها بزر ▲ قبل الاعتماد.</div>') +
-      '<div style="font-size:12px;color:' + (plan.seq.length > plan.total ? s.p.red : s.p.muted) + ';">' + plan.weeks.length + ' أسبوعًا · ' + plan.total + ' حصة متاحة · ' + plan.seq.length + ' موزعة</div>' +
+      '<div style="font-size:12px;color:' + (plan.seq.length > plan.total ? s.p.red : s.p.muted) + ';">' + plan.weeks.length + ' أسبوعًا · ' + plan.total + ' حصة متاحة · ' + plan.items.length + ' درسًا' +
+        (plan.planned > plan.total ? ' · الدروس تحتاج ' + plan.planned + ' حصة، فقلّل حصص بعضها' : plan.seq.length > plan.planned ? ' · يُعاد «' + escHtml(plan.items[lastLesson(plan.items)].lesson) + '» في ' + (plan.seq.length - plan.planned) + ' حصة متبقية' : '') + '</div>' +
       '<div style="text-align:center;font-weight:800;margin:10px 0;">' + planTitle(dist) + '</div><div style="overflow-x:auto;"><div style="font-family:' + fontCss() + ';min-width:' + (perRow() === 2 ? 520 : 900) + 'px;">' + gridHtml(dist) + '</div></div>' +
-      block(s, 'تعديل عدد حصص كل درس', rows) +
+      block(s, 'تعديل عدد حصص كل درس (بحسب أهدافه وطوله)', '<div style="font-size:11px;color:' + s.p.muted + ';">ما تعدّله يثبت، وتعيد الأداة توزيع الباقي على بقية الدروس.</div>' + rows) +
       '<div style="margin:14px 0 8px;">' + whoFields(s) + '</div>' +
       actbar(s, '<button data-d="approve" style="' + s.main + '">' + (dist.approved ? '✔ معتمد — إلغاء الاعتماد' : 'اعتماد التوزيع') + '</button><button data-d="print" style="' + s.btn + '">تحميل PDF</button>') + '</div>';
   }
@@ -3712,6 +3728,7 @@
     const all = getDists(), dist = all[distPick]; if (!dist) return;
     if (act === 'semester') { dist.semester = Number(el.value); dist.approved = false; dist.start = {}; dist.done = {}; }
     else if (act === 'split') { dist.split = Math.min(dist.units.length, Math.max(1, Number(el.value) || 1)); dist.approved = false; }
+    else if (act === 'mode') { dist.mode = Number(el.value); dist.fix = {}; dist.extra = {}; }
     else if (act === 'perWeek') dist.perWeek = Math.max(1, Number(el.value) || 1);
     else if (act === 'from' || act === 'to' || act === 'off') dist.terms[dist.semester][act] = el.value;
     else if (act === 'start') { const sk = el.dataset.sec; if (el.value === 'none') delete dist.start[sk]; else dist.start[sk] = el.value; dist.done[sk] = []; }
@@ -3735,7 +3752,8 @@
     if (act === 'more' || act === 'less') {
       const it = planOf(dist).items.find(i => String(i.id) === el.dataset.id);
       if (act === 'less' && it && it.n <= 1) return;
-      dist.extra[el.dataset.id] = (dist.extra[el.dataset.id] || 0) + (act === 'more' ? 1 : -1);
+      (dist.fix = dist.fix || {})[el.dataset.id] = it.n + (act === 'more' ? 1 : -1);
+      delete dist.extra[el.dataset.id];
     } else if (act === 'up') {
       const i = dist.units.findIndex(u => u.title === el.dataset.u); if (i > 0) dist.units.splice(i - 1, 2, dist.units[i], dist.units[i - 1]);
     } else if (act === 'approve') {
@@ -4206,7 +4224,7 @@
         if (bad.length) {
           saveAttDiag(after[0], 'verify ' + bad.length + '/' + a.students.length);
           setAtt(null); renderAttPanel();
-          showToast('لم يتم الحفظ: تعذّر تحديد حالة ' + bad.length + ' طالب. حضّرهم يدوياً الآن، ثم انسخ «تشخيص» وأرسله للمطوّر.', 'error');
+          showToast('لم يتم الحفظ: تعذّر تحديد حالة ' + bad.length + ' طالب. حضّرهم يدوياً الآن، ثم أرسل التشخيص من «الإعدادات» إلى الدعم الفني.', 'error');
           return;
         }
         saveAttDiag(after[0], 'before-save');
@@ -4330,21 +4348,35 @@
 
   const dayIdx = (s) => Math.max(0, WEEK_DAYS.findIndex(d => d.key === s.dayName));
   function isHolidaySlot(s) { try { return resolveCurriculumMatch(s, getWeekDatesMap(currentWeekOffset)[s.dayName], getCfg()).reason === 'holiday'; } catch (e) { return false; } }
-  function copyDiagnostics() {
+  const SUPPORT_EMAIL = 'althagafi993@gmail.com';
+  function supportCard() {
+    const p = palette(), b = 'border:1px solid ' + p.brand + ';border-radius:8px;padding:8px 16px;font-size:12.5px;font-weight:800;cursor:pointer;';
+    return '<div style="border:1px solid ' + p.borderSoft + ';border-radius:12px;padding:12px;margin-top:14px;color:' + p.text + ';">' +
+      '<div style="font-weight:800;font-size:13.5px;margin-bottom:4px;">الدعم الفني</div>' +
+      '<div style="font-size:12px;line-height:1.9;color:' + p.muted + ';">إذا ظهر لك خطأ أثناء التحضير فاضغط «إرسال التشخيص» وأنت في الصفحة التي ظهر فيها. التشخيص وصف تقني للصفحة: رقم الإصدار، وحالة الحصص في الجدول، وأجزاء من شكل الصفحة، ليعرف فريق الدعم سبب الخطأ. يُنسخ تلقائيًا، ثم تلصقه في الرسالة (Ctrl+V) وتكتب ما حدث. راجعه قبل الإرسال.</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><button type="button" data-action="diag" data-via="gmail" style="' + b + 'background:' + p.brand + ';color:#fff;">إرسال التشخيص عبر Gmail</button>' +
+      '<button type="button" data-action="diag" data-via="mail" style="' + b + 'background:' + p.surface + ';color:' + p.brandDark + ';">برنامج بريد آخر</button></div>' +
+      '<div style="font-size:11.5px;margin-top:6px;color:' + p.muted + ';" dir="ltr">' + SUPPORT_EMAIL + '</div></div>';
+  }
+  function copyDiagnostics(via) {
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '5.5', source: scanSource, url: location.pathname,
+      version: '10.5', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
       iconVotes: (g || []).slice(0, 3).map(x => iconVotes(x.box)),
       sampleHtml: g && g[0] ? String(g[0].box.outerHTML || '').slice(0, 1800) : ''
     };
-    const text = JSON.stringify(info, null, 1);
-    const done = () => showToast('تم نسخ بيانات التشخيص — الصقها في المحادثة');
-    try { navigator.clipboard.writeText(text).then(done, () => { throw 0; }); }
-    catch (e) { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); }
+    // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
+    const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
+    const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة (Ctrl+V) ثم أرسلها');
+    const subject = encodeURIComponent('دعم التحضير الذكي 10.5'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر (Ctrl+V):\n');
+    const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
+    const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
+    if (via) open();
   }
   function renderScheduleTab(bodyEl) {
     const p = palette();
@@ -4422,17 +4454,14 @@
         '</div>' +
         '<div style="font-size:12px;color:' + p.muted + ';text-align:center;">المنجز: <strong style="color:' + p.text + ';">' + prepared + ' / ' + total + '</strong><div style="font-size:11px;margin-top:2px;"><span style="color:' + p.ok + ';">محضّرة ' + prepared + '</span> · <span style="color:' + p.brandDark + ';">قابلة للتحضير ' + liveSlots.filter(x => x.status === 'pending').length + '</span> · <span style="color:#c2410c;">غير قابلة ' + liveSlots.filter(x => x.status === 'missed').length + '</span></div></div>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-          '<button data-action="select-unprepared" type="button" style="' + smallBtn + '">تحديد القابلة للتحضير</button>' +
-          '<select id="td-per" title="عدد الحصص لكل درس" style="padding:7px;border-radius:8px;">' +
+          (Object.values(getDists()).some(d => d.approved) ? '' : '<select id="td-per" title="عدد الحصص لكل درس" style="padding:7px;border-radius:8px;">' +
           [1, 2, 3].map(n => '<option value="' + n + '"' + (perLesson() === n ? ' selected' : '') + '>' + ['حصة', 'حصتان', '3 حصص'][n - 1] + ' لكل درس</option>').join('') +
-        '</select>' +
+        '</select>') +
         '<button data-action="auto-toggle" type="button" role="switch" aria-checked="' + autoOn() + '" style="' + smallBtn + 'display:flex;align-items:center;gap:6px;">' +
           '<span>التحضير التلقائي</span><span dir="ltr" style="width:34px;height:18px;border-radius:99px;position:relative;background:' + (autoOn() ? p.ok : '#cbd5e1') + ';"><span style="position:absolute;top:2px;left:' + (autoOn() ? '18px' : '2px') + ';width:14px;height:14px;border-radius:50%;background:#fff;"></span></span></button>' +
         '<button data-action="ics" type="button" style="' + smallBtn + '">' + (getState('td_v5_ics_sig') && getState('td_v5_ics_sig') !== slotsSig() ? 'تنبيهات الحصص ●' : 'تنبيهات الحصص') + '</button>' +
         '<button data-action="prepare-all" type="button" style="background:' + p.ok + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">تحضير كل القابلة (' + liveSlots.filter(x => x.status === 'pending').length + ')</button>' +
-          '<button data-action="batch-run" type="button" style="background:' + (selected.size ? p.brand : p.border) + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">تحضير المحدد (' + selected.size + ')</button>' +
-          '<button data-action="diag" type="button" title="نسخ بيانات تشخيصية لإرسالها للمطوّر" style="' + smallBtn + '">تشخيص</button>' +
-          '<button data-action="student-reports" type="button" style="border:1px solid ' + p.brand + ';background:' + p.surfaceSoft + ';color:' + p.brandDark + ';border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">تقارير الطلاب</button>' +
+          (!selected.size ? '' : '<button data-action="batch-run" type="button" style="background:' + (selected.size ? p.brand : p.border) + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">تحضير المحدد (' + selected.size + ')</button>') +
           '<button data-action="sync-schedule" type="button" style="border:1px solid ' + p.brand + ';background:' + p.surfaceSoft + ';color:' + p.brandDark + ';border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">تحديث الجدول</button>' +
         '</div>' +
       '</div>' +
@@ -4575,6 +4604,7 @@
     else if (activeTab === 'log') renderLogTab(body);
     else {
       renderSettingsTab(body);
+      body.insertAdjacentHTML('beforeend', supportCard());
       if (!body.querySelector('[data-tab]')) body.insertAdjacentHTML('afterbegin', '<div style="display:flex;gap:8px;margin-bottom:10px;"><button data-tab="templates" type="button" style="' + ui().btn + '">القوالب</button><button data-tab="log" type="button" style="' + ui().btn + '">السجل</button></div>');
     }
     renderRunBanner();
@@ -4619,7 +4649,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 10.4</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 10.5</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
@@ -4703,7 +4733,7 @@
         startSlotPreparation(ids[0], null);
       }
       else if (act === 'student-reports') { studentReports(); }
-      else if (act === 'diag') { copyDiagnostics(); }
+      else if (act === 'diag') { copyDiagnostics(el.dataset.via); }
       else if (act === 'batch-run') {
         const ids = getSelectedIds();
         if (!ids.length) { showToast('حدد حصة واحدة على الأقل', 'warn'); return; }
