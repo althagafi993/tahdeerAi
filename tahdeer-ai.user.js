@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      8.3
+// @version      9.1
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -457,7 +457,7 @@
     return Array.isArray(saved) ? saved : [];
   }
   function pushLog(entry) {
-    const list = [entry].concat(getLog()).slice(0, 120);
+    const list = [entry].concat(getLog()).slice(0, 600);
     setState(K_LOG, JSON.stringify(list));
   }
 
@@ -1178,6 +1178,10 @@
     await waitFor(() => ddCandidates().length || radioItems().length, 12000);
     await sleep(cfg.stepDelayMs || 300);
 
+    // المسار قد يأتي محدداً مسبقاً في الصفحة
+    const pre = document.querySelector('#SelectedUnitId');
+    if (pre && pre.value) ctx.pathKey = nrm(((pre.options[pre.selectedIndex] || {}).textContent || '').trim());
+    await captureTree(false).catch(() => {});
     let idx = 0, fails = 0;
     for (let n = 0; n < 12; n++) {
       guard();
@@ -1187,7 +1191,19 @@
       const kind = kindOfCaption(captionOf(d), idx);
       if (kind === 'unit' || kind === 'lesson') setStep(2);
       engineSay(kind === 'path' ? 'اختيار المسار التعليمي…' : kind === 'unit' ? 'اختيار الوحدة…' : 'اختيار الدرس…');
-      const res = await openAndPick(d, (opts) => chooseFor(kind, opts, slot, ctx, cfg, tpl, curMatch));
+      let target = null, missed = false;
+      if (slot && (kind === 'unit' || kind === 'lesson')) {
+        target = distTarget(slot, ctx.pathKey, run.weekKey || currentWeekKey());
+        if (target && target.error) { abortRun(target.error, 'warn', true); return; }
+      }
+      const res = await openAndPick(d, (opts) => {
+        if (!target) return chooseFor(kind, opts, slot, ctx, cfg, tpl, curMatch);
+        const want = nrm(kind === 'unit' ? target.unit : target.lesson);
+        const hit = opts.find(o => nrm(o.text) === want);
+        if (hit) { ctx.distPos = target.pos; return hit; }
+        missed = true; return null;
+      });
+      if (missed) { abortRun('لم أجد «' + (kind === 'unit' ? target.unit : target.lesson) + '» في قائمة مدرستي. راجع التوزيع.', 'error', true); return; }
       idx++;
       if (!res.text) { if (++fails >= 3) break; continue; }
       ctx[kind] = res.text;
@@ -1226,6 +1242,12 @@
   };
 
   async function ensureContent(run) {
+    // المنصة ترفض الحفظ دون محتوى رقمي واحد على الأقل
+    const digital = Array.from(document.querySelectorAll('input[type="checkbox"][name="activities"],input[type="checkbox"][id^="chkbox_"]')).filter(c => !inApp(c));
+    if (digital.length) {
+      if (!digital.some(c => c.checked)) { try { digital[0].click(); } catch (e) {} await sleep(200); }
+      return;
+    }
     const heads = getHeads();
     const h = heads.find(x => x.key === 'content');
     if (!h) return;
@@ -1284,7 +1306,8 @@
     const mode = ASSIGN_BTN[wanted] ? wanted : 'enrichment';
     if (currentBank()) return false; // لا نضغط «إضافة إثراء» داخل البنك
     setStep(5);
-    const order = [mode, 'enrichment', 'homework', 'activity', 'test'].filter((v, i, a) => v !== 'none' && a.indexOf(v) === i);
+    const extra = !!(run.wantHomework && run.enrichDone); // الإثراء الجديد أُضيف للدرس
+    const order = extra ? ['homework'] : [mode, 'enrichment', 'homework', 'activity', 'test'].filter((v, i, a) => v !== 'none' && a.indexOf(v) === i);
     for (const type of order) {
       const tried = (getRun() || run).tried || [];
       if (tried.includes(type)) continue;
@@ -1313,7 +1336,7 @@
         return false;
       }
     }
-    return false;
+    return extra; // الإثراء مضاف، فلا يتوقف التحضير إن تعذّر الواجب
   }
 
   function showPreviewBar(run, onConfirm, onSaveTpl, onCancel) {
@@ -1441,20 +1464,121 @@
     const leaf = all.find(el => !all.some(o => o !== el && el.contains(o)));
     return leaf ? (leaf.closest('button,a,[role="button"],.btn') || leaf) : null;
   }
+  const IEN_URL = 'https://www.ien.edu.sa/Home/Dashbord#/';
+  const HOMEWORK_TEXT = 'حل تمارين الدرس';
+  const CREATE_BTN = { enrichment: ASSIGN_BTN.enrichment, homework: ASSIGN_BTN.homework };
+  // نموذج «إضافة إثراء/واجب» يظهر داخل إطار من نفس الموقع
+  function addForm() {
+    const docs = [{ d: document, w: window, f: null }];
+    for (const f of document.querySelectorAll('iframe')) {
+      try { if (!inApp(f) && f.offsetWidth > 300 && f.contentDocument) docs.push({ d: f.contentDocument, w: f.contentWindow, f }); } catch (e) {}
+    }
+    return docs.find(x => x.d.querySelector('#Name') && (x.d.querySelector('#btnSave') || x.d.querySelector('#saveButton')) && (x.d.querySelector('#ActivityType') || x.d.querySelector('#AssignmentType2'))) || null;
+  }
+  function formSet(x, sel, val) {
+    const e = x.d.querySelector(sel);
+    if (!e) return false;
+    if (x.w.jQuery) x.w.jQuery(e).val(val).trigger('input').trigger('change').trigger('blur');
+    else {
+      if (Array.isArray(val)) Array.from(e.options).forEach(o => { o.selected = val.includes(o.value); });
+      else e.value = val;
+      ['input', 'change', 'blur'].forEach(t => e.dispatchEvent(new x.w.Event(t, { bubbles: true })));
+    }
+    return true;
+  }
+  async function createInBank(kind, run) {
+    const cfg = getCfg();
+    const tpl = getActiveTemplate(run);
+    const lesson = (run.ctx && run.ctx.lesson) || '';
+    const add = findBtn(CREATE_BTN[kind]);
+    if (!add || !lesson) return null;
+    engineSay(kind === 'enrichment' ? 'لا يوجد إثراء للدرس — جاري إنشاء إثراء برابط منصة عين…' : 'لا يوجد واجب للدرس — جاري إنشاء «' + HOMEWORK_TEXT + '»…');
+    hardClick(add);
+    const x = await waitFor(() => addForm(), 25000, 300);
+    if (!x) return null;
+    await sleep(1200);
+    let name;
+    if (kind === 'enrichment') {
+      name = ('إثراء درس ' + lesson + ' - منصة عين').slice(0, 100);
+      const list = x.d.querySelector('#LessonsGoalsList');
+      if (list) {
+        const group = await waitFor(() => Array.from(list.querySelectorAll('optgroup')).find(g => nrm(g.label).endsWith(nrm(lesson))), 10000, 300);
+        if (!group) return null;
+        formSet(x, '#LessonsGoalsList', Array.from(group.querySelectorAll('option')).slice(0, 2).map(o => o.value));
+      }
+      formSet(x, '#ActivityType', '1');
+      await sleep(600);
+      formSet(x, '#Name', name);
+      formSet(x, '#Description', 'رابط منصة عين التعليمية لدعم تعلم الدرس');
+      if (!formSet(x, '#Link', (tpl && tpl.enrichmentUrl) || cfg.customEnrichmentUrl || IEN_URL)) return null;
+    } else {
+      name = HOMEWORK_TEXT;
+      const ext = x.d.querySelector('#AssignmentType2');
+      if (!ext) return null;
+      ext.click();
+      await sleep(900);
+      formSet(x, '#Name', name);
+      formSet(x, '#Description', HOMEWORK_TEXT);
+      const outside = Array.from(x.d.querySelectorAll('input[name="SolvingType"]')).find(i => i.value === '3');
+      if (!outside) return null;
+      outside.click();
+      formSet(x, '#Grade', '1');
+    }
+    await sleep(500);
+    const save = x.d.querySelector('#btnSave') || x.d.querySelector('#saveButton');
+    hardClick(save);
+    const closed = await waitFor(() => !addForm(), 20000, 300);
+    if (!closed) {
+      const close = findBtn(['إغلاق', 'إلغاء', '×']) || document.querySelector('.modal.show .close,.modal.show .btn-close');
+      if (close) hardClick(close);
+      return null;
+    }
+    await sleep(2500);
+    return name;
+  }
+  // زر الاختيار الخاص بالعنصر الذي أنشأناه
+  function pickNamed(name) {
+    const btns = Array.from(document.querySelectorAll('button,a,.btn')).filter(b => !inApp(b) && isVisible(b) && /^(اختر|اختيار)/.test(nrm(getControlLabel(b))));
+    return btns.find(b => {
+      let r = b;
+      for (let i = 0; i < 6 && r.parentElement; i++) {
+        r = r.parentElement;
+        if (txt(r).includes(name)) return btns.filter(o => r.contains(o)).length === 1;
+      }
+      return false;
+    }) || null;
+  }
   async function runBankPage(run) {
+    const kind = currentBank();
     setStep(5);
     engineSay('اختيار أول عنصر من البنك…');
-    let btn = await waitFor(() => bankPickBtn(), 20000, 200);
+    const mine = ((run.created || {})[kind]) || null;
+    let btn = await waitFor(() => bankPickBtn(), 15000, 200);
     if (!btn) {
       const search = findBtn(['بحث']);
-      if (search) { hardClick(search); btn = await waitFor(() => bankPickBtn(), 15000, 200); }
+      if (search) { hardClick(search); btn = await waitFor(() => bankPickBtn(), 12000, 200); }
     }
+    if (btn && mine) btn = pickNamed(mine) || btn;
     const goBack = async () => {
       const back = findBtn(['عودة']);
       if (back) hardClick(back);
       await waitFor(() => !currentBank(), 8000);
     };
     patchRun({ step2Runs: 0 });
+    if (!btn && CREATE_BTN[kind] && !mine) {
+      const name = await createInBank(kind, getRun() || run);
+      if (name) {
+        const now = getRun() || run;
+        patchRun({
+          created: Object.assign({}, now.created, { [kind]: name }),
+          tried: (now.tried || []).filter(t => t !== kind),
+          assignDone: false,
+          wantHomework: kind === 'homework' ? now.wantHomework : (now.wantHomework === false ? false : true)
+        });
+        await goBack(); // القائمة لا تتحدث إلا بإعادة فتحها
+        return;
+      }
+    }
     if (!btn) { engineSay('لا يوجد عنصر في هذا البنك — الانتقال للخيار التالي'); await goBack(); return; }
     // يُسجَّل قبل الضغط لأن الصفحة قد تنتقل فوراً
     patchRun({ assignDone: true });
@@ -1464,11 +1588,19 @@
     const left = await waitFor(() => {
       if (!currentBank() && isLessonPrepStep2()) return true;
       const m = !confirmed && findTopModal();
-      const yes = m && findBtn(['نعم', 'موافق', 'تأكيد'], { root: m });
+      // اختيار الواجب يفتح نافذة تواريخ تنتهي بزر «حفظ»
+      const yes = m && (findBtn(['نعم', 'موافق', 'تأكيد'], { root: m }) || (txt(m).includes('بداية الواجب') ? findBtn(['حفظ'], { root: m, exact: true }) : null));
       if (yes) { confirmed = true; hardClick(yes); }
       return null;
     }, 25000, 250);
-    if (left) { await sleep(1500); return; }
+    if (left) {
+      const now = getRun() || run;
+      // أنشأنا إثراءً لأن الدرس بلا محتوى: نضيف معه الواجب
+      if (kind === 'enrichment' && now.wantHomework) patchRun({ enrichDone: true, assignDone: false, tried: (now.tried || []).filter(t => t !== 'homework') });
+      if (kind === 'homework') patchRun({ wantHomework: false });
+      await sleep(1500);
+      return;
+    }
     // لم تنتقل الصفحة: الاختيار لم يتم
     const tries = (getRun() || run).pickTries || 0;
     patchRun({ assignDone: false, pickTries: tries + 1, tried: tries < 1 ? [] : (getRun() || run).tried });
@@ -1490,7 +1622,7 @@
       if (waited < 45000) {
         if (goWeekly()) return;
         grid = gridScan(true);
-        if (!grid) { tryOpenSchedule(true); return; }
+        if (!grid) { tryOpenSchedule('noBack'); return; }
         await sleep(1500);
         grid = gridScan(true);
         if (!grid) return;
@@ -1558,6 +1690,7 @@
       saveHist(h);
     }
     seqRecord(run);
+    distRecord(run);
     if (c.lesson && !getTemplates().some(t => t.lessonHint === c.lesson)) snapshotTemplateFromRun(run, cfg);
     if (run && run.slotId) {
       const pm = safeParse(getState(K_PREPMAP), {});
@@ -2123,6 +2256,19 @@
     }
     return false;
   }
+  let backAt = 0;
+  function pressBack() {
+    if (findTopModal()) return false;
+    const n = Number(ssGet('td_back_nav') || 0);
+    if (n >= 3) return false;
+    const b = findBtn(['عودة', 'العودة', 'رجوع'], { exact: true }) || findBtn(['إلغاء'], { exact: true });
+    if (!b) return false;
+    ssSet('td_back_nav', String(n + 1));
+    backAt = Date.now();
+    showToast('أعود إلى صفحة الجدول…');
+    hardClick(b);
+    return true;
+  }
   function tryOpenSchedule(manual) {
     if (getAtt()) return;
     if (!manual && isAttendanceFlowPage()) return;
@@ -2131,7 +2277,9 @@
       return;
     }
     if (!manual && ssGet(K_MANUAL_LOCK) === 'minimized' && !importRequested) return;
-    if (isLessonPrepPage() || Date.now() - lastOpenAt < 6000) return;
+    if (Date.now() - lastOpenAt < 6000) return;
+    const onPrep = isLessonPrepPage();
+    if (onPrep && !(manual && getState(K_PREP_BUSY) !== '1')) return;
     const n = Number(ssGet('td_auto_nav') || 0);
     if (!manual && n >= 3) return;
     const weeklyBtn = findBtn(['الجدول الأسبوعي'], { exact: true });
@@ -2141,8 +2289,11 @@
       // نحن داخل صفحة الجدول: لا نلمس شيئاً أثناء التحميل، ونبدّل للأسبوعي فقط إذا كان العرض يومياً
       if (dailyViewActive() && weeklyBtn) target = weeklyBtn;
     } else {
-      target = findScheduleLink();
-      if (!target && Date.now() - (window.__tdMenuAt || 0) > 8000) {
+      target = onPrep ? null : findScheduleLink();
+      // لا يظهر زر الجدول: «عودة» أو «إلغاء» يعيدنا إلى صفحة فيها الزر
+      if (!target && manual && manual !== 'noBack' && pressBack()) { lastOpenAt = Date.now(); return; }
+      if (!target && onPrep) target = findScheduleLink(); // مسار التنقل أعلى الصفحة
+      if (!target && !onPrep && Date.now() - (window.__tdMenuAt || 0) > 8000) {
         const menu = findBtn(['المقررات والمصادر', 'المقررات']);
         if (menu && !ATT_BLOCK_RE.test(nrm(getControlLabel(menu)))) { window.__tdMenuAt = Date.now(); hardClick(menu); return; }
       }
@@ -2208,8 +2359,8 @@
         if (!cur.length) { const b = getBatch(); if (b) { setBatch(null); queueReport(b, null); } return; }
         const item = cur[0];
         const started = startSlotPreparation(item.slotId, item.templateId);
-        if (started) cur.shift();
-        else { item.fail = (item.fail || 0) + 1; if (item.fail >= 3) { cur.shift(); const b = getBatch(); if (b) { b.failed = (b.failed || 0) + 1; setBatch(b); } showToast('تعذّر فتح إحدى الحصص فتم تخطيها', 'warn'); } }
+        if (started) cur.shift(); // الإزالة هنا وفي setQueueHead للعنصر نفسه
+        else if (gridScan(true)) { item.fail = (item.fail || 0) + 1; if (item.fail >= 3) { cur.shift(); const b = getBatch(); if (b) { b.failed = (b.failed || 0) + 1; setBatch(b); } showToast('تعذّر فتح إحدى الحصص فتم تخطيها', 'warn'); } }
         saveQueue(cur);
         if (!cur.length && getState(K_PREP_BUSY) !== '1') { const b = getBatch(); if (b) { setBatch(null); queueReport(b, null); } }
       } finally { resumeBusy = false; }
@@ -2223,6 +2374,7 @@
     if (resumeQueue()) return;
     const g = gridScan(true);
     if (g) {
+      ssSet('td_back_nav', '0');
       const range = syncRealWeekDateFromMadrasati(true);
       const sig = (range ? range.rawStart : '') + '|' + JSON.stringify(g.map(x => [x.slot.id, x.slot.status, x.slot.attendanceDone]));
       if (sig !== lastSig) { lastSig = sig; scrapeSchedule(); renderDashboard(); }
@@ -2401,6 +2553,8 @@
     return false;
   }
 
+  // الحصة التي بدأ تحضيرها لا تبقى في قائمة الانتظار
+  function setQueueHead(id) { const q = getQueue(); if (q.length && q[0].slotId === id) { q.shift(); saveQueue(q); } }
   function startSlotPreparation(slotId, templateId) {
     const slot = liveSlots.find(s => s.id === slotId);
     if (!slot) return false;
@@ -2414,10 +2568,23 @@
     const cell = findLiveCellForSlot(slot);
     if (!cell) {
       if (goWeekly()) { showToast('انتقلت إلى الجدول الأسبوعي، أعد المحاولة', 'warn'); return false; }
-      showToast('لم أجد الحصة في جدول مدرستي — جاري فتح الجدول…', 'warn');
-      if (!gridScan(true)) tryOpenSchedule(true);
+      const onTable = !!gridScan(true);
+      if (onTable) { showToast('لم أجد الحصة في هذا الأسبوع من الجدول', 'warn'); return false; }
+      // لسنا في الجدول: تُحفظ الحصة في القائمة ويُستأنف تحضيرها بعد الوصول إليه
+      const q = getQueue();
+      if (!q.some(i => i.slotId === slotId)) {
+        const rg = syncRealWeekDateFromMadrasati(true);
+        q.unshift({ slotId, templateId: templateId || null, weekStart: rg ? rg.rawStart : null });
+        saveQueue(q);
+        if (!getBatch()) setBatch({ total: q.length, done: [], failed: 0 });
+      }
+      ssSet('td_back_nav', '0');
+      showToast('جاري فتح الجدول ثم أبدأ التحضير…');
+      tryOpenSchedule(true);
       return false;
     }
+    ssSet('td_back_nav', '0');
+    setQueueHead(slot.id);
     setRun({ slotId: slot.id, templateId: templateId || null, started: Date.now(), tried: [], assignDone: false, ctx: {}, weekKey: currentWeekKey(), date: slotHijriDate(slot.dayName) });
     setState(K_CURRENT_SLOT, slot.id);
     setState(K_PREP_BUSY, '1');
@@ -2455,6 +2622,36 @@
       d.addEventListener('click', e => { const b = e.target.closest('[data-yes]'); if (b) { d.remove(); resolve(b.dataset.yes === '1'); } });
       document.body.appendChild(d);
     });
+  }
+  // تقارير الطلاب: تُفتح من مدرستي نفسها فتكون مطابقة لها
+  function studentReports() {
+    const a = Array.from(document.querySelectorAll('a[href]')).map(x => x.getAttribute('href') || '')
+      .map(h => h.match(/\/(?:Teacher\/Subjects\/Index|SchoolManagment\/Actions\/Teacher)\/([0-9A-Fa-f]{16,})/)).find(Boolean);
+    if (a) ssSet('td_school_key', a[1]);
+    const key = a ? a[1] : ssGet('td_school_key');
+    const d = document.createElement('div');
+    d.id = 'td-dialog'; d.dir = 'rtl';
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-family:Tahoma,sans-serif;';
+    const item = (k, t, sub) => '<button type="button" data-rep="' + k + '" style="display:block;width:100%;text-align:right;background:#f8fafc;color:#1f2937;border:1px solid #d1d5db;border-radius:10px;padding:12px 16px;margin-bottom:8px;cursor:pointer;font-size:14px;font-weight:800;">' + t + '<div style="font-weight:400;font-size:12px;color:#64748b;margin-top:2px;">' + sub + '</div></button>';
+    d.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:12px;width:min(92vw,420px);padding:16px 18px;">' +
+      '<div style="font-size:17px;font-weight:800;margin-bottom:12px;">تقارير الطلاب</div>' +
+      item('att', 'الحضور والغياب', 'ملخص كل طالب: الحضور والغياب والتأخير') +
+      item('grade', 'سجل متابعة الفصل', 'اختر المقرر والفصل، وفيه تصدير Excel') +
+      item('final', 'سجل الرصد النهائي', 'مجموع الدرجات لكل طالب') +
+      '<button type="button" data-rep="" style="border:0;background:none;color:#64748b;cursor:pointer;padding:6px;">إغلاق</button></div>';
+    d.addEventListener('click', e => {
+      const b = e.target.closest('[data-rep]');
+      if (!b && e.target !== d) return;
+      d.remove();
+      const k = b && b.dataset.rep;
+      if (k === 'grade') location.href = '/Gradebook';
+      else if (k === 'final') location.href = '/Gradebook/Gradebooks/FinalExport';
+      else if (k === 'att') {
+        if (key) location.href = '/TeachersReports/Students/AttendanceReport/' + key;
+        else showToast('ادخل المدرسة أولاً ثم أعد المحاولة', 'warn');
+      }
+    });
+    document.body.appendChild(d);
   }
   async function lessonAction(slotId, kind) {
     const slot = liveSlots.find(s => s.id === slotId);
@@ -2499,6 +2696,7 @@
       hardClick(yes);
       const pm = safeParse(getState(K_PREPMAP), {});
       delete pm[a.week + '|' + a.slotId];
+      distForget(a.week + '|' + a.slotId);
       setState(K_PREPMAP, JSON.stringify(pm));
       showToast('أُرسل أمر الحذف. حدّث الجدول للتأكد.', 'success');
       return;
@@ -2550,6 +2748,313 @@
   }
 
   document.addEventListener('change', e => { if (e.target && e.target.id === 'td-per') setState(K_PER, e.target.value); });
+
+  // ---------- توزيع المنهج ----------
+  const K_DIST = 'td_v5_dist', K_WHO = 'td_v5_who', K_STATS = 'td_v5_att_stats', K_REFL = 'td_v5_reflect';
+  const getDists = () => safeParse(getState(K_DIST), {});
+  const saveDists = (d) => setState(K_DIST, JSON.stringify(d));
+  const getWho = () => safeParse(getState(K_WHO), { teacher: '', school: '', principal: '' });
+  const isExtra = (t) => /تهيئ|استكشاف|توسع|معمل/.test(String(t || ''));
+  // صفحات دروس الرياضيات 3 (الفصول 1-4) من فهرس الكتاب: لتوزيع الحصص الزائدة على الأطول
+  const BOOK_PAGES = {};
+  [['الدوال', 8], ['تحليل التمثيلات البيانية للدوال والعلاقات', 10], ['الاتصال والنهايات', 10], ['القيم القصوى ومتوسط معدل التغير', 9], ['الدوال الرئيسة الأم والتحويلات الهندسية', 10], ['العمليات على الدوال وتركيب دالتين', 8], ['العلاقات والدوال العكسية', 8],
+    ['الدوال الأسية', 8], ['حل المعادلات والمتباينات الأسية', 5], ['اللوغاريتمات والدوال اللوغاريتمية', 7], ['خصائص اللوغاريتمات', 7], ['حل المعادلات والمتباينات اللوغاريتمية', 6], ['اللوغاريتمات العشرية', 7],
+    ['المتطابقات المثلثية', 5], ['إثبات صحة المتطابقات المثلثية', 5], ['المتطابقات المثلثية لمجموع زاويتين والفرق بينهما', 4], ['المتطابقات المثلثية لضعف الزاوية ونصفها', 6], ['حل المعادلات المثلثية', 6],
+    ['القطوع المكافئة', 8], ['القطوع الناقصة والدوائر', 8], ['القطوع الزائدة', 9], ['تحديد أنواع القطوع المخروطية', 4]].forEach(x => { BOOK_PAGES[nrm(x[0])] = x[1]; });
+
+  // ترتيب الوحدات بأرقام دروسها الأصلية (قوائم المنصة ليست بترتيب الكتاب)
+  function orderUnits(units) {
+    const span = (u) => { const ids = u.lessons.filter(l => !isExtra(l.title)).map(l => Number(l.id)); return ids.length ? [Math.min(...ids), Math.max(...ids)] : [Number(u.id) * 1e6, Number(u.id) * 1e6]; };
+    const sorted = units.slice().sort((a, b) => span(a)[0] - span(b)[0]);
+    let sure = true;
+    for (let i = 1; i < sorted.length; i++) if (span(sorted[i])[0] <= span(sorted[i - 1])[1]) sure = false;
+    return { units: sorted, sure };
+  }
+  // قراءة شجرة المقرر من صفحة إعداد الدرس (طلبات قراءة فقط)
+  let treeBusy = false;
+  async function captureTree(force) {
+    const jq = window.jQuery, url = document.querySelector('#hfDrawTree'), sel = document.querySelector('#SelectedUnitId');
+    if (!jq || !url || !sel || !sel.value || treeBusy) return false;
+    const opt = sel.options[sel.selectedIndex]; const path = ((opt && opt.textContent) || '').trim();
+    const key = nrm(path); if (!key) return false;
+    const all = getDists();
+    if (all[key] && !force) return true;
+    treeBusy = true;
+    try {
+      const get = async (id) => { const r = await jq.ajax({ url: url.value, type: 'GET', dataType: 'json', cache: false, data: { id } }); return (r && r.obj) || []; };
+      const units = [];
+      for (const u of await get(sel.value)) {
+        units.push({ id: u.Id, title: u.Title, lessons: (await get(u.Id)).map(l => ({ id: l.Id, title: l.Title })) });
+      }
+      if (!units.length || !units.some(u => u.lessons.length)) return false;
+      const o = orderUnits(units), old = all[key] || {};
+      all[key] = Object.assign({
+        path, name: path.split(' - ').pop().trim(), semester: 1, split: Math.ceil(o.units.length / 2), perWeek: 0,
+        terms: { 1: { from: '2026-08-23', to: '2026-12-24', off: '2026-09-23..2026-09-24\n2026-11-22..2026-11-26' }, 2: { from: '2027-01-17', to: '2027-06-03', off: '2027-02-21..2027-02-22\n2027-02-28..2027-03-11\n2027-05-09..2027-05-20' } },
+        extra: {}, start: {}, done: {}, approved: false
+      }, old, { units: o.units, sure: o.sure });
+      saveDists(all);
+      showToast('قُرئ مقرر «' + all[key].name + '». افتح تبويب توزيع المنهج لاعتماده.', 'success');
+      return true;
+    } catch (e) { console.error('[TD5][tree]', e); return false; }
+    finally { treeBusy = false; }
+  }
+  setInterval(() => { captureTree(false).catch(() => {}); }, 4000);
+
+  const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  function teachingWeeks(term) {
+    const off = new Set();
+    String(term.off || '').split('\n').forEach(line => {
+      const m = line.match(/(\d{4}-\d\d-\d\d)(?:\s*\.\.\s*(\d{4}-\d\d-\d\d))?/); if (!m) return;
+      for (let d = new Date(m[1] + 'T12:00'), e = new Date((m[2] || m[1]) + 'T12:00'), i = 0; d <= e && i < 90; d.setDate(d.getDate() + 1), i++) off.add(ymd(d));
+    });
+    const weeks = []; let cur = null;
+    for (let d = new Date(term.from + 'T12:00'), e = new Date(term.to + 'T12:00'), i = 0; d <= e && i < 250; d.setDate(d.getDate() + 1), i++) {
+      if (d.getDay() > 4 || off.has(ymd(d))) continue;
+      const wk = new Date(d); wk.setDate(wk.getDate() - wk.getDay());
+      if (!cur || cur.key !== ymd(wk)) { cur = { key: ymd(wk), days: 0, first: new Date(d), last: new Date(d) }; weeks.push(cur); }
+      cur.days++; cur.last = new Date(d);
+    }
+    return weeks;
+  }
+  const slotFits = (dist, slot) => {
+    const p = nrm(dist.path), g = nrm(slot.gradeName);
+    if (!p.includes(nrm(slot.subjectName))) return false;
+    return !(/ثانوي/.test(g) && !/ثانوي/.test(p)) && !(/متوسط/.test(g) && !/متوسط/.test(p)) && !(/ابتدا/.test(g) && !/ابتدا/.test(p));
+  };
+  const secKey = (slot) => slot.gradeName + ' / ' + slot.sectionCode;
+  const sectionsOf = (dist) => Array.from(new Set(liveSlots.filter(s => slotFits(dist, s)).map(secKey).concat(Object.keys(dist.start))));
+  const perWeekOf = (dist) => {
+    if (dist.perWeek) return dist.perWeek;
+    const c = {}; liveSlots.filter(s => slotFits(dist, s)).forEach(s => { c[secKey(s)] = (c[secKey(s)] || 0) + 1; });
+    return Math.max(0, ...Object.values(c)) || 5;
+  };
+  function planOf(dist) {
+    const units = dist.semester === 1 ? dist.units.slice(0, dist.split) : dist.units.slice(dist.split);
+    const items = [];
+    units.forEach(u => u.lessons.forEach(l => items.push({ unit: u.title, lesson: l.title, id: l.id, extra: isExtra(l.title), pages: BOOK_PAGES[nrm(l.title)] || 1, n: 1 })));
+    const weeks = teachingWeeks(dist.terms[dist.semester]), per = perWeekOf(dist);
+    weeks.forEach(w => { w.cap = Math.round(per * w.days / 5); });
+    const total = weeks.reduce((a, w) => a + w.cap, 0);
+    // الحصص الزائدة تذهب للأطول: الأكبر نسبةً بين صفحاته وحصصه
+    const core = items.filter(i => !i.extra);
+    for (let left = total - items.length; left > 0 && core.length; left--) core.reduce((b, i) => (i.pages / i.n > b.pages / b.n ? i : b)).n++;
+    items.forEach(i => { i.n = Math.max(1, i.n + (dist.extra[i.id] || 0)); });
+    const seq = []; items.forEach((it, k) => { for (let j = 0; j < it.n; j++) seq.push(k); });
+    return { items, weeks, total, seq, per };
+  }
+  // الدرس المستحق لهذه الحصة حسب التوزيع المعتمد
+  function distTarget(slot, pathKey, weekKey) {
+    const dist = getDists()[pathKey];
+    if (!dist || !dist.approved || !slot) return null;
+    const sk = secKey(slot);
+    if (dist.start[sk] === undefined) return { error: 'حدّد في «توزيع المنهج» أين وصلت في ' + sk };
+    const plan = planOf(dist), done = dist.done[sk] || [];
+    const hit = done.find(x => x.k === weekKey + '|' + slot.id);
+    const after = dist.start[sk] === '' ? 0 : plan.seq.lastIndexOf(plan.items.findIndex(i => String(i.id) === String(dist.start[sk]))) + 1;
+    const pos = hit ? hit.pos : after + done.length;
+    if (pos >= plan.seq.length) return { error: 'انتهت دروس الفصل الدراسي في التوزيع (' + sk + ')' };
+    const it = plan.items[plan.seq[pos]];
+    return { unit: it.unit, lesson: it.lesson, pos };
+  }
+  function distRecord(run) {
+    const c = run.ctx || {}, slot = liveSlots.find(s => s.id === run.slotId);
+    if (!c.distPos && c.distPos !== 0) return;
+    const all = getDists(), dist = all[c.pathKey]; if (!dist || !slot) return;
+    const list = dist.done[secKey(slot)] = dist.done[secKey(slot)] || [];
+    const k = (run.weekKey || currentWeekKey()) + '|' + run.slotId;
+    if (!list.some(x => x.k === k)) list.push({ k, pos: c.distPos });
+    saveDists(all);
+  }
+  function distForget(k) {
+    const all = getDists();
+    Object.values(all).forEach(d => Object.keys(d.done).forEach(s => { d.done[s] = d.done[s].filter(x => x.k !== k); }));
+    saveDists(all);
+  }
+  const distReady = (slot) => Object.values(getDists()).some(d => d.approved && slotFits(d, slot) && d.start[secKey(slot)] !== undefined);
+
+  // ---------- الطباعة (حفظ PDF) ----------
+  function printDoc(title, body) {
+    const old = document.getElementById('td-print'); if (old) old.remove();
+    const f = document.createElement('iframe'); f.id = 'td-print';
+    f.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0;';
+    document.body.appendChild(f);
+    const w = getWho(), d = f.contentDocument;
+    d.open();
+    d.write('<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>' + escHtml(title) + '</title><style>@page{size:A4;margin:14mm}body{font-family:Tajawal,Segoe UI,Tahoma,sans-serif;color:#111;font-size:12px}' +
+      'h1{font-size:20px;text-align:center;color:#075985;margin:0 0 4px}h2{font-size:14px;color:#075985;border-bottom:2px solid #075985;padding-bottom:3px;margin:18px 0 8px}' +
+      'table{width:100%;border-collapse:collapse}th,td{border:1px solid #cbd5e1;padding:5px 7px;text-align:right;vertical-align:top}th{background:#e0f2fe}tr{break-inside:avoid}' +
+      '.who{display:flex;justify-content:space-between;margin:10px 0}.sign{display:flex;justify-content:space-between;margin-top:36px}.ev{display:inline-block;width:48%;margin:1%;break-inside:avoid;text-align:center}.ev img{max-width:100%;max-height:260px}</style></head><body>' +
+      '<h1>' + escHtml(title) + '</h1><div class="who"><span>المدرسة: ' + escHtml(w.school) + '</span><span>المعلم: ' + escHtml(w.teacher) + '</span></div>' + body +
+      '<div class="sign"><div>المعلم: ' + escHtml(w.teacher) + '<br><br>التوقيع: ....................</div><div>مدير المدرسة: ' + escHtml(w.principal) + '<br><br>التوقيع: ....................</div></div></body></html>');
+    d.close();
+    setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); }, 600);
+  }
+  const hj = (d) => formatHijriDate(d);
+  function printPlan(dist) {
+    const plan = planOf(dist); let pos = 0, rows = '';
+    plan.weeks.forEach((w, i) => {
+      const part = plan.seq.slice(pos, pos + w.cap); pos += w.cap;
+      const grp = []; part.forEach(k => { const g = grp[grp.length - 1]; if (g && g.k === k) g.n++; else grp.push({ k, n: 1 }); });
+      rows += '<tr><td>' + (i + 1) + '</td><td>' + hj(w.first) + ' - ' + hj(w.last) + '</td><td>' + grp.map(g => escHtml(plan.items[g.k].unit)).filter((v, j, a) => a.indexOf(v) === j).join('<br>') +
+        '</td><td>' + grp.map(g => escHtml(plan.items[g.k].lesson) + ' (' + g.n + ')').join('<br>') + '</td><td>' + part.length + '</td></tr>';
+    });
+    printDoc('توزيع منهج ' + dist.name + ' - الفصل الدراسي ' + (dist.semester === 1 ? 'الأول' : 'الثاني'),
+      '<table><tr><th>الأسبوع</th><th>التاريخ (هـ)</th><th>الوحدة</th><th>الدرس (عدد الحصص)</th><th>الحصص</th></tr>' + rows + '</table>');
+  }
+
+  // ---------- واجهة التبويبين ----------
+  const ui = () => { const p = palette(); return {
+    p,
+    inp: 'border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:6px 8px;font-size:12px;font-family:inherit;',
+    btn: 'border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:7px 14px;font-size:12px;font-weight:700;cursor:pointer;',
+    main: 'border:0;background:' + p.brand + ';color:#fff;border-radius:8px;padding:8px 18px;font-size:13px;font-weight:800;cursor:pointer;',
+    card: 'border:1px solid ' + p.borderSoft + ';border-radius:12px;padding:12px;margin-bottom:10px;'
+  }; };
+  const typing = (body) => body.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  const whoFields = (s) => '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">' + [['teacher', 'اسم المعلم'], ['school', 'المدرسة'], ['principal', 'مدير المدرسة']]
+    .map(f => '<input data-d="who" data-f="' + f[0] + '" placeholder="' + f[1] + '" value="' + escHtml(getWho()[f[0]]) + '" style="' + s.inp + 'flex:1 1 180px;">').join('') + '</div>';
+  let distPick = '';
+  const pickDist = () => { const all = getDists(); if (!all[distPick]) distPick = Object.keys(all)[0] || ''; return all[distPick]; };
+  const picker = (s) => '<select data-d="pick" style="' + s.inp + '">' + Object.entries(getDists()).map(([k, d]) => '<option value="' + escHtml(k) + '"' + (k === distPick ? ' selected' : '') + '>' + escHtml(d.name) + '</option>').join('') + '</select>';
+
+  function renderDistTab(body) {
+    if (typing(body)) return;
+    const s = ui(), dist = pickDist();
+    if (!dist) { body.innerHTML = '<div style="' + s.card + 'text-align:center;padding:30px;font-size:13px;line-height:2;">افتح أي حصة من المقرر بزر <b>«تعديل»</b> مرة واحدة، فتقرأ الأداة وحداته ودروسه تلقائيًا.</div>'; return; }
+    const plan = planOf(dist), term = dist.terms[dist.semester];
+    const lbl = (t, inner) => '<label style="display:grid;gap:3px;font-size:11px;color:' + s.p.muted + ';">' + t + inner + '</label>';
+    let lastUnit = '';
+    const rows = plan.items.map(it => {
+      const head = it.unit !== lastUnit ? '<div style="font-weight:800;font-size:12.5px;color:' + s.p.brandDark + ';margin:12px 0 4px;">' + escHtml(it.unit) +
+        (dist.sure ? '' : ' <button data-d="up" data-u="' + escHtml(it.unit) + '" style="' + s.btn + 'padding:1px 8px;">▲</button>') + '</div>' : '';
+      lastUnit = it.unit;
+      return head + '<div style="display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid ' + s.p.borderSoft + ';font-size:12.5px;"><span style="flex:1;">' + escHtml(it.lesson) + '</span>' +
+        '<button data-d="less" data-id="' + it.id + '" style="' + s.btn + 'padding:1px 10px;">−</button><b style="min-width:18px;text-align:center;">' + it.n + '</b><button data-d="more" data-id="' + it.id + '" style="' + s.btn + 'padding:1px 10px;">+</button></div>';
+    }).join('');
+    const secs = sectionsOf(dist).map(sk => lbl('آخر درس أنهيته — ' + escHtml(sk), '<select data-d="start" data-sec="' + escHtml(sk) + '" style="' + s.inp + '"><option value="none">اختر</option><option value=""' + (dist.start[sk] === '' ? ' selected' : '') + '>لم أبدأ بعد</option>' +
+      plan.items.map(i => '<option value="' + i.id + '"' + (String(dist.start[sk]) === String(i.id) ? ' selected' : '') + '>' + escHtml(i.unit + ' — ' + i.lesson) + '</option>').join('') + '</select>')).join('');
+    body.innerHTML = '<div style="max-width:860px;margin:0 auto;">' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">' + picker(s) +
+        '<select data-d="semester" style="' + s.inp + '"><option value="1"' + (dist.semester === 1 ? ' selected' : '') + '>الفصل الأول</option><option value="2"' + (dist.semester === 2 ? ' selected' : '') + '>الفصل الثاني</option></select>' +
+        lbl('وحدات الفصل الأول', '<input data-d="split" type="number" min="1" max="' + dist.units.length + '" value="' + dist.split + '" style="' + s.inp + 'width:80px;">') +
+        lbl('حصص الأسبوع', '<input data-d="perWeek" type="number" min="1" max="12" value="' + plan.per + '" style="' + s.inp + 'width:70px;">') + '</div>' +
+      '<details style="' + s.card + '"><summary style="cursor:pointer;font-size:12px;font-weight:700;">التقويم (راجعه قبل الاعتماد)</summary><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">' +
+        lbl('بداية الدراسة', '<input data-d="from" type="date" value="' + term.from + '" style="' + s.inp + '">') + lbl('آخر يوم قبل الاختبارات', '<input data-d="to" type="date" value="' + term.to + '" style="' + s.inp + '">') +
+        lbl('الإجازات (سطر لكل فترة)', '<textarea data-d="off" rows="3" dir="ltr" style="' + s.inp + 'width:230px;">' + escHtml(term.off) + '</textarea>') + '</div></details>' +
+      (secs ? '<div style="' + s.card + 'display:flex;gap:10px;flex-wrap:wrap;">' + secs + '</div>' : '') +
+      (dist.sure ? '' : '<div style="' + s.card + 'border-color:#f59e0b;font-size:12px;">تعذّر الجزم بترتيب الوحدات. رتّبها بزر ▲ قبل الاعتماد.</div>') +
+      '<div style="font-size:12px;color:' + (plan.seq.length > plan.total ? s.p.red : s.p.muted) + ';">' + plan.weeks.length + ' أسبوعًا · ' + plan.total + ' حصة متاحة · ' + plan.seq.length + ' موزعة</div>' + rows +
+      '<div style="margin:14px 0 8px;">' + whoFields(s) + '</div><div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        '<button data-d="approve" style="' + s.main + '">' + (dist.approved ? '✔ معتمد — إلغاء الاعتماد' : 'اعتماد التوزيع') + '</button><button data-d="print" style="' + s.btn + '">تحميل PDF</button></div></div>';
+  }
+
+  // ---------- ملف الإنجاز ----------
+  const evDb = () => new Promise((res, rej) => { const r = indexedDB.open('td_v5_evidence', 1); r.onupgradeneeded = () => r.result.createObjectStore('ev', { keyPath: 'id' }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  const evStore = async (mode, fn) => { const db = await evDb(); return new Promise((res, rej) => { const t = db.transaction('ev', mode), q = fn(t.objectStore('ev')); t.oncomplete = () => { db.close(); res(q.result); }; t.onerror = () => rej(t.error); }); };
+  const shrink = (file) => new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { const k = Math.min(1, 1100 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', .8)); };
+    img.onerror = () => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(file); };
+    img.src = url;
+  });
+  function portData() {
+    const log = getLog(), stats = Object.values(safeParse(getState(K_STATS), {}));
+    const plans = Object.values(getDists()).filter(d => d.approved).map(d => {
+      const plan = planOf(d);
+      const secs = sectionsOf(d).map(sk => {
+        const done = (d.done[sk] || []).length;
+        const before = d.start[sk] ? plan.seq.lastIndexOf(plan.items.findIndex(i => String(i.id) === String(d.start[sk]))) + 1 : 0;
+        return { sk, before, byTool: done, total: plan.seq.length };
+      });
+      return { d, secs };
+    });
+    const kinds = { assignment: 'واجب', enrichment: 'إثراء', exam: 'اختبار', test: 'اختبار', quiz: 'اختبار', activity: 'نشاط' };
+    const tasks = log.filter(e => e.addonType && e.addonType !== 'none').map(e => ({ kind: kinds[e.addonType] || e.addonType, lesson: e.lessonName, sec: e.gradeSection, at: e.timestamp }));
+    const att = {};
+    stats.forEach(x => { const a = att[x.sec] = att[x.sec] || { n: 0, present: 0, total: 0, stars: 0 }; a.n++; a.present += x.present; a.total += x.total; a.stars += x.stars; });
+    return { log, plans, tasks, att };
+  }
+  let evList = [];
+  const loadEv = () => evStore('readonly', st => st.getAll()).then(l => { evList = l || []; }).catch(() => {});
+  loadEv();
+  function portTables(x) {
+    const tbl = (head, rows) => rows.length ? '<table style="width:100%;border-collapse:collapse;font-size:12px;"><tr>' + head.map(h => '<th style="border:1px solid #cbd5e1;padding:4px 6px;text-align:right;">' + h + '</th>').join('') + '</tr>' +
+      rows.map(r => '<tr>' + r.map(c => '<td style="border:1px solid #cbd5e1;padding:4px 6px;">' + escHtml(c) + '</td>').join('') + '</tr>').join('') + '</table>' : '<div style="font-size:12px;opacity:.6;">لا توجد بيانات بعد</div>';
+    const planRows = []; x.plans.forEach(p => p.secs.forEach(c => planRows.push([p.d.name, c.sk, String(c.total), String(c.before), String(c.byTool), Math.round(100 * (c.before + c.byTool) / (c.total || 1)) + '%'])));
+    const cnt = {}; x.tasks.forEach(t => { cnt[t.kind] = (cnt[t.kind] || 0) + 1; });
+    return [
+      ['الخطة مقابل المنفذ', tbl(['المقرر', 'الفصل', 'حصص الخطة', 'قبل الأداة (بإفادة المعلم)', 'محضّرة عبر الأداة', 'النسبة'], planRows)],
+      ['الواجبات والأنشطة والاختبارات', '<div style="font-size:12px;margin-bottom:4px;">' + escHtml(Object.entries(cnt).map(e => e[0] + ': ' + e[1]).join(' · ')) + '</div>' + tbl(['النوع', 'الدرس', 'الفصل', 'تاريخ الإعداد'], x.tasks.slice(0, 80).map(t => [t.kind, t.lesson, t.sec, t.at]))],
+      ['متابعة الطلاب (مجمّعة)', tbl(['الفصل', 'حصص مرصودة عبر الأداة', 'نسبة الحضور', 'نجوم التحفيز'], Object.entries(x.att).map(([sec, a]) => [sec, String(a.n), Math.round(100 * a.present / (a.total || 1)) + '%', String(a.stars)]))]
+    ];
+  }
+  function renderPortTab(body) {
+    if (typing(body)) return;
+    const s = ui(), x = portData(), refl = safeParse(getState(K_REFL), {});
+    const units = Array.from(new Set(x.plans.reduce((a, p) => a.concat(planOf(p.d).items.map(i => i.unit)), [])));
+    const lessons = Array.from(new Set(x.log.map(e => e.lessonName).filter(n => n && n !== '—')));
+    const sec = (t, inner) => '<div style="' + s.card + '"><div style="font-weight:800;font-size:13px;color:' + s.p.brandDark + ';margin-bottom:8px;">' + t + '</div>' + inner + '</div>';
+    body.innerHTML = '<div style="max-width:860px;margin:0 auto;">' + whoFields(s) + portTables(x).map(t => sec(t[0], t[1])).join('') +
+      sec('الشواهد', '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + evList.map(e => '<div style="width:130px;text-align:center;font-size:11px;"><img src="' + e.img + '" style="width:130px;height:90px;object-fit:cover;border-radius:8px;"><div>' + escHtml(e.lesson) + '</div><button data-d="ev-del" data-id="' + e.id + '" style="' + s.btn + 'padding:1px 8px;">حذف</button></div>').join('') + '</div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;"><select id="td-ev-lesson" style="' + s.inp + '"><option value="">درس عام</option>' + lessons.map(l => '<option>' + escHtml(l) + '</option>').join('') + '</select>' +
+        '<label style="' + s.btn + '">إضافة صورة<input data-d="ev-add" type="file" accept="image/*" style="display:none;"></label><span style="font-size:11px;color:' + s.p.muted + ';">أخفِ أسماء الطلاب ووجوههم قبل الإضافة</span></div>') +
+      sec('تأملي في الوحدات', units.length ? units.map(u => '<div style="font-size:12px;font-weight:700;margin:6px 0 3px;">' + escHtml(u) + '</div><textarea data-d="refl" data-u="' + escHtml(u) + '" rows="2" placeholder="ما نجح، وما سأغيره" style="' + s.inp + 'width:100%;box-sizing:border-box;">' + escHtml(refl[u] || '') + '</textarea>').join('') : '<div style="font-size:12px;opacity:.6;">تظهر الوحدات بعد اعتماد التوزيع</div>') +
+      '<button data-d="port-print" style="' + s.main + '">تحميل ملف الإنجاز PDF</button></div>';
+  }
+  function printPort() {
+    const x = portData(), refl = safeParse(getState(K_REFL), {});
+    printDoc('ملف إنجاز المعلم', portTables(x).map(t => '<h2>' + t[0] + '</h2>' + t[1]).join('') +
+      (evList.length ? '<h2>الشواهد</h2>' + evList.map(e => '<div class="ev"><img src="' + e.img + '"><div>' + escHtml(e.lesson) + '</div></div>').join('') : '') +
+      (Object.values(refl).some(Boolean) ? '<h2>تأملات المعلم</h2>' + Object.entries(refl).filter(r => r[1]).map(r => '<p><b>' + escHtml(r[0]) + ':</b> ' + escHtml(r[1]) + '</p>').join('') : ''));
+  }
+
+  const redraw = () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); renderDashboard(); };
+  document.addEventListener('input', (e) => {
+    const el = e.target.closest && e.target.closest('#td-app [data-d]'); if (!el) return;
+    if (el.dataset.d === 'who') { const w = getWho(); w[el.dataset.f] = el.value; setState(K_WHO, JSON.stringify(w)); }
+    if (el.dataset.d === 'refl') { const r = safeParse(getState(K_REFL), {}); r[el.dataset.u] = el.value; setState(K_REFL, JSON.stringify(r)); }
+  });
+  document.addEventListener('change', (e) => {
+    const el = e.target.closest && e.target.closest('#td-app [data-d]'); if (!el) return;
+    const act = el.dataset.d;
+    if (act === 'who' || act === 'refl') return;
+    if (act === 'ev-add') {
+      const file = el.files && el.files[0]; if (!file) return;
+      const lesson = (document.getElementById('td-ev-lesson') || {}).value || 'درس عام';
+      shrink(file).then(img => evStore('readwrite', st => st.put({ id: String(Date.now()), lesson, img }))).then(loadEv).then(redraw).catch(() => showToast('تعذّر حفظ الصورة', 'error'));
+      return;
+    }
+    if (act === 'pick') { distPick = el.value; return redraw(); }
+    const all = getDists(), dist = all[distPick]; if (!dist) return;
+    if (act === 'semester') { dist.semester = Number(el.value); dist.approved = false; dist.start = {}; dist.done = {}; }
+    else if (act === 'split') { dist.split = Math.min(dist.units.length, Math.max(1, Number(el.value) || 1)); dist.approved = false; }
+    else if (act === 'perWeek') dist.perWeek = Math.max(1, Number(el.value) || 1);
+    else if (act === 'from' || act === 'to' || act === 'off') dist.terms[dist.semester][act] = el.value;
+    else if (act === 'start') { const sk = el.dataset.sec; if (el.value === 'none') delete dist.start[sk]; else dist.start[sk] = el.value; dist.done[sk] = []; }
+    saveDists(all); redraw();
+  });
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest && e.target.closest('#td-app button[data-d]'); if (!el) return;
+    const act = el.dataset.d;
+    if (act === 'ev-del') { evStore('readwrite', st => st.delete(el.dataset.id)).then(loadEv).then(redraw); return; }
+    if (act === 'port-print') return printPort();
+    const all = getDists(), dist = all[distPick]; if (!dist) return;
+    if (act === 'print') return printPlan(dist);
+    if (act === 'more' || act === 'less') {
+      const it = planOf(dist).items.find(i => String(i.id) === el.dataset.id);
+      if (act === 'less' && it && it.n <= 1) return;
+      dist.extra[el.dataset.id] = (dist.extra[el.dataset.id] || 0) + (act === 'more' ? 1 : -1);
+    } else if (act === 'up') {
+      const i = dist.units.findIndex(u => u.title === el.dataset.u); if (i > 0) dist.units.splice(i - 1, 2, dist.units[i], dist.units[i - 1]);
+    } else if (act === 'approve') {
+      const missing = sectionsOf(dist).filter(sk => dist.start[sk] === undefined);
+      if (!dist.approved && missing.length) return showToast('حدّد أولاً أين وصلت في: ' + missing.join('، '), 'warn');
+      dist.approved = !dist.approved;
+      showToast(dist.approved ? 'اعتُمد التوزيع، وسيسير التحضير عليه' : 'أُلغي الاعتماد', 'success');
+    }
+    saveDists(all); redraw();
+  });
 
   // ---------- تذكير الحضور في آخر 5 دقائق (القرار والإرسال للمعلم) ----------
   const reminded = new Set();
@@ -2698,6 +3203,9 @@
       if (stage === 2) return; // المرحلة الأخيرة: العودة للأسبوع الحالي فقط
       const ids = liveSlots.filter(s => !s.lessonPrepared && s.status === 'pending' && !isHolidaySlot(s) && !isOut(s))
         .sort((a, b) => dayIdx(a) - dayIdx(b) || a.periodOrder - b.periodOrder).map(s => s.id);
+      const planned = ids.filter(id => distReady(liveSlots.find(s => s.id === id)));
+      if (!planned.length && ids.length) { showToast('التحضير التلقائي ينتظر اعتماد «توزيع المنهج»', 'warn'); return; }
+      ids.length = 0; ids.push(...planned);
       const wk = (syncRealWeekDateFromMadrasati(true) || {}).rawStart || null;
       // لا نعيد محاولة حصة تعذّرت قبل 10 دقائق (يمنع التكرار المستمر)
       const tried = safeParse(getState(K_TRIED), {});
@@ -2893,6 +3401,12 @@
     } else {
       const live = liveSlots.find(x => x.id === a.slotId);
       if (live) { live.attendanceDone = true; setState(K_LIVE_SLOTS, JSON.stringify(liveSlots)); }
+    }
+    const sl = liveSlots.find(x => x.id === a.slotId) || a.slot;
+    if (kind !== 'approval' && sl) {
+      const stats = safeParse(getState(K_STATS), {}), list = a.students || [];
+      stats[wk + '|' + a.slotId] = { sec: secKey(sl), total: list.length, present: list.filter(x => x.status !== 'absent').length, stars: list.reduce((n, x) => n + (x.star || 0), 0) };
+      setState(K_STATS, JSON.stringify(stats));
     }
     try {
       const motiv = safeParse(getState('td_v5_motiv'), {});
@@ -3110,8 +3624,10 @@
     el.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">' +
         '<div style="font-weight:700;font-size:13px;color:' + p.text + ';">' +
-          'جاري التحضير: ' + escHtml(slot ? slot.subjectName + ' (' + slot.sectionCode + ')' : 'حصة') +
-          (qLeft > 0 ? ' — متبقٍ تحضير ' + countSessions(qLeft) : '') +
+          'جاري تحضير: ' + escHtml(slot ? slot.subjectName + ' · ' + slot.gradeName + (slot.sectionCode && slot.sectionCode !== '—' ? ' / فصل ' + slot.sectionCode : '') : 'حصة') +
+          (slot ? '<div style="font-size:12px;margin-top:3px;">' + escHtml('يوم ' + slot.dayName + ' ' + (run.date || slotHijriDate(slot.dayName)) + 'هـ · ' + slot.periodNum) + '</div>' : '') +
+          (run.ctx && run.ctx.lesson ? '<div style="font-size:12px;font-weight:600;color:' + p.muted + ';">الدرس: ' + escHtml(run.ctx.lesson) + '</div>' : '') +
+          (qLeft > 0 ? '<div style="font-size:12px;font-weight:600;color:' + p.muted + ';">متبقٍ بعدها تحضير ' + countSessions(qLeft) + '</div>' : '') +
         '</div>' +
         '<button data-action="stop-run" type="button" style="background:' + p.red + ';color:#fff;border:none;border-radius:7px;padding:4px 12px;font-weight:700;font-size:12px;cursor:pointer;">إيقاف</button>' +
       '</div>' +
@@ -3225,6 +3741,7 @@
         '<button data-action="prepare-all" type="button" style="background:' + p.ok + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">تحضير كل القابلة (' + liveSlots.filter(x => x.status === 'pending').length + ')</button>' +
           '<button data-action="batch-run" type="button" style="background:' + (selected.size ? p.brand : p.border) + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">تحضير المحدد (' + selected.size + ')</button>' +
           '<button data-action="diag" type="button" title="نسخ بيانات تشخيصية لإرسالها للمطوّر" style="' + smallBtn + '">تشخيص</button>' +
+          '<button data-action="student-reports" type="button" style="border:1px solid ' + p.brand + ';background:' + p.surfaceSoft + ';color:' + p.brandDark + ';border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">تقارير الطلاب</button>' +
           '<button data-action="sync-schedule" type="button" style="border:1px solid ' + p.brand + ';background:' + p.surfaceSoft + ';color:' + p.brandDark + ';border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">تحديث الجدول</button>' +
         '</div>' +
       '</div>' +
@@ -3357,9 +3874,14 @@
       btn.style.color = act ? '#fff' : p.muted;
     });
     if (activeTab === 'schedule') renderScheduleTab(body);
+    else if (activeTab === 'dist') renderDistTab(body);
+    else if (activeTab === 'port') renderPortTab(body);
     else if (activeTab === 'templates') renderTemplatesTab(body);
-    else if (activeTab === 'settings') renderSettingsTab(body);
-    else renderLogTab(body);
+    else if (activeTab === 'log') renderLogTab(body);
+    else {
+      renderSettingsTab(body);
+      if (!body.querySelector('[data-tab]')) body.insertAdjacentHTML('afterbegin', '<div style="display:flex;gap:8px;margin-bottom:10px;"><button data-tab="templates" type="button" style="' + ui().btn + '">القوالب</button><button data-tab="log" type="button" style="' + ui().btn + '">السجل</button></div>');
+    }
     renderRunBanner();
   }
 
@@ -3402,12 +3924,12 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 8.3</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">أداة تحضير الدروس 9.1</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الجدول</button>' +
-            '<button data-tab="templates" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">القوالب</button>' +
+            '<button data-tab="dist" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">توزيع المنهج</button>' +
+            '<button data-tab="port" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">ملف الإنجاز</button>' +
             '<button data-tab="settings" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الإعدادات</button>' +
-            '<button data-tab="log" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">السجل</button>' +
           '</div>' +
           '<button data-action="minimize-app" type="button" style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:0 12px;height:32px;font-weight:700;font-size:12px;cursor:pointer;" title="تصغير الأداة">— تصغير</button>' +
         '</div>' +
@@ -3486,6 +4008,7 @@
         saveSelectedIds([]);
         startSlotPreparation(ids[0], null);
       }
+      else if (act === 'student-reports') { studentReports(); }
       else if (act === 'diag') { copyDiagnostics(); }
       else if (act === 'batch-run') {
         const ids = getSelectedIds();
