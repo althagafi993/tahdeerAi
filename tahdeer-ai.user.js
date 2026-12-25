@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      10.8
+// @version      10.9
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -1097,8 +1097,24 @@
     const tas = Array.from(document.querySelectorAll('textarea')).filter(t => !inApp(t) && isVisible(t));
     return tas.find(t => sectionOf(t, heads) === key) || null;
   }
+  const SITE_SEARCH = /نساعدك للوصول|إلى ما تبحث عنه/;
+  const isSiteSearch = (el) => SITE_SEARCH.test(el.textContent || '');
+  // يعثر على نافذة البحث العام وزر إغلاقها مهما كان تركيبها
+  function closeSiteSearch() {
+    const title = Array.from(document.querySelectorAll('h1,h2,h3,h4,h5,h6,p,div,span')).find(e => !inApp(e) && e.children.length === 0 && SITE_SEARCH.test(e.textContent || '') && isVisible(e));
+    if (!title) return false;
+    let box = title.parentElement;
+    for (let i = 0; i < 7 && box && box !== document.body; i++, box = box.parentElement) {
+      const x = box.querySelector('.close,.btn-close,[data-dismiss="modal"],[data-bs-dismiss="modal"],[aria-label*="lose"],[aria-label*="غلاق"]')
+        || Array.from(box.querySelectorAll('button,a,[role="button"]')).find(b => /^[×✕✖xX]?$/.test((b.textContent || '').trim()) && isVisible(b));
+      if (x && isVisible(x)) { hardClick(x); return true; }
+    }
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+    return true;
+  }
+  setInterval(() => { if (getState(K_PREP_BUSY) === '1') closeSiteSearch(); }, 700);
   function findTopModal() {
-    const ms = Array.from(document.querySelectorAll('.modal.show, .modal[style*="block"], [role="dialog"]')).filter(e => !inApp(e) && isVisible(e));
+    const ms = Array.from(document.querySelectorAll('.modal.show, .modal[style*="block"], [role="dialog"]')).filter(e => !inApp(e) && isVisible(e) && !isSiteSearch(e));
     return ms.length ? ms[ms.length - 1] : null;
   }
 
@@ -1629,7 +1645,9 @@
     const mine = ((run.created || {})[kind]) || null;
     let btn = await waitFor(() => bankPickBtn(), 15000, 200);
     if (!btn) {
-      const search = findBtn(['بحث']);
+      // زر البحث داخل البنك فقط، لا بحث المنصة العام في أعلى الصفحة
+      const search = Array.from(document.querySelectorAll('button,input[type="submit"],input[type="button"],a,[role="button"]')).find(x => !inApp(x) && isVisible(x) && nrm(getControlLabel(x)) === nrm('بحث')
+        && !x.closest('header,nav,.navbar') && !/modal/i.test((x.getAttribute('data-toggle') || '') + (x.getAttribute('data-bs-toggle') || '')));
       if (search) { hardClick(search); btn = await waitFor(() => bankPickBtn(), 12000, 200); }
     }
     if (btn && mine) btn = pickNamed(mine) || btn;
@@ -3755,6 +3773,9 @@
   }
   const optsHtml = (q, mark) => q.type === 3 ? '<table style="margin-top:4px"><tr><th>المجموعة أ</th><th style="width:60px">الرقم</th><th>المجموعة ب</th></tr>' + Array.from({ length: Math.max(q.left.length, q.right.length) }, (_, i) => '<tr><td>' + (q.left[i] ? (i + 1) + ') ' + q.left[i] : '') + '</td><td></td><td>' + (q.right[i] || '') + '</td></tr>').join('') + '</table>'
     : q.opts.map((o, j) => mark(o, j)).join('');
+  // الموضوعي درجة أو درجتان، والمزاوجة والمقالي حتى عشر
+  const maxMark = (t) => (Number(t) === 3 || Number(t) === 5) ? 10 : 2;
+  const markFor = (t) => Math.min(maxMark(t), Math.max(1, Number((bank.m || {})[t]) || 1));
   function bankPanel(s) {
     const sc = prof().ex_scope, mine = picked(), have = new Set(mine.map(q => q.id));
     const small = s.btn + 'padding:3px 10px;';
@@ -3767,17 +3788,23 @@
         const free = bank.list.filter(q => !have.has(q.id)), shown = free.filter(q => bank.type === '' || String(q.type) === bank.type);
         const types = Object.keys(BANK_TYPES).filter(t => free.some(q => String(q.type) === t));
         h += '<div style="font-size:12px;margin:8px 0;">وُجد ' + bank.list.length + ' سؤالًا · المحدد <b id="td-qb-count">' + bank.sel.size + '</b></div>' +
-          '<div style="border:2px solid ' + s.p.brand + ';border-radius:12px;padding:10px;margin-bottom:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12.5px;"><b>⚡ اختيار آلي:</b><label>عدد الأسئلة <input type="number" min="1" data-d="qb-n" data-t="total" value="' + (bank.n.total || 10) + '" style="' + s.inp + 'width:70px;"></label><button data-d="qb-auto" style="' + s.main + '">اختر وأضف للورقة</button><span style="opacity:.65;font-size:11.5px;">يوزّعها على أنواع الأسئلة المتاحة</span></div>' +
+          '<div style="border:2px solid ' + s.p.brand + ';border-radius:12px;padding:10px 12px;margin-bottom:10px;">' +
+            '<div style="font-size:13px;font-weight:800;margin-bottom:6px;color:' + s.p.brandDark + ';">⚡ توليد الأسئلة آليًا: حدّد العدد والدرجة</div>' +
+            '<div style="display:grid;grid-template-columns:minmax(120px,1fr) auto auto;gap:6px 14px;align-items:center;justify-content:start;max-width:520px;font-size:12.5px;">' +
+              '<b style="opacity:.6;font-size:11px;">نوع السؤال</b><b style="opacity:.6;font-size:11px;">العدد</b><b style="opacity:.6;font-size:11px;">درجة كل سؤال</b>' +
+              types.map(t => '<span>' + BANK_TYPES[t] + ' <span style="opacity:.55;font-size:11px;">(' + free.filter(q => String(q.type) === t).length + ')</span></span>' +
+                '<input type="number" min="0" data-d="qb-n" data-t="' + t + '" value="' + (bank.n[t] || '') + '" placeholder="0" style="' + s.inp + 'width:72px;">' +
+                '<select data-d="qb-m" data-t="' + t + '" style="' + s.inp + 'width:96px;">' + Array.from({ length: maxMark(t) }, (_, i) => i + 1).map(n => '<option value="' + n + '"' + (markFor(t) === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>').join('') +
+            '</div>' +
+            (types.length ? '<button data-d="qb-auto" style="' + s.main + 'margin-top:10px;">توليد الأسئلة آليًا</button>' : '<div style="font-size:12px;margin-top:6px;">أُضيفت كل أسئلة البنك إلى الورقة.</div>') +
+          '</div>' +
           '<div style="font-size:12px;font-weight:800;margin:4px 0;">أو اختر بنفسك</div>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><button data-d="qb-all" style="' + small + 'font-weight:800;">تحديد الكل</button><button data-d="qb-none" style="' + small + '">إلغاء التحديد</button></div>' +
-          '<div style="border:1px dashed ' + s.p.borderSoft + ';border-radius:10px;padding:8px;margin-bottom:8px;"><div style="font-size:12px;font-weight:800;margin-bottom:6px;">أو حدّد العدد من كل نوع، وتقترحها الأداة</div><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:12px;">' +
-          types.map(t => '<label>' + BANK_TYPES[t] + ' <input type="number" min="0" data-d="qb-n" data-t="' + t + '" value="' + (bank.n[t] || '') + '" placeholder="0" style="' + s.inp + 'width:60px;"> <span style="opacity:.6">من ' + free.filter(q => String(q.type) === t).length + '</span></label>').join('') +
-          '<button data-d="qb-suggest" style="' + small + 'font-weight:800;">اقترح</button></div></div>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px;font-size:12px;">التحديد اليدوي: <select data-d="qb-type" style="' + s.inp + '"><option value="">كل الأنواع</option>' + types.map(t => '<option value="' + t + '"' + (bank.type === t ? ' selected' : '') + '>' + BANK_TYPES[t] + '</option>').join('') + '</select><button data-d="qb-add" style="' + s.main + '">إضافة المحدد إلى الورقة</button></div>' +
           '<div id="td-qb-list" style="max-height:320px;overflow:auto;">' + shown.map(q => '<label style="display:flex;gap:8px;padding:6px 0;border-bottom:1px solid ' + s.p.borderSoft + ';font-size:12.5px;cursor:pointer;"><input type="checkbox" data-d="qb-check" data-id="' + q.id + '"' + (bank.sel.has(q.id) ? ' checked' : '') + '><div style="flex:1;"><span style="opacity:.6;font-size:11px;">' + (BANK_TYPES[q.type] || 'مقالي') + '</span><div>' + q.t + '</div></div></label>').join('') + '</div>';
       }
     }
-    if (mine.length) h += '<div style="font-weight:800;font-size:12.5px;margin-top:10px;">أسئلة الورقة من البنك (' + mine.length + ')</div>' + mine.map((q, i) => '<div style="padding:8px 0;border-bottom:1px solid ' + s.p.borderSoft + ';font-size:12.5px;"><div style="display:flex;gap:8px;"><div style="flex:1;">' + q.t + (q.img ? '<img src="' + q.img + '" style="max-width:100%;max-height:160px;display:block;">' : '') + '</div><input type="number" min="0" step="0.5" data-d="qb-mark" data-i="' + i + '" value="' + (q.mark || '') + '" placeholder="الدرجة" style="' + s.inp + 'width:70px;height:30px;"><button data-d="qb-del" data-i="' + i + '" style="' + small + 'height:30px;">حذف</button></div>' +
+    if (mine.length) h += '<div style="font-weight:800;font-size:12.5px;margin-top:10px;">أسئلة الورقة من البنك (' + mine.length + ')</div>' + mine.map((q, i) => '<div style="padding:8px 0;border-bottom:1px solid ' + s.p.borderSoft + ';font-size:12.5px;"><div style="display:flex;gap:8px;"><div style="flex:1;">' + q.t + (q.img ? '<img src="' + q.img + '" style="max-width:100%;max-height:160px;display:block;">' : '') + '</div><input type="number" min="0" max="' + maxMark(q.type) + '" step="0.5" data-d="qb-mark" data-i="' + i + '" value="' + (q.mark || '') + '" placeholder="الدرجة" style="' + s.inp + 'width:70px;height:30px;"><button data-d="qb-del" data-i="' + i + '" style="' + small + 'height:30px;">حذف</button></div>' +
       (q.type === 0 || q.type === 1 || q.type === 2 ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;">' + q.opts.map((o, j) => '<button type="button" data-d="qb-ok" data-i="' + i + '" data-j="' + j + '" style="' + small + (o.ok ? 'background:#bbf7d0;color:#111;font-weight:800;' : '') + '">' + (o.ok ? '✔ ' : '') + (o.h !== undefined ? o.h : o) + '</button>').join('') + '</div>' : '') + '</div>').join('');
     return h + '</div>';
   }
@@ -3788,26 +3815,23 @@
       const have = new Set(list.map(q => q.id));
       bank.sel = new Set(act === 'qb-all' ? bank.list.filter(q => !have.has(q.id)).map(q => q.id) : []);
       bank.type = '';
-    } else if (act === 'qb-suggest') {
-      const have = new Set(list.map(q => q.id));
-      bank.sel = new Set();
-      Object.entries(bank.n).forEach(([t, n]) => bank.list.filter(q => String(q.type) === t && !have.has(q.id)).sort(() => Math.random() - .5).slice(0, Math.max(0, Number(n) || 0)).forEach(q => bank.sel.add(q.id)));
-      if (!bank.sel.size) return showToast('اكتب العدد المطلوب من نوع واحد على الأقل', 'warn');
-      bank.type = '';
-      showToast('اقتُرح ' + bank.sel.size + ' سؤالًا، راجعها ثم أضفها', 'success');
     } else if (act === 'qb-auto') {
-      const have = new Set(list.map(q => q.id)), want = Math.max(1, Number(bank.n.total) || 10);
-      const pools = [0, 2, 4, 1, 3, 5].map(t => bank.list.filter(q => q.type === t && !have.has(q.id)).sort(() => Math.random() - .5)).filter(a => a.length);
-      const chosen = [];
-      while (chosen.length < want && pools.some(a => a.length)) pools.forEach(a => { if (a.length && chosen.length < want) chosen.push(a.pop()); });
-      if (!chosen.length) return showToast('لا توجد أسئلة أخرى لإضافتها', 'warn');
-      savePicked(list.concat(chosen.sort((a, b) => a.type - b.type))); bank.sel.clear();
-      showToast('أُضيف ' + chosen.length + ' سؤالًا إلى الورقة', 'success');
+      const have = new Set(list.map(q => q.id)), chosen = [], short = [];
+      Object.keys(BANK_TYPES).forEach(t => {
+        const n = Math.max(0, Number(bank.n[t]) || 0); if (!n) return;
+        const got = bank.list.filter(q => String(q.type) === t && !have.has(q.id)).sort(() => Math.random() - .5).slice(0, n);
+        got.forEach(q => chosen.push(Object.assign({}, q, { mark: markFor(t) })));
+        if (got.length < n) short.push(BANK_TYPES[t] + ': ' + got.length + ' من ' + n);
+      });
+      if (!chosen.length) return showToast('اكتب عدد الأسئلة لنوع واحد على الأقل', 'warn');
+      savePicked(list.concat(chosen)); bank.sel.clear(); bank.n = {};
+      const sum = chosen.reduce((a, q) => a + q.mark, 0);
+      showToast('أُضيف ' + chosen.length + ' سؤالًا بمجموع ' + sum + ' درجة' + (short.length ? ' — المتاح أقل في ' + short.join('، ') : ''), short.length ? 'warn' : 'success');
       redraw(); ensureDetails().then(() => { if (activeTab === 'exam') redraw(); });
       return;
     } else if (act === 'qb-add') {
       if (!bank.sel.size) return showToast('حدّد سؤالًا واحدًا على الأقل', 'warn');
-      savePicked(list.concat(bank.list.filter(q => bank.sel.has(q.id) && !list.some(x => x.id === q.id)))); bank.sel.clear();
+      savePicked(list.concat(bank.list.filter(q => bank.sel.has(q.id) && !list.some(x => x.id === q.id)).map(q => Object.assign({}, q, { mark: markFor(q.type) })))); bank.sel.clear();
       redraw(); ensureDetails().then(() => { if (activeTab === 'exam') redraw(); });
       return;
     } else if (act === 'qb-del') { list.splice(i, 1); savePicked(list); }
@@ -3977,8 +4001,9 @@
     if (act === 'who' || act === 'refl') return;
     if (act === 'qb-check') { el.checked ? bank.sel.add(Number(el.dataset.id)) : bank.sel.delete(Number(el.dataset.id)); const c = document.getElementById('td-qb-count'); if (c) c.textContent = bank.sel.size; return; }
     if (act === 'qb-n') { bank.n[el.dataset.t] = el.value; return; }
+    if (act === 'qb-m') { (bank.m = bank.m || {})[el.dataset.t] = el.value; return; }
     if (act === 'qb-type') { bank.type = el.value; return redraw(); }
-    if (act === 'qb-mark') { const list = picked(); list[Number(el.dataset.i)].mark = Number(el.value) || 0; savePicked(list); return; }
+    if (act === 'qb-mark') { const list = picked(), q = list[Number(el.dataset.i)]; q.mark = Math.min(maxMark(q.type), Math.max(0, Number(el.value) || 0)); el.value = q.mark || ''; savePicked(list); return; }
     if (act === 'prof') { if (el.tagName === 'SELECT') { const v = prof(); v[el.dataset.k] = el.value; if (el.dataset.k === 'ex_type') { v.ex_scope = ''; lessonsOpen = true; } setState(K_PROF, JSON.stringify(v)); redraw(); if (el.dataset.k === 'ex_scope' && el.value) searchBank(); } return; }
     if (act === 'color') { const k = el.dataset.kind, t = theme(k); setLook('t_' + k, { c1: t.c1, c2: t.c2, [el.dataset.c]: el.value }); return redraw(); }
     if (act === 'font') { setState('td_v5_font', el.value); screenFont(); return redraw(); }
@@ -4506,7 +4531,7 @@
         if (bad.length) {
           saveAttDiag(after[0], 'verify ' + bad.length + '/' + a.students.length);
           setAtt(null); renderAttPanel();
-          showToast('لم يتم الحفظ: تعذّر تحديد حالة ' + bad.length + ' طالب. حضّرهم يدوياً الآن، ثم أرسل التشخيص من «الإعدادات» إلى الدعم الفني.', 'error');
+          showToast('لم يتم الحفظ: تعذّر تحديد حالة ' + bad.length + ' طالب. حضّرهم يدوياً الآن، ثم اضغط «الدعم الفني» أعلى الأداة وأرسل التشخيص.', 'error');
           return;
         }
         saveAttDiag(after[0], 'before-save');
@@ -4640,11 +4665,24 @@
       '<button type="button" data-action="diag" data-via="mail" style="' + b + 'background:' + p.surface + ';color:' + p.brandDark + ';">برنامج بريد آخر</button></div>' +
       '<div style="font-size:11.5px;margin-top:6px;color:' + p.muted + ';" dir="ltr">' + SUPPORT_EMAIL + '</div></div>';
   }
+  function openSupport() {
+    const old = document.getElementById('td-support'); if (old) old.remove();
+    const p = palette(), d = document.createElement('div');
+    d.id = 'td-support'; d.dir = 'rtl';
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Tajawal,Segoe UI,sans-serif;';
+    d.innerHTML = '<div style="background:' + p.surface + ';border-radius:14px;max-width:520px;width:100%;padding:4px 16px 16px;max-height:92dvh;overflow:auto;">' + supportCard() +
+      '<button type="button" data-x style="margin-top:10px;border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:8px 18px;font-weight:700;font-size:12.5px;cursor:pointer;">إغلاق</button></div>';
+    d.addEventListener('click', (e) => {
+      if (e.target === d || e.target.closest('[data-x]')) return d.remove();
+      const b = e.target.closest('[data-via]'); if (b) copyDiagnostics(b.dataset.via);
+    });
+    mountOverlay(d);
+  }
   function copyDiagnostics(via) {
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '10.8', source: scanSource, url: location.pathname,
+      version: '10.9', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -4654,7 +4692,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة (Ctrl+V) ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 10.8'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر (Ctrl+V):\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 10.9'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر (Ctrl+V):\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -4896,7 +4934,7 @@
     else if (activeTab === 'log') renderLogTab(body);
     else {
       renderSettingsTab(body);
-      body.insertAdjacentHTML('beforeend', supportCard());
+
       if (!body.querySelector('[data-tab]')) body.insertAdjacentHTML('afterbegin', '<div style="display:flex;gap:8px;margin-bottom:10px;"><button data-tab="templates" type="button" style="' + ui().btn + '">القوالب</button><button data-tab="log" type="button" style="' + ui().btn + '">السجل</button></div>');
     }
     renderRunBanner();
@@ -4941,12 +4979,13 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 10.8</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 10.9</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
             '<button data-tab="settings" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الإعدادات</button>' +
           '</div>' +
+          '<button data-action="support" type="button" style="border:1.5px solid #f59e0b;background:#fffbeb;color:#92400e;border-radius:99px;padding:0 14px;height:32px;font-weight:800;font-size:12px;cursor:pointer;font-family:inherit;">🛟 الدعم الفني</button>' +
           '<button data-action="minimize-app" type="button" style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:0 12px;height:32px;font-weight:700;font-size:12px;cursor:pointer;" title="تصغير الأداة">— تصغير</button>' +
         '</div>' +
         '<div id="td-run-banner" style="display:none;margin:10px 14px 0;border-radius:10px;padding:10px 12px;"></div>' +
@@ -5033,6 +5072,7 @@
       }
       else if (act === 'student-reports') { studentReports(); }
       else if (act === 'diag') { copyDiagnostics(el.dataset.via); }
+      else if (act === 'support') { openSupport(); }
       else if (act === 'batch-run') {
         const ids = getSelectedIds();
         if (!ids.length) { showToast('حدد حصة واحدة على الأقل', 'warn'); return; }
