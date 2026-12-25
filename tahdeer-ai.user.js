@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      11.1
+// @version      11.2
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -553,7 +553,7 @@
     (full ? app : (document.body || document.documentElement)).appendChild(el);
   }
   function remountOverlays() {
-    ['td-att-panel', 'td-dialog', 'td-result'].forEach(id => { const el = document.getElementById(id); if (el) mountOverlay(el); });
+    ['td-att-panel', 'td-att-rep', 'td-dialog', 'td-result'].forEach(id => { const el = document.getElementById(id); if (el) mountOverlay(el); });
   }
 
   function palette() {
@@ -3352,7 +3352,7 @@
   }
   setInterval(greet, 800);
   const ownerKey = (name) => { const w = nrm(name).split(/\s+/).filter(Boolean); return w.length ? w[0] + ' ' + w[w.length - 1] : ''; };
-  const ownKeys = () => [K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_noplan', 'td_v5_anchor'];
+  const ownKeys = () => [K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_noplan', 'td_v5_anchor', 'td_v5_attlog'];
   const dropState = (k) => { try { localStorage.removeItem(k); } catch (e) {} try { sessionStorage.removeItem(k); } catch (e) {} };
   // لكل معلم على المتصفح نفسه بياناته: تُحفظ بيانات السابق وتُستعاد بيانات الحالي
   function syncAccount() {
@@ -3990,11 +3990,7 @@
   function goService(to) {
     if (to === 'rep-all') return studentReports();
     if (to === 'rep-grade') { location.href = '/Gradebook'; return; }
-    if (to === 'rep-att') {
-      const key = ssGet('td_school_key');
-      if (key) location.href = '/TeachersReports/Students/AttendanceReport/' + key; else studentReports();
-      return;
-    }
+    if (to === 'rep-att') return attReports();
     if (to === 'sheet' || (to === 'exam' && examType() === 'ورقة عمل')) { const v = prof(); v.ex_type = to === 'sheet' ? 'ورقة عمل' : 'اختبار فتري'; setState(K_PROF, JSON.stringify(v)); to = 'exam'; }
     activeTab = to; setState(K_TAB, to); redraw();
   }
@@ -4068,29 +4064,125 @@
     saveDists(all); redraw();
   });
 
-  // ---------- تذكير الحضور في آخر 5 دقائق (القرار والإرسال للمعلم) ----------
+  // ---------- تذكير الحضور عند الدقيقة 5 و40 و55 (القرار والإرسال للمعلم) ----------
   const reminded = new Set();
   setInterval(() => {
     if (!alertsOn() || getAtt() || getState(K_PREP_BUSY) === '1' || getQueue().length || document.getElementById('td-remind')) return;
     const today = dateKey(formatHijriDate(new Date())), now = Date.now();
     const sent = safeParse(getState('td_v5_att_sent'), {});
+    const log = attLog();
+    let stage = 0;
     const slot = liveSlots.find(x => {
-      if (!realTimes()[x.periodOrder] || x.attendanceDone || sent[currentWeekKey() + '|' + x.id] || reminded.has(today + x.id) || dateKey(slotHijriDate(x.dayName)) !== today) return false;
+      if (!realTimes()[x.periodOrder] || x.attendanceDone || sent[currentWeekKey() + '|' + x.id] || log[currentWeekKey() + '|' + x.id] || dateKey(slotHijriDate(x.dayName)) !== today) return false;
       const t = slotStart(x);
-      return t !== null && now >= t + 35 * 60000 && now < t + 45 * 60000;
+      if (t === null) return false;
+      const m = (now - t) / 60000, st = m >= 55 && m < 60 ? 55 : m >= 40 && m < 45 ? 40 : m >= 5 && m < 20 ? 5 : 0;
+      if (!st || reminded.has(today + x.id + st)) return false;
+      stage = st; return true;
     });
     if (!slot) return;
-    reminded.add(today + slot.id);
+    reminded.add(today + slot.id + stage);
     try { if (window.Notification && Notification.permission === 'granted') new Notification('تحضير الطلاب', { body: slot.periodNum + ' · ' + slot.gradeName + ' ' + slot.sectionCode, tag: today + slot.id }); } catch (e) {}
     const d = document.createElement('div');
     d.id = 'td-remind'; d.dir = 'rtl';
     d.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#fff;color:#1f2937;border:2px solid #d97706;border-radius:12px;padding:12px 16px;box-shadow:0 8px 30px rgba(0,0,0,.25);font:700 14px/1.8 Tahoma,sans-serif;width:min(92vw,430px);';
-    d.innerHTML = '<div>بقيت دقائق على نهاية ' + escHtml(slot.periodNum + ' · ' + slot.gradeName + ' ' + slot.sectionCode) + ' ولم يُحضَّر الطلاب.</div>' +
-      '<button type="button" data-go="1" style="background:#1d8354;color:#fff;border:0;border-radius:8px;padding:8px 18px;font-weight:800;cursor:pointer;margin-inline-end:8px;">تحضير الطلاب الآن</button>' +
+    d.innerHTML = '<div>' + (stage === 5 ? 'بدأت ' : stage === 40 ? 'قاربت على الانتهاء ' : 'بقيت دقائق على انتهاء مهلة ') + escHtml(slot.periodNum + ' · ' + slot.gradeName + ' ' + slot.sectionCode) + (stage === 5 ? '. ارصد الحضور.' : ' ولم يُرصد الحضور.') + '</div>' +
+      '<button type="button" data-go="1" style="background:#1d8354;color:#fff;border:0;border-radius:8px;padding:8px 18px;font-weight:800;cursor:pointer;margin-inline-end:8px;">رصد الحضور الآن</button>' +
       '<button type="button" data-go="0" style="background:none;border:1px solid #cbd5e1;border-radius:8px;padding:7px 14px;cursor:pointer;">لاحقاً</button>';
     d.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; d.remove(); if (b.dataset.go === '1') startAttendance(slot.id); });
     document.body.appendChild(d);
   }, 20000);
+
+  // ---------- «حصتي الآن» ----------
+  function nowSlot() {
+    const today = dateKey(formatHijriDate(new Date())), now = Date.now();
+    const list = liveSlots.filter(x => dateKey(slotHijriDate(x.dayName)) === today && !isHolidaySlot(x))
+      .map(x => ({ x, t: slotStart(x) })).filter(o => o.t !== null && now < o.t + 60 * 60000).sort((a, b) => a.t - b.t);
+    // الحصة الجارية هي الأحدث بدءًا، وإلا فالقادمة
+    const running = list.filter(o => o.t <= now);
+    return running[running.length - 1] || list[0] || null;
+  }
+  let nowHtml = '';
+  function renderNow() {
+    const el = document.getElementById('td-now'); if (!el) return;
+    if (activeTab !== 'schedule') { el.style.display = 'none'; return; }
+    const p = palette(), o = nowSlot(), now = Date.now();
+    const btn = (act, label, solid, id) => '<button type="button" data-action="' + act + '"' + (id ? ' data-slot-id="' + escHtml(id) + '"' : '') + ' style="border:1px solid ' + p.brand + ';background:' + (solid ? p.brand : p.surface) + ';color:' + (solid ? '#fff' : p.brandDark) + ';border-radius:8px;padding:8px 16px;font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer;">' + label + '</button>';
+    let title = 'لا حصة الآن', sub = 'تظهر هنا حصتك وقت بدئها.', acts = '';
+    if (o) {
+      const x = o.x, m = Math.floor((now - o.t) / 60000), k = currentWeekKey() + '|' + x.id;
+      const done = x.attendanceDone || attLog()[k], wait = safeParse(getState('td_v5_att_sent'), {})[k];
+      title = (m < 0 ? 'حصتك القادمة: ' : 'حصتي الآن: ') + x.periodNum + ' · ' + x.subjectName + ' · ' + x.gradeName + ' ' + x.sectionCode;
+      sub = wait ? '✓ أُرسل الرصد للقائد للموافقة' : done ? '✓ رُصد الحضور' :
+        m < 0 ? 'تبدأ بعد ' + (-m) + ' دقيقة' : m < 45 ? 'بقي ' + (45 - m) + ' دقيقة على نهاية الحصة' : 'مهلة الرصد: بقي ' + (60 - m) + ' دقيقة';
+      if (!realTimes()[x.periodOrder]) sub += ' (الوقت تقريبي)';
+      if (!x.lessonPrepared && x.status !== 'missed') acts += btn('prepare-slot', 'تحضير الدرس', false, x.id);
+      if (m >= 0 && !done && !wait) acts += btn('attendance', 'رصد الحضور', true, x.id);
+    }
+    const html = '<div style="min-width:0;flex:1 1 220px;"><div style="font-weight:800;font-size:13.5px;color:' + p.text + ';">' + escHtml(title) + '</div><div style="font-size:12px;color:' + p.muted + ';">' + escHtml(sub) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;">' + acts + btn('att-reports', 'تقارير الحضور', false) + '</div>';
+    el.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 14px 0;padding:10px 14px;border-radius:12px;border:1px solid ' + p.borderSoft + ';border-inline-start:4px solid ' + p.brand + ';background:' + p.surfaceSoft + ';';
+    if (nowHtml !== html || !el.firstChild) { nowHtml = html; el.innerHTML = html; }
+  }
+  setInterval(renderNow, 3000);
+
+  // ---------- تقارير الحضور ----------
+  const attStName = (k) => (ATT_STATUS.find(x => x[0] === k) || [0, '—'])[1];
+  function buildAttReport(kind, cls, key) {
+    const rows = Object.values(attLog()).filter(r => r.cls === cls && (kind === 'day' ? r.d === key : kind === 'week' ? r.w === key : r.d.slice(0, 7) === key))
+      .sort((a, b) => a.d.localeCompare(b.d) || a.per - b.per);
+    const names = [];
+    rows.forEach(r => r.s.forEach(x => { if (!names.includes(x[0])) names.push(x[0]); }));
+    const cols = kind === 'month' ? [] : rows.map(r => r.day + ' ' + r.d.slice(5) + ' (ح' + r.per + ')' + (r.wait ? ' *' : ''));
+    const head = ['م', 'اسم الطالب'].concat(cols, ['غياب', 'تأخر', 'استئذان', 'الحضور %']);
+    const body = names.map((n, i) => {
+      const st = rows.map(r => { const f = r.s.find(x => x[0] === n); return f ? f[1] : ''; });
+      const c = (k) => st.filter(v => v === k).length, total = st.filter(Boolean).length;
+      return [i + 1, n].concat(kind === 'month' ? [] : st.map(v => v ? attStName(v) : '—'), [c('absent'), c('late'), c('excused'), total ? Math.round(100 * (c('present') + c('late')) / total) + '%' : '—']);
+    });
+    return { head, body, sessions: rows.length, wait: rows.some(r => r.wait) };
+  }
+  const repSel = { kind: 'week', cls: '', key: '' };
+  function attReports() {
+    let d = document.getElementById('td-att-rep');
+    if (!d) {
+      d = document.createElement('div'); d.id = 'td-att-rep'; d.dir = 'rtl';
+      d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:10px;font-family:Tajawal,Segoe UI,sans-serif;';
+      mountOverlay(d);
+      d.addEventListener('change', e => { const k = e.target.dataset.rk; if (!k) return; repSel[k] = e.target.value; if (k !== 'key') repSel.key = ''; attReports(); });
+      d.addEventListener('click', e => {
+        if (e.target === d || e.target.closest('[data-rx="close"]')) return d.remove();
+        const b = e.target.closest('[data-rx]'); if (!b) return;
+        if (b.dataset.rx === 'platform') { const key = ssGet('td_school_key'); if (key) location.href = '/TeachersReports/Students/AttendanceReport/' + key; else studentReports(); return; }
+        const r = buildAttReport(repSel.kind, repSel.cls, repSel.key);
+        const name = 'تقرير الحضور ' + { day: 'اليومي', week: 'الأسبوعي', month: 'الشهري' }[repSel.kind] + ' - ' + repSel.cls.replace(' / ', ' ') + ' - ' + repSel.key.replace(/\//g, '-');
+        if (b.dataset.rx === 'print') return printDoc(name, repTable(r, '#000'), { landscape: r.head.length > 8 });
+        const cell = (v) => '"' + String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"';
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob(['\ufeff' + [r.head].concat(r.body).map(x => x.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+        link.download = name + '.csv'; document.body.appendChild(link); link.click(); link.remove();
+      });
+    }
+    const p = palette(), all = Object.values(attLog());
+    const uniq = (a) => a.filter((v, i) => a.indexOf(v) === i);
+    const classes = uniq(all.map(r => r.cls)).sort();
+    if (!classes.includes(repSel.cls)) repSel.cls = classes[0] || '';
+    const mine = all.filter(r => r.cls === repSel.cls);
+    const keys = uniq(mine.map(r => repSel.kind === 'day' ? r.d : repSel.kind === 'week' ? r.w : r.d.slice(0, 7))).sort().reverse();
+    if (!keys.includes(repSel.key)) repSel.key = keys[0] || '';
+    const sel = (k, opts) => '<select data-rk="' + k + '" style="border:1px solid ' + p.border + ';border-radius:8px;padding:7px 10px;font-family:inherit;font-size:12.5px;background:' + p.surface + ';color:' + p.text + ';">' + opts.map(o => '<option value="' + escHtml(o[0]) + '"' + (o[0] === repSel[k] ? ' selected' : '') + '>' + escHtml(o[1]) + '</option>').join('') + '</select>';
+    const act = (k, t, solid) => '<button type="button" data-rx="' + k + '" style="border:1px solid ' + p.brand + ';background:' + (solid ? p.brand : p.surface) + ';color:' + (solid ? '#fff' : p.brandDark) + ';border-radius:8px;padding:8px 14px;font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer;">' + t + '</button>';
+    const r = repSel.key ? buildAttReport(repSel.kind, repSel.cls, repSel.key) : null;
+    d.innerHTML = '<div style="background:' + p.surface + ';color:' + p.text + ';border-radius:14px;width:100%;max-width:900px;max-height:94dvh;display:flex;flex-direction:column;">' +
+      '<div style="padding:12px 14px;border-bottom:1px solid ' + p.borderSoft + ';display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><b style="color:' + p.brandDark + ';margin-inline-end:auto;">تقارير الحضور</b>' +
+      (r ? sel('kind', [['day', 'يومي'], ['week', 'أسبوعي'], ['month', 'شهري']]) + sel('cls', classes.map(c => [c, c])) + sel('key', keys.map(k => [k, (repSel.kind === 'week' ? 'أسبوع ' : '') + k])) : '') + '</div>' +
+      '<div style="overflow:auto;padding:12px 14px;flex:1;">' + (r ? '<div style="font-size:12px;color:' + p.muted + ';margin-bottom:8px;">' + r.sessions + ' حصة معتمدة من الأداة' + (r.wait ? ' · (*) بانتظار موافقة القائد' : '') + '</div>' + repTable(r, p.borderSoft) :
+        '<div style="padding:24px;text-align:center;font-size:13px;color:' + p.muted + ';">لا توجد بيانات بعد. تظهر التقارير بعد أول حصة ترصد حضورها من الأداة.</div>') + '</div>' +
+      '<div style="padding:10px 14px;border-top:1px solid ' + p.borderSoft + ';display:flex;gap:8px;flex-wrap:wrap;">' + (r ? act('print', 'طباعة / PDF', true) + act('csv', 'Excel') : '') + act('platform', 'تقرير مدرستي الكامل') + act('close', 'إغلاق') + '</div></div>';
+  }
+  function repTable(r, line) {
+    const td = (v, h) => '<' + (h ? 'th' : 'td') + ' style="border:1px solid ' + line + ';padding:4px 6px;text-align:center;font-size:11.5px;' + (v === 'غائب' ? 'color:#d92d20;font-weight:800;' : '') + '">' + escHtml(String(v)) + '</' + (h ? 'th' : 'td') + '>';
+    return '<table style="width:100%;border-collapse:collapse;"><tr>' + r.head.map(v => td(v, true)).join('') + '</tr>' + r.body.map(x => '<tr>' + x.map(v => td(v)).join('') + '</tr>').join('') + '</table>';
+  }
 
   // ---------- منبهات التقويم (تعمل والمتصفح مغلق) ----------
   const DAY_IDX = [['الأحد', 0], ['الاثنين', 1], ['الثلاثاء', 2], ['الأربعاء', 3], ['الخميس', 4]];
@@ -4337,6 +4429,8 @@
 
   // ---------- الحضور والتحفيز ----------
   const K_ATT = 'td_v5_att';
+  const K_ATTLOG = 'td_v5_attlog';
+  const attLog = () => safeParse(getState(K_ATTLOG), {});
   const getAtt = () => safeParse(getState(K_ATT), null);
   const setAtt = (a) => setState(K_ATT, a ? JSON.stringify(a) : null);
   const ATT_STATUS = [
@@ -4350,7 +4444,7 @@
     const t = slotStart(slot), now = Date.now();
     if (slot.attendanceDone) return 'تم تحضير طلاب هذه الحصة من قبل.';
     if (t !== null && now < t) return 'لم يحن بعد موعد تحضير طلاب هذه الحصة.';
-    if (t !== null && now > t + 45 * 60000) return 'انتهى وقت تحضير الطلاب لهذه الحصة.';
+    if (t !== null && now > t + 60 * 60000) return 'انتهى وقت تحضير الطلاب لهذه الحصة.';
     return 'تحضير الطلاب غير متاح الآن: لا يظهر زر «الحضور والتحفيز» لهذه الحصة (ربما سُجّل الحضور من قبل).';
   }
   function attUnavailable(a, slot) {
@@ -4362,7 +4456,7 @@
     const t0 = slotStart(sl);
     if (t0 !== null && new Date(t0).setHours(0, 0, 0, 0) > Date.now()) return showToast('لم يحن بعد موعد تحضير طلاب هذه الحصة.', 'warn');
     const rg = syncRealWeekDateFromMadrasati(true);
-    setAtt({ slotId, slot: sl, weekStart: rg ? rg.rawStart : currentWeekKey(), phase: 'open', started: Date.now(), clicked: false, clickN: 0, students: [], msg: 'جاري التحضير لفتح الحصة…' });
+    setAtt({ slotId, slot: sl, date: slotHijriDate(sl.dayName), weekStart: rg ? rg.rawStart : currentWeekKey(), phase: 'open', started: Date.now(), clicked: false, clickN: 0, students: [], msg: 'جاري التحضير لفتح الحصة…' });
     renderAttPanel();
   }
   function starsOf(row) {
@@ -4529,8 +4623,15 @@
       motiv[wk + '|' + a.slotId] = (a.students || []).map(x => [x.name, x.star]);
       setState('td_v5_motiv', JSON.stringify(motiv));
     } catch (e) {}
+    try {
+      if (sl && (a.students || []).length) {
+        const log = attLog();
+        log[wk + '|' + a.slotId] = { w: wk, d: a.date || slotHijriDate(sl.dayName), day: sl.dayName, per: sl.periodOrder, subj: sl.subjectName, cls: secKey(sl), wait: kind === 'approval', s: a.students.map(x => [x.name, x.status]) };
+        setState(K_ATTLOG, JSON.stringify(log));
+      }
+    } catch (e) {}
     lastSig = '';
-    setAtt(null); renderAttPanel(); renderDashboard();
+    setAtt(null); renderAttPanel(); renderDashboard(); renderNow();
     showToast(kind === 'approval' ? 'أُرسل للقائد: لن يُسجَّل حضور الطلاب حتى يوافق' : 'تأكد حفظ الحضور في مدرستي', 'success');
   }
   function findOkToast() {
@@ -4685,6 +4786,7 @@
         if (act === 'close') { setAtt(null); renderAttPanel(); return; }
         if (act === 'set') { cur.students[i].status = el.getAttribute('data-st'); }
         else if (act === 'star') { const n = Number(el.getAttribute('data-n')); cur.students[i].star = cur.students[i].star === n ? 0 : n; }
+        else if (act === 'toggle') { cur.students[i].status = cur.students[i].status === 'absent' ? 'present' : 'absent'; }
         else if (act === 'all-present') { cur.students.forEach(s => { s.status = 'present'; }); }
         else if (act === 'all-stars') { cur.students.forEach(s => { s.star = 1; }); }
         else if (act === 'send') { cur.phase = 'apply'; cur.started = Date.now(); setAtt(cur); renderAttPanel(); return; }
@@ -4708,9 +4810,10 @@
         '<button type="button" data-att="all-present" style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer;">الكل حاضر</button>' +
         '<span style="font-size:12px;font-weight:700;color:' + p.ok + ';">' + counts.present + ' حاضر</span>' +
         '<span style="font-size:12px;font-weight:700;color:' + p.red + ';">' + counts.absent + ' غائب</span></div>' +
+        '<div style="font-size:12px;color:' + p.muted + ';margin-bottom:8px;">الجميع حاضر مبدئيًا: المس اسم الغائب ثم اعتمد. لا يُحفظ شيء قبل ضغطك زر الاعتماد.</div>' +
         '<div style="display:grid;gap:6px;">' + a.students.map((s, i) =>
           '<div style="border:1px solid ' + p.borderSoft + ';border-radius:10px;padding:7px 9px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:' + p.surface + ';">' +
-          '<div style="flex:1 1 170px;font-size:13px;font-weight:700;color:' + p.text + ';">' + escHtml(s.name) + '</div>' +
+          '<button type="button" data-att="toggle" data-i="' + i + '" style="flex:1 1 170px;text-align:right;border:none;background:transparent;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;padding:6px 0;color:' + (s.status === 'absent' ? p.red : p.text) + ';">' + escHtml(s.name) + '</button>' +
           kinds.map(k => { const st = ATT_STATUS.find(x => x[0] === k); const on = s.status === k; const col = k === 'absent' ? p.red : p.ok;
             return '<button type="button" data-att="set" data-i="' + i + '" data-st="' + k + '" style="border:1px solid ' + (on ? col : p.border) + ';background:' + (on ? col : p.surface) + ';color:' + (on ? '#fff' : p.text) + ';border-radius:7px;padding:4px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + st[1] + '</button>'; }).join('') +
           '<span style="display:inline-flex;gap:1px;" title="تحفيز الطالب">' + [1, 2, 3].map(n => '<button type="button" data-att="star" data-i="' + i + '" data-n="' + n + '" style="border:none;background:transparent;font-size:20px;line-height:1;cursor:pointer;color:' + (s.star >= n ? '#f59e0b' : '#cbd5e1') + ';padding:0 1px;">★</button>').join('') + '</span>' +
@@ -4721,7 +4824,7 @@
         '<div style="padding:12px 14px;border-bottom:1px solid ' + p.borderSoft + ';font-weight:800;font-size:14px;color:' + p.brandDark + ';">' + escHtml(title) + '</div>' +
         '<div style="padding:12px 14px;overflow:auto;flex:1;">' + body + '</div>' +
         '<div style="padding:10px 14px;border-top:1px solid ' + p.borderSoft + ';display:flex;gap:8px;">' +
-          (a.phase === 'edit' ? '<button type="button" data-att="send" style="flex:1;background:' + p.brand + ';color:#fff;border:none;border-radius:9px;padding:10px;font-weight:800;font-size:13px;cursor:pointer;">' + (approval ? 'إرسال للموافقة' : 'حفظ الحضور في مدرستي') + '</button>' : '') +
+          (a.phase === 'edit' ? '<button type="button" data-att="send" style="flex:1;background:' + p.brand + ';color:#fff;border:none;border-radius:9px;padding:10px;font-weight:800;font-size:13px;cursor:pointer;">' + (approval ? 'اعتماد وإرسال للموافقة' : 'اعتماد وحفظ في مدرستي') + '</button>' : '') +
           '<button type="button" data-att="close" style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:9px;padding:10px 16px;font-weight:700;font-size:13px;cursor:pointer;">إغلاق</button>' +
         '</div>' +
       '</div>';
@@ -4785,7 +4888,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '11.1', source: scanSource, url: location.pathname,
+      version: '11.2', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -4795,7 +4898,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 11.1'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 11.2'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -5018,6 +5121,7 @@
   }
 
   function renderDashboard() {
+    setTimeout(renderNow, 0);
     const body = document.getElementById('td-body-pane');
     if (!body) return;
     const p = palette();
@@ -5082,7 +5186,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 11.1</div>' +
+          '<div class="td-ttl" style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 11.2</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
@@ -5095,6 +5199,7 @@
           '<button data-action="minimize-app" type="button" style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:0 12px;height:32px;font-weight:700;font-size:12px;cursor:pointer;" title="تصغير الأداة">— تصغير</button>' +
           '</div></div>' +
         '</div>' +
+        '<div id="td-now" style="display:none;"></div>' +
         '<div id="td-run-banner" style="display:none;margin:10px 14px 0;border-radius:10px;padding:10px 12px;"></div>' +
         '<div id="td-body-pane" style="flex:1;overflow-y:auto;padding:14px;"></div>' +
       '</div>';
@@ -5160,6 +5265,7 @@
         setState(K_SLOTADD, JSON.stringify(map)); lastSig = ''; renderDashboard();
       }
       else if (act === 'attendance') { startAttendance(el.getAttribute('data-slot-id')); }
+      else if (act === 'att-reports') { attReports(); }
       else if (act === 'edit-lesson') { lessonAction(el.getAttribute('data-slot-id'), 'edit'); }
       else if (act === 'delete-lesson') { lessonAction(el.getAttribute('data-slot-id'), 'delete'); }
       else if (act === 'ics') { showAlertsPanel(); }
