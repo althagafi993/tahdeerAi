@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      10.9
+// @version      11.0
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -1174,7 +1174,7 @@
       return b.o;
     }
     const hist = (getHist()[ctx.pathKey]) || { units: {}, unitDone: [] };
-    const mode = cfg.lessonMode || 'sequential';
+    const mode = autoOn() && noPlanOk() ? 'sequential' : (cfg.lessonMode || 'sequential');
     const curRule = (curMatch && curMatch.rule) || null;
     if (kind === 'unit') {
       if (tpl && tpl.unitHint) {
@@ -3332,15 +3332,29 @@
   const K_OWNER = 'td_v5_owner', K_NAME = 'td_v5_owner_name', K_MINE = 'td_v5_mine', K_SCHOOL = 'td_v5_school';
   const accName = () => getState(K_NAME) || '';
   // اسم المعلم من رأس صفحة مدرستي (في وضع «معلم» فقط)
+  const K_FEMALE = 'td_v5_female';
   function headerTeacher() {
     for (const a of document.querySelectorAll('.navbar-nav-link')) {
-      const m = a.textContent.replace(/\s+/g, ' ').trim().match(/^(.{5,60}?)\s*معلم[ةه]?$/);
-      if (m) return m[1].trim();
+      const m = a.textContent.replace(/\s+/g, ' ').trim().match(/^(.{5,60}?)\s*معلم([ةه]?)$/);
+      if (m) { setState(K_FEMALE, m[2] ? '1' : null); return m[1].trim(); }
     }
     return '';
   }
+  // ترحيب أعلى الأداة باسم المعلم أو المعلمة
+  let hiFont = false;
+  function greet() {
+    const el = document.getElementById('td-hello'); if (!el) return;
+    const w = accName().replace(/\s+(بن|بنت)\s+/g, ' ').split(/\s+/).filter(Boolean);
+    // «عبد الرحمن» و«عبد الله» اسم واحد
+    const first = w[0] === 'عبد' && w[1] ? w[0] + ' ' + w[1] : w[0];
+    const text = w.length ? 'أهلًا بك، ' + (getState(K_FEMALE) === '1' ? 'أستاذة ' : 'أستاذ ') + first + (w.length > 1 && w[w.length - 1] !== first ? ' ' + w[w.length - 1] : '') : '';
+    if (el.textContent !== text) el.textContent = text;
+    el.style.display = text ? 'block' : 'none';
+    if (text && !hiFont) { hiFont = true; loadFont(document, 'Aref Ruqaa').catch(() => {}); }
+  }
+  setInterval(greet, 800);
   const ownerKey = (name) => { const w = nrm(name).split(/\s+/).filter(Boolean); return w.length ? w[0] + ' ' + w[w.length - 1] : ''; };
-  const ownKeys = () => [K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd'];
+  const ownKeys = () => [K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_noplan', 'td_v5_anchor'];
   const dropState = (k) => { try { localStorage.removeItem(k); } catch (e) {} try { sessionStorage.removeItem(k); } catch (e) {} };
   // لكل معلم على المتصفح نفسه بياناته: تُحفظ بيانات السابق وتُستعاد بيانات الحالي
   function syncAccount() {
@@ -4197,14 +4211,20 @@
       scrapeSchedule();
       renderDashboard();
       applyBlocked();
+      if (noPlanOk()) await learnAnchors();
+      if (!autoOn() || getState(K_PREP_BUSY) === '1' || getQueue().length) return;
       const stage = st.stage;
       st.stage++;
       setState(K_AUTOST, JSON.stringify(st));
       if (stage === 2) return; // المرحلة الأخيرة: العودة للأسبوع الحالي فقط
       const ids = liveSlots.filter(s => !s.lessonPrepared && s.status === 'pending' && !isHolidaySlot(s) && !isOut(s))
         .sort((a, b) => dayIdx(a) - dayIdx(b) || a.periodOrder - b.periodOrder).map(s => s.id);
-      const planned = ids.filter(id => distReady(liveSlots.find(s => s.id === id)));
-      if (!planned.length && ids.length) { showToast('التحضير التلقائي ينتظر اعتماد «توزيع المنهج»', 'warn'); return; }
+      const slotOf = (id) => liveSlots.find(s => s.id === id);
+      const unplanned = ids.filter(id => { const f = distOf(slotOf(id)); return !f || !f[1].approved; });
+      // لم يعتمد التوزيع ولم يُسأل بعد: نسأله مرة واحدة
+      if (unplanned.length && !noPlanOk() && !hasPlan()) { st.stage = stage; setState(K_AUTOST, JSON.stringify(st)); askNoPlan(); return; }
+      const planned = ids.filter(id => distReady(slotOf(id)) || (noPlanOk() && hasAnchor(slotOf(id))));
+      if (!planned.length && ids.length) { showToast(noPlanOk() ? 'لم أعرف آخر درس لهذا الفصل: حضّر له حصة واحدة، ثم يكمل التحضير التلقائي' : 'حدّد في «توزيع المنهج» أين وصلت في كل فصل', 'warn'); return; }
       ids.length = 0; ids.push(...planned);
       const wk = (syncRealWeekDateFromMadrasati(true) || {}).rawStart || null;
       // لا نعيد محاولة حصة تعذّرت قبل 10 دقائق (يمنع التكرار المستمر)
@@ -4221,12 +4241,97 @@
     } finally { autoBusy = false; }
   }
   setInterval(() => { autoPrepTick().catch(e => console.error('[TD5]', e)); }, 5000);
+  const K_NOPLAN = 'td_v5_noplan';
+  const noPlanOk = () => getState(K_NOPLAN) === '1';
+  const hasPlan = () => Object.values(myDists()).some(d => d.approved);
+  function askNoPlan() {
+    if (document.getElementById('td-dialog')) return;
+    const p = palette(), d = document.createElement('div');
+    d.id = 'td-dialog'; d.dir = 'rtl';
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Tajawal,Segoe UI,sans-serif;';
+    const b = 'flex:1;border-radius:10px;padding:11px;font-weight:800;font-size:13.5px;cursor:pointer;font-family:inherit;';
+    d.innerHTML = '<div style="background:' + p.surface + ';color:' + p.text + ';border-radius:16px;max-width:440px;width:100%;padding:18px;border-top:6px solid #f59e0b;">' +
+      '<div style="font-weight:800;font-size:16px;margin-bottom:8px;">لم يتم اعتماد «توزيع المنهج»</div>' +
+      '<div style="font-size:13px;line-height:2;">هل توافق على أن يبدأ التحضير التلقائي اعتمادًا على <b>آخر درس حُضّر</b> لحصة مشابهة (المادة والفصل نفسه)؟</div>' +
+      '<div style="font-size:12px;line-height:1.9;color:' + p.muted + ';margin-top:6px;">ننصح باعتماد التوزيع من «خدمات أخرى» ثم «توزيع المنهج» للحفاظ على التسلسل.</div>' +
+      '<div style="display:flex;gap:8px;margin-top:14px;"><button type="button" data-np="1" style="' + b + 'border:none;background:' + p.brand + ';color:#fff;">نعم، ابدأ</button><button type="button" data-np="0" style="' + b + 'border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';">لا</button></div></div>';
+    d.addEventListener('click', (e) => {
+      const x = e.target.closest('[data-np]'); if (!x) return;
+      d.remove();
+      if (x.dataset.np === '1') { setState(K_NOPLAN, '1'); setState(K_AUTO, '1'); setState(K_AUTOST, null); showToast('بدأ التحضير التلقائي من آخر درس محضّر', 'success'); }
+      else { setState(K_AUTO, null); setState(K_NOPLAN, null); saveQueue([]); setBatch(null); showToast('أُوقف التحضير التلقائي. اعتمد «توزيع المنهج» من «خدمات أخرى» ثم فعّله', 'warn'); }
+      lastSig = ''; renderDashboard();
+    });
+    mountOverlay(d);
+  }
+  const distOf = (slot) => Object.entries(myDists()).find(([, d]) => slotFits(d, slot));
+  // عنوان درس الحصة المحضّرة: تُقرأ صفحتها في إطار خفي دون مغادرة الجدول
+  async function readLessonTitle(href, titles) {
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;left:-3000px;top:0;width:1200px;height:800px;border:0;';
+    document.body.appendChild(f);
+    try {
+      f.src = href;
+      for (let i = 0; i < 30; i++) {
+        await sleep(500);
+        let doc; try { doc = f.contentDocument; } catch (e) { return ''; }
+        if (!doc || !doc.body) continue;
+        const hit = Array.from(doc.querySelectorAll('.nav-link small, .nav-link, [role="tab"]')).map(e => nrm(e.textContent)).find(t => titles.has(t));
+        if (hit) return hit;
+      }
+      return '';
+    } finally { f.remove(); }
+  }
+  // يعتبر كل ما قبل الدرس منجزًا، وللدرس نفسه عدد حصصه المحضّرة
+  function seedSeq(pathKey, dist, slot, title, times) {
+    const per = perLesson(), prev = seqGet(pathKey, slot);
+    const units = dist.units.map(u => ({ t: nrm(u.title), l: u.lessons.map(x => nrm(x.title)) }));
+    // عنوان مثل «التهيئة» يتكرر في الفصول: نأخذ الفصل الذي وصل إليه السجل
+    const matches = units.map((u, i) => u.l.includes(title) ? i : -1).filter(i => i >= 0);
+    if (!matches.length) return false;
+    const reached = matches.filter(i => i <= prev.done.length).pop();
+    const ui_ = reached === undefined ? matches[0] : reached, u = units[ui_], li = u.l.indexOf(title);
+    const q = { count: {}, done: units.slice(0, ui_).map(x => x.t) };
+    u.l.slice(0, li).forEach(l => { q.count[u.t + '>' + l] = per; });
+    q.count[u.t + '>' + title] = Math.max(1, times);
+    if (li === u.l.length - 1 && times >= per) q.done.push(u.t);
+    const all = safeParse(getState(K_SEQ), {});
+    all[seqKey(pathKey, slot)] = q; setState(K_SEQ, JSON.stringify(all));
+    return true;
+  }
+  const K_ANCHOR = 'td_v5_anchor';
+  async function learnAnchors() {
+    const wk = (syncRealWeekDateFromMadrasati(true) || {}).rawStart; if (!wk) return;
+    const rank = (x) => dayIdx(x) * 100 + x.periodOrder;
+    const bySec = new Map();
+    liveSlots.filter(x => x.lessonPrepared).sort((a, b) => rank(b) - rank(a)).forEach(x => { const k = x.subjectName + '|' + x.sectionCode; (bySec.get(k) || bySec.set(k, []).get(k)).push(x); });
+    const seen = safeParse(getState(K_ANCHOR), {});
+    for (const [k, list] of bySec) {
+      const found = distOf(list[0]); if (!found || found[1].approved) continue;
+      const mark = wk + '#' + String(1000 + rank(list[0]));
+      if (seen[k] && seen[k] >= mark) continue;
+      const titles = new Set(found[1].units.reduce((a, u) => a.concat(u.lessons.map(l => nrm(l.title))), []));
+      let title = '', times = 0;
+      for (const x of list.slice(0, 3)) {
+        const cell = findLiveCellForSlot(x);
+        const a = cell && (cell.closest('a[href*="ManageLecture"]') || cell.querySelector('a[href*="ManageLecture"]'));
+        if (!a) continue;
+        const t = await readLessonTitle(a.href, titles);
+        if (!t || (title && t !== title)) break;
+        title = t; times++;
+      }
+      if (title && seedSeq(found[0], found[1], list[0], title, times)) { seen[k] = mark; setState(K_ANCHOR, JSON.stringify(seen)); }
+    }
+  }
+  const hasAnchor = (slot) => { const f = distOf(slot); return !!f && !f[1].approved && !!safeParse(getState(K_SEQ), {})[seqKey(f[0], slot)]; };
+
   function toggleAuto() {
     if (!autoOn()) {
+      if (!hasPlan() && !noPlanOk()) return askNoPlan();
       setState(K_AUTO, '1'); setState(K_AUTOST, null);
       showToast('فُعّل التحضير التلقائي: يحضّر ويحفظ كل حصة دخلت نافذة 7 أيام عند فتح مدرستي', 'success');
     } else {
-      setState(K_AUTO, null); saveQueue([]); setBatch(null);
+      setState(K_AUTO, null); setState(K_NOPLAN, null); saveQueue([]); setBatch(null);
       showToast('أُوقف التحضير التلقائي', 'warn');
     }
     renderDashboard();
@@ -4660,7 +4765,7 @@
     const p = palette(), b = 'border:1px solid ' + p.brand + ';border-radius:8px;padding:8px 16px;font-size:12.5px;font-weight:800;cursor:pointer;';
     return '<div style="border:1px solid ' + p.borderSoft + ';border-radius:12px;padding:12px;margin-top:14px;color:' + p.text + ';">' +
       '<div style="font-weight:800;font-size:13.5px;margin-bottom:4px;">الدعم الفني</div>' +
-      '<div style="font-size:12px;line-height:1.9;color:' + p.muted + ';">إذا ظهر لك خطأ أثناء التحضير فاضغط «إرسال التشخيص» وأنت في الصفحة التي ظهر فيها. التشخيص وصف تقني للصفحة: رقم الإصدار، وحالة الحصص في الجدول، وأجزاء من شكل الصفحة، ليعرف فريق الدعم سبب الخطأ. يُنسخ تلقائيًا، ثم تلصقه في الرسالة (Ctrl+V) وتكتب ما حدث. راجعه قبل الإرسال.</div>' +
+      '<div style="font-size:12px;line-height:1.9;color:' + p.muted + ';">إذا ظهر لك خطأ أثناء التحضير فاضغط «إرسال التشخيص» وأنت في الصفحة التي ظهر فيها. التشخيص وصف تقني للصفحة: رقم الإصدار، وحالة الحصص في الجدول، وأجزاء من شكل الصفحة، ليعرف فريق الدعم سبب الخطأ. يُنسخ تلقائيًا، ثم تلصقه في الرسالة وتكتب ما حدث. راجعه قبل الإرسال.</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;"><button type="button" data-action="diag" data-via="gmail" style="' + b + 'background:' + p.brand + ';color:#fff;">إرسال التشخيص عبر Gmail</button>' +
       '<button type="button" data-action="diag" data-via="mail" style="' + b + 'background:' + p.surface + ';color:' + p.brandDark + ';">برنامج بريد آخر</button></div>' +
       '<div style="font-size:11.5px;margin-top:6px;color:' + p.muted + ';" dir="ltr">' + SUPPORT_EMAIL + '</div></div>';
@@ -4682,7 +4787,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '10.9', source: scanSource, url: location.pathname,
+      version: '11.0', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -4691,8 +4796,8 @@
     };
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
-    const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة (Ctrl+V) ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 10.9'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر (Ctrl+V):\n');
+    const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
+    const subject = encodeURIComponent('دعم التحضير الذكي 11.0'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -4979,7 +5084,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 10.9</div>' +
+          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 11.0</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
@@ -4988,6 +5093,7 @@
           '<button data-action="support" type="button" style="border:1.5px solid #f59e0b;background:#fffbeb;color:#92400e;border-radius:99px;padding:0 14px;height:32px;font-weight:800;font-size:12px;cursor:pointer;font-family:inherit;">🛟 الدعم الفني</button>' +
           '<button data-action="minimize-app" type="button" style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:0 12px;height:32px;font-weight:700;font-size:12px;cursor:pointer;" title="تصغير الأداة">— تصغير</button>' +
         '</div>' +
+        '<div id="td-hello" style="display:none;text-align:center;padding:8px 14px 2px;font-family:\'Aref Ruqaa\',\'Noto Naskh Arabic\',serif;font-size:21px;font-weight:700;line-height:1.7;color:' + p.brand + ';"></div>' +
         '<div id="td-run-banner" style="display:none;margin:10px 14px 0;border-radius:10px;padding:10px 12px;"></div>' +
         '<div id="td-body-pane" style="flex:1;overflow-y:auto;padding:14px;"></div>' +
       '</div>';
