@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      11.0
+// @version      11.1
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -3340,17 +3340,15 @@
     }
     return '';
   }
-  // ترحيب أعلى الأداة باسم المعلم أو المعلمة
-  let hiFont = false;
+  // ترحيب في رأس الأداة باسم المعلم أو المعلمة
   function greet() {
     const el = document.getElementById('td-hello'); if (!el) return;
     const w = accName().replace(/\s+(بن|بنت)\s+/g, ' ').split(/\s+/).filter(Boolean);
     // «عبد الرحمن» و«عبد الله» اسم واحد
     const first = w[0] === 'عبد' && w[1] ? w[0] + ' ' + w[1] : w[0];
-    const text = w.length ? 'أهلًا بك، ' + (getState(K_FEMALE) === '1' ? 'أستاذة ' : 'أستاذ ') + first + (w.length > 1 && w[w.length - 1] !== first ? ' ' + w[w.length - 1] : '') : '';
+    const text = w.length ? 'أهلًا بك ' + (getState(K_FEMALE) === '1' ? 'أستاذة: ' : 'أستاذ: ') + first + (w.length > 1 && w[w.length - 1] !== first ? ' ' + w[w.length - 1] : '') : '';
     if (el.textContent !== text) el.textContent = text;
-    el.style.display = text ? 'block' : 'none';
-    if (text && !hiFont) { hiFont = true; loadFont(document, 'Aref Ruqaa').catch(() => {}); }
+    el.style.display = text ? 'flex' : 'none';
   }
   setInterval(greet, 800);
   const ownerKey = (name) => { const w = nrm(name).split(/\s+/).filter(Boolean); return w.length ? w[0] + ' ' + w[w.length - 1] : ''; };
@@ -4787,7 +4785,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '11.0', source: scanSource, url: location.pathname,
+      version: '11.1', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -4797,7 +4795,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 11.0'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 11.1'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -5083,24 +5081,27 @@
         '<button data-action="expand-app" type="button" title="فتح الأداة" style="background:#fff;color:#0369a1;border:none;border-radius:50%;width:26px;height:26px;font-weight:800;font-size:17px;line-height:1;cursor:pointer;">+</button>' +
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
-        '<div class="td-hdr" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';flex-wrap:wrap;">' +
-          '<div style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 11.0</div>' +
+        '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
+          '<div class="td-ttl" style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 11.1</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
             '<button data-tab="settings" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">الإعدادات</button>' +
           '</div>' +
+          '<div class="td-end">' +
+          '<div id="td-hello" style="display:none;align-items:center;justify-content:center;height:34px;padding:0 18px;border-radius:99px;background:linear-gradient(135deg,#0ea5e9,#0369a1);color:#fff;box-shadow:0 5px 14px rgba(3,105,161,.35);font-weight:800;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;"></div>' +
+          '<div class="td-acts">' +
           '<button data-action="support" type="button" style="border:1.5px solid #f59e0b;background:#fffbeb;color:#92400e;border-radius:99px;padding:0 14px;height:32px;font-weight:800;font-size:12px;cursor:pointer;font-family:inherit;">🛟 الدعم الفني</button>' +
           '<button data-action="minimize-app" type="button" style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:0 12px;height:32px;font-weight:700;font-size:12px;cursor:pointer;" title="تصغير الأداة">— تصغير</button>' +
+          '</div></div>' +
         '</div>' +
-        '<div id="td-hello" style="display:none;text-align:center;padding:8px 14px 2px;font-family:\'Aref Ruqaa\',\'Noto Naskh Arabic\',serif;font-size:21px;font-weight:700;line-height:1.7;color:' + p.brand + ';"></div>' +
         '<div id="td-run-banner" style="display:none;margin:10px 14px 0;border-radius:10px;padding:10px 12px;"></div>' +
         '<div id="td-body-pane" style="flex:1;overflow-y:auto;padding:14px;"></div>' +
       '</div>';
     if (!document.getElementById('td-style')) {
       const st = document.createElement('style');
       st.id = 'td-style';
-      st.textContent = '#td-app .td-card{transition:transform .15s,box-shadow .15s}#td-app .td-card:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(15,23,42,.12)}@media (prefers-reduced-motion:reduce){#td-app .td-card{transition:none}}@media (max-width:720px){#td-app.td-full{inset:calc(env(safe-area-inset-top,0px) + 8dvh) 6px 6px 6px !important;}#td-full-wrap .td-tabs{order:3;flex:1 1 100%;overflow-x:auto;justify-content:space-between;}#td-full-wrap .td-tabs button{flex:1;white-space:nowrap;}}#td-fab-min{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);left:8px;z-index:2147483647;width:38px;height:38px;border-radius:50%;border:none;background:#0369a1;color:#fff;font-size:20px;font-weight:800;line-height:1;box-shadow:0 6px 16px rgba(3,105,161,.4);cursor:pointer;display:none;}';
+      st.textContent = '#td-full-wrap .td-hdr{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"ttl tabs end";}#td-full-wrap .td-ttl{grid-area:ttl;justify-self:start;}#td-full-wrap .td-tabs{grid-area:tabs;}#td-full-wrap .td-end{grid-area:end;display:flex;align-items:center;gap:14px;min-width:0;}#td-full-wrap .td-acts{display:flex;align-items:center;gap:10px;margin-inline-start:auto;}@media (max-width:1180px){#td-full-wrap .td-hdr{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"ttl end" "tabs tabs";}#td-full-wrap .td-tabs{justify-self:center;}#td-full-wrap .td-end{justify-content:flex-end;flex-wrap:wrap;gap:8px;}}#td-app .td-card{transition:transform .15s,box-shadow .15s}#td-app .td-card:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(15,23,42,.12)}@media (prefers-reduced-motion:reduce){#td-app .td-card{transition:none}}@media (max-width:720px){#td-app.td-full{inset:calc(env(safe-area-inset-top,0px) + 8dvh) 6px 6px 6px !important;}#td-full-wrap .td-tabs{justify-self:stretch;overflow-x:auto;justify-content:space-between;}#td-full-wrap .td-acts{gap:6px;}#td-full-wrap #td-hello{order:2;flex:1 1 100%;}#td-full-wrap .td-tabs button{flex:1;white-space:nowrap;}}#td-fab-min{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);left:8px;z-index:2147483647;width:38px;height:38px;border-radius:50%;border:none;background:#0369a1;color:#fff;font-size:20px;font-weight:800;line-height:1;box-shadow:0 6px 16px rgba(3,105,161,.4);cursor:pointer;display:none;}';
       document.head.appendChild(st);
     }
     { const oldFab = document.getElementById('td-fab-min'); if (oldFab) oldFab.remove(); }
