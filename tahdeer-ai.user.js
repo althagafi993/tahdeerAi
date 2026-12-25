@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      11.2
+// @version      11.3
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -539,7 +539,7 @@
     .replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
     .replace(/[\s*:：()（）\[\]\-–—_.…،,؛؟?!]/g, '').toLowerCase();
 
-  const inApp = (el) => !!(el && el.closest && el.closest('#td-app,#td-toast-banner,#td-preview-bar,#td-att-panel,#td-dialog,#td-fab-min'));
+  const inApp = (el) => !!(el && el.closest && el.closest('#td-app,#td-toast-banner,#td-preview-bar,#td-att-panel,#td-dialog,#td-fab-min,#td-board,#td-slot-pop,#td-att-rep,#td-remind'));
   const txt = (el) => (el && (el.innerText || el.textContent)) || '';
   const escHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -553,7 +553,7 @@
     (full ? app : (document.body || document.documentElement)).appendChild(el);
   }
   function remountOverlays() {
-    ['td-att-panel', 'td-att-rep', 'td-dialog', 'td-result'].forEach(id => { const el = document.getElementById(id); if (el) mountOverlay(el); });
+    ['td-att-panel', 'td-att-rep', 'td-slot-pop', 'td-dialog', 'td-result'].forEach(id => { const el = document.getElementById(id); if (el) mountOverlay(el); });
   }
 
   function palette() {
@@ -4093,37 +4093,311 @@
     document.body.appendChild(d);
   }, 20000);
 
-  // ---------- «حصتي الآن» ----------
-  function nowSlot() {
-    const today = dateKey(formatHijriDate(new Date())), now = Date.now();
-    const list = liveSlots.filter(x => dateKey(slotHijriDate(x.dayName)) === today && !isHolidaySlot(x))
-      .map(x => ({ x, t: slotStart(x) })).filter(o => o.t !== null && now < o.t + 60 * 60000).sort((a, b) => a.t - b.t);
-    // الحصة الجارية هي الأحدث بدءًا، وإلا فالقادمة
-    const running = list.filter(o => o.t <= now);
-    return running[running.length - 1] || list[0] || null;
+  // ---------- زر الحصة بمؤقته: قبل الحصة بربع ساعة، وأثناءها، ثم مهلة الرصد، ثم تذكير المتأخرة ----------
+  function todaySlots() {
+    const today = dateKey(formatHijriDate(new Date()));
+    return liveSlots.filter(x => dateKey(slotHijriDate(x.dayName)) === today && !isHolidaySlot(x))
+      .map(x => ({ x, t: slotStart(x) })).filter(o => o.t !== null).sort((a, b) => a.t - b.t);
   }
-  let nowHtml = '';
-  function renderNow() {
-    const el = document.getElementById('td-now'); if (!el) return;
-    if (activeTab !== 'schedule') { el.style.display = 'none'; return; }
-    const p = palette(), o = nowSlot(), now = Date.now();
-    const btn = (act, label, solid, id) => '<button type="button" data-action="' + act + '"' + (id ? ' data-slot-id="' + escHtml(id) + '"' : '') + ' style="border:1px solid ' + p.brand + ';background:' + (solid ? p.brand : p.surface) + ';color:' + (solid ? '#fff' : p.brandDark) + ';border-radius:8px;padding:8px 16px;font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer;">' + label + '</button>';
-    let title = 'لا حصة الآن', sub = 'تظهر هنا حصتك وقت بدئها.', acts = '';
-    if (o) {
-      const x = o.x, m = Math.floor((now - o.t) / 60000), k = currentWeekKey() + '|' + x.id;
-      const done = x.attendanceDone || attLog()[k], wait = safeParse(getState('td_v5_att_sent'), {})[k];
-      title = (m < 0 ? 'حصتك القادمة: ' : 'حصتي الآن: ') + x.periodNum + ' · ' + x.subjectName + ' · ' + x.gradeName + ' ' + x.sectionCode;
-      sub = wait ? '✓ أُرسل الرصد للقائد للموافقة' : done ? '✓ رُصد الحضور' :
-        m < 0 ? 'تبدأ بعد ' + (-m) + ' دقيقة' : m < 45 ? 'بقي ' + (45 - m) + ' دقيقة على نهاية الحصة' : 'مهلة الرصد: بقي ' + (60 - m) + ' دقيقة';
-      if (!realTimes()[x.periodOrder]) sub += ' (الوقت تقريبي)';
-      if (!x.lessonPrepared && x.status !== 'missed') acts += btn('prepare-slot', 'تحضير الدرس', false, x.id);
-      if (m >= 0 && !done && !wait) acts += btn('attendance', 'رصد الحضور', true, x.id);
+  const attDone = (x) => { const k = currentWeekKey() + '|' + x.id; return !!(x.attendanceDone || attLog()[k] || safeParse(getState('td_v5_att_sent'), {})[k]); };
+  function slotPhase() {
+    const now = Date.now(), list = todaySlots(), M = 60000;
+    const running = list.filter(o => o.t <= now && now < o.t + 60 * M && !(now >= o.t + 45 * M && attDone(o.x))).pop();
+    const next = list.find(o => o.t > now && o.t - now <= 15 * M);
+    const late = list.filter(o => now >= o.t + 60 * M && !attDone(o.x));
+    // حصة قادمة خلال ربع ساعة أولى من مهلة حصة انتهت
+    if (next && (!running || now >= running.t + 45 * M)) return { k: 'before', o: next, n: Math.ceil((next.t - now) / M), late };
+    if (running) {
+      const m = (now - running.t) / M;
+      return m < 45 ? { k: 'during', o: running, n: Math.ceil(45 - m), late } : { k: 'grace', o: running, n: Math.ceil(60 - m), late };
     }
-    const html = '<div style="min-width:0;flex:1 1 220px;"><div style="font-weight:800;font-size:13.5px;color:' + p.text + ';">' + escHtml(title) + '</div><div style="font-size:12px;color:' + p.muted + ';">' + escHtml(sub) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;">' + acts + btn('att-reports', 'تقارير الحضور', false) + '</div>';
-    el.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 14px 0;padding:10px 14px;border-radius:12px;border:1px solid ' + p.borderSoft + ';border-inline-start:4px solid ' + p.brand + ';background:' + p.surfaceSoft + ';';
-    if (nowHtml !== html || !el.firstChild) { nowHtml = html; el.innerHTML = html; }
+    return late.length ? { k: 'late', o: late[0], n: late.length, late } : null;
+  }
+  const PHASE_LOOK = {
+    before: ['#0284c7', (n) => '⏳ تبدأ بعد ' + n + ' د'], during: ['#1d8354', (n) => '⏱ باقي ' + n + ' د'],
+    grace: ['#d97706', (n) => '⚠ مهلة الرصد ' + n + ' د'], late: ['#d92d20', (n) => '● حصص متأخرة (' + n + ')']
+  };
+  function renderNow() {
+    const ph = slotPhase();
+    const look = ph && PHASE_LOOK[ph.k];
+    const label = look ? look[1](ph.n) + (ph.k !== 'late' && attDone(ph.o.x) ? ' ✓' : '') : '';
+    [['td-chip', 'inline-flex'], ['td-mini-chip', 'inline-block']].forEach(([id, disp]) => {
+      const el = document.getElementById(id); if (!el) return;
+      if (el.textContent !== label) el.textContent = label;
+      el.style.display = label ? disp : 'none';
+      if (look) el.style.background = look[0];
+    });
+    remindLate(ph);
+  }
+  function remindLate(ph) {
+    if (!ph || !ph.late.length || !alertsOn() || getAtt() || getState(K_PREP_BUSY) === '1' || document.getElementById('td-remind') || !document.body) return;
+    const o = ph.late[0], key = 'td_late_' + dateKey(formatHijriDate(new Date())) + o.x.id;
+    if (ssGet(key)) return;
+    ssSet(key, '1');
+    const d = document.createElement('div');
+    d.id = 'td-remind'; d.dir = 'rtl';
+    d.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#fff;color:#1f2937;border:2px solid #d92d20;border-radius:12px;padding:12px 16px;box-shadow:0 8px 30px rgba(0,0,0,.25);font:700 14px/1.8 Tahoma,sans-serif;width:min(92vw,430px);';
+    d.innerHTML = '<div>لديك حصة متأخرة لم يُرصد حضورها: ' + escHtml(o.x.periodNum + ' · ' + o.x.gradeName + ' ' + o.x.sectionCode) + '</div>' +
+      '<button type="button" data-go="1" style="background:#0284c7;color:#fff;border:0;border-radius:8px;padding:8px 18px;font-weight:800;cursor:pointer;margin-inline-end:8px;">رصد الحضور</button>' +
+      '<button type="button" data-go="0" style="background:none;border:1px solid #cbd5e1;border-radius:8px;padding:7px 14px;cursor:pointer;">لاحقًا</button>';
+    d.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; d.remove(); if (b.dataset.go === '1') startAttendance(o.x.id); });
+    document.body.appendChild(d);
+  }
+  function slotPopup() {
+    const old = document.getElementById('td-slot-pop'); if (old) old.remove();
+    const ph = slotPhase(); if (!ph) return;
+    const p = palette(), d = document.createElement('div');
+    d.id = 'td-slot-pop'; d.dir = 'rtl';
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:10px;font-family:Tajawal,Segoe UI,sans-serif;';
+    const btn = (act, label, id, solid) => '<button type="button" data-go="' + act + '" data-id="' + escHtml(id || '') + '" style="border:1px solid ' + p.brand + ';background:' + (solid ? p.brand : p.surface) + ';color:' + (solid ? '#fff' : p.brandDark) + ';border-radius:9px;padding:9px 14px;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;">' + label + '</button>';
+    const name = (x) => x.periodNum + ' · ' + x.subjectName + ' · ' + x.gradeName + ' ' + x.sectionCode;
+    const x = ph.o.x;
+    let body = '';
+    if (ph.k !== 'late') {
+      const acts = [];
+      if (!x.lessonPrepared && x.status !== 'missed') acts.push(btn('prep', 'تحضير الدرس', x.id, ph.k === 'before'));
+      if (ph.k !== 'before' && !attDone(x)) acts.push(btn('att', 'رصد الحضور', x.id, true));
+      acts.push(btn('board', 'السبورة', ''));
+      body = '<div style="font-weight:800;">' + escHtml(name(x)) + '</div><div style="font-size:12px;color:' + p.muted + ';margin-bottom:10px;">' + PHASE_LOOK[ph.k][1](ph.n) + (attDone(x) ? ' · ✓ رُصد الحضور' : '') + '</div><div style="display:flex;gap:6px;flex-wrap:wrap;">' + acts.join('') + '</div>';
+    }
+    if (ph.late.length) body += '<div style="font-weight:800;font-size:12.5px;color:' + p.red + ';margin:12px 0 6px;">حصص لم يُرصد حضورها</div>' +
+      ph.late.map(o => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;font-size:12.5px;"><span>' + escHtml(name(o.x)) + '</span>' + btn('att', 'رصد', o.x.id) + '</div>').join('');
+    d.innerHTML = '<div style="background:' + p.surface + ';color:' + p.text + ';border-radius:14px;width:100%;max-width:430px;max-height:90dvh;overflow:auto;padding:14px 16px;">' + body +
+      '<div style="display:flex;gap:6px;margin-top:14px;border-top:1px solid ' + p.borderSoft + ';padding-top:10px;">' + btn('rep', 'تقارير الحضور', '') + btn('x', 'إغلاق', '') + '</div></div>';
+    d.addEventListener('click', e => {
+      const b = e.target.closest('[data-go]');
+      if (!b && e.target !== d) return;
+      d.remove();
+      const go = b && b.dataset.go;
+      if (go === 'att') startAttendance(b.dataset.id);
+      else if (go === 'prep') { const c = document.querySelector('[data-action="prepare-slot"][data-slot-id="' + CSS.escape(b.dataset.id) + '"]'); activeTab = 'schedule'; redraw(); setTimeout(() => { const n = document.querySelector('[data-action="prepare-slot"][data-slot-id="' + CSS.escape(b.dataset.id) + '"]') || c; if (n) n.click(); }, 50); }
+      else if (go === 'board') openBoard();
+      else if (go === 'rep') attReports();
+    });
+    mountOverlay(d);
   }
   setInterval(renderNow, 3000);
+
+  // ---------- السبورة ----------
+  const board = { pages: [[]], redo: [[]], i: 0, tool: 'pen', color: '#1f2937', size: 3, bg: 'grid', shape: 'line' };
+  const BOARD_BG = { white: ['بيضاء', '#ffffff', null], grid: ['مربعات', '#ffffff', 'grid'], lines: ['مسطرة', '#ffffff', 'lines'], green: ['خضراء', '#14532d', null] };
+  const BOARD_SHAPES = [['line', 'خط'], ['arrow', 'سهم'], ['rect', 'مستطيل'], ['ellipse', 'دائرة'], ['tri', 'مثلث'], ['axes', 'محاور'], ['cube', 'مكعب'], ['cyl', 'أسطوانة'], ['cone', 'مخروط'], ['pyr', 'هرم']];
+  function paintBg(g, W, H) {
+    const b = BOARD_BG[board.bg];
+    g.fillStyle = b[1]; g.fillRect(0, 0, W, H);
+    if (!b[2]) return;
+    g.strokeStyle = '#e2e8f0'; g.lineWidth = 1; g.beginPath();
+    for (let y = 32; y < H; y += 32) { g.moveTo(0, y); g.lineTo(W, y); }
+    if (b[2] === 'grid') for (let x = 32; x < W; x += 32) { g.moveTo(x, 0); g.lineTo(x, H); }
+    g.stroke();
+  }
+  function drawItem(g, it, f) {
+    f = f === undefined ? 1 : f;
+    g.save();
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.strokeStyle = g.fillStyle = (it.c === '#1f2937' && board.bg === 'green') ? '#f8fafc' : it.c;
+    g.lineWidth = it.t === 'hl' ? it.w * 6 : it.t === 'er' ? it.w * 9 : it.w;
+    if (it.t === 'hl') g.globalAlpha = 0.35;
+    if (it.t === 'er') g.globalCompositeOperation = 'destination-out';
+    if (it.p) {
+      const n = Math.max(1, Math.round(it.p.length * f));
+      g.beginPath(); g.moveTo(it.p[0][0], it.p[0][1]);
+      if (n === 1) g.lineTo(it.p[0][0] + 0.1, it.p[0][1]);
+      for (let k = 1; k < n; k++) g.lineTo(it.p[k][0], it.p[k][1]);
+      g.stroke();
+    } else if (it.t === 'text') {
+      g.font = '700 ' + (14 + it.w * 4) + 'px Tajawal,Tahoma,sans-serif'; g.direction = 'rtl'; g.textAlign = 'right'; g.textBaseline = 'top';
+      it.s.slice(0, Math.max(1, Math.round(it.s.length * f))).split('\n').forEach((l, k) => g.fillText(l, it.x, it.y + k * (20 + it.w * 5)));
+    } else if (it.t === 'img') {
+      g.drawImage(it.img, it.x, it.y, it.wd, it.ht);
+    } else {
+      const x = it.x, y = it.y, X = x + (it.X - x) * f, Y = y + (it.Y - y) * f, w = X - x, h = Y - y, mx = x + w / 2;
+      const L = (a, b, c, d) => { g.moveTo(a, b); g.lineTo(c, d); };
+      const E = (cx, cy, rx, ry) => { g.moveTo(cx + Math.abs(rx), cy); g.ellipse(cx, cy, Math.abs(rx), Math.abs(ry), 0, 0, 7); };
+      g.beginPath();
+      if (it.t === 'line') L(x, y, X, Y);
+      else if (it.t === 'arrow') { const an = Math.atan2(h, w), r = 10 + it.w * 2; L(x, y, X, Y); L(X, Y, X - r * Math.cos(an - 0.5), Y - r * Math.sin(an - 0.5)); L(X, Y, X - r * Math.cos(an + 0.5), Y - r * Math.sin(an + 0.5)); }
+      else if (it.t === 'rect') g.rect(x, y, w, h);
+      else if (it.t === 'ellipse') E(mx, y + h / 2, w / 2, h / 2);
+      else if (it.t === 'tri') { L(mx, y, X, Y); L(X, Y, x, Y); L(x, Y, mx, y); }
+      else if (it.t === 'axes') { const cx = mx, cy = y + h / 2; L(x, cy, X, cy); L(cx, y, cx, Y); for (let v = cx % 32; v < Math.max(x, X); v += 32) if (v > Math.min(x, X)) L(v, cy - 4, v, cy + 4); for (let v = cy % 32; v < Math.max(y, Y); v += 32) if (v > Math.min(y, Y)) L(cx - 4, v, cx + 4, v); }
+      else if (it.t === 'cube') { const o = w * 0.28, q = -h * 0.28; g.rect(x, y - q, w - o, h + q); g.rect(x + o, y, w - o, h + q); L(x, y - q, x + o, y); L(X - o, y - q, X, y); L(x, Y, x + o, Y + q); L(X - o, Y, X, Y + q); }
+      else if (it.t === 'cyl') { const r = h * 0.12; E(mx, y + r, w / 2, r); L(x, y + r, x, Y - r); L(X, y + r, X, Y - r); E(mx, Y - r, w / 2, r); }
+      else if (it.t === 'cone') { const r = h * 0.12; E(mx, Y - r, w / 2, r); L(x, Y - r, mx, y); L(mx, y, X, Y - r); }
+      else if (it.t === 'pyr') { const a = [x, Y - h * 0.12], b = [x + w * 0.68, Y], c = [X, Y - h * 0.2], d = [x + w * 0.32, Y - h * 0.3]; [a, b, c, d].forEach((q, k, all) => { const r = all[(k + 1) % 4]; L(q[0], q[1], r[0], r[1]); L(q[0], q[1], mx, y); }); }
+      g.stroke();
+    }
+    g.restore();
+  }
+  function openBoard() {
+    if (document.getElementById('td-board')) return;
+    const p = palette();
+    const root = document.createElement('div');
+    root.id = 'td-board'; root.dir = 'rtl';
+    root.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;background:#fff;font-family:Tajawal,Segoe UI,Tahoma,sans-serif;';
+    const b = (act, label, title, extra) => '<button type="button" data-b="' + act + '"' + (extra || '') + ' title="' + (title || label) + '" style="flex:none;border:1px solid ' + p.border + ';background:#fff;color:#1f2937;border-radius:9px;height:36px;min-width:36px;padding:0 10px;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;">' + label + '</button>';
+    const sel = (id, opts, cur) => '<select data-bs="' + id + '" style="flex:none;height:36px;border:1px solid ' + p.border + ';border-radius:9px;background:#fff;color:#1f2937;font-family:inherit;font-size:12.5px;font-weight:700;padding:0 8px;">' + opts.map(o => '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>';
+    const ph = slotPhase(), x = ph && ph.k !== 'late' ? ph.o.x : null;
+    const bar = 'display:flex;gap:5px;align-items:center;padding:6px 10px;overflow-x:auto;background:' + p.surfaceSoft + ';';
+    root.innerHTML =
+      '<div style="' + bar + 'flex-wrap:wrap;border-bottom:1px solid ' + p.borderSoft + ';">' +
+        '<b style="color:' + p.brandDark + ';white-space:nowrap;margin-inline-end:auto;">السبورة الذكية' + (x ? ' — ' + escHtml(x.subjectName + ' · ' + x.gradeName + ' ' + x.sectionCode) : '') + '</b>' +
+        b('prev', '‹', 'الصفحة السابقة') + '<span data-page style="flex:none;font-weight:800;font-size:13px;min-width:44px;text-align:center;"></span>' + b('next', '›', 'الصفحة التالية') + b('add', '＋ صفحة') +
+        b('full', '⛶', 'ملء الشاشة') + b('close', '✕ إغلاق') + '</div>' +
+      '<div data-stage style="flex:1;position:relative;overflow:hidden;touch-action:none;"><canvas data-bgc style="position:absolute;inset:0;"></canvas><canvas data-ink style="position:absolute;inset:0;cursor:crosshair;"></canvas></div>' +
+      '<div style="' + bar + 'border-top:1px solid ' + p.borderSoft + ';">' +
+        b('t', '✏️ قلم', '', ' data-t="pen"') + b('t', '🖍 تظليل', '', ' data-t="hl"') + b('t', '🧽 ممحاة', '', ' data-t="er"') + b('t', 'ن نص', '', ' data-t="text"') + b('t', '△ شكل', '', ' data-t="shape"') +
+        sel('shape', BOARD_SHAPES, board.shape) +
+        ['#1f2937', '#0284c7', '#d92d20', '#1d8354', '#d97706', '#7c3aed'].map(c => '<button type="button" data-b="c" data-c="' + c + '" title="لون" style="flex:none;width:28px;height:28px;border-radius:50%;background:' + c + ';border:3px solid #fff;cursor:pointer;"></button>').join('') +
+        '<input type="range" min="1" max="10" value="' + board.size + '" data-bs="size" title="السُمك" style="flex:none;width:80px;">' +
+        b('undo', '↶', 'تراجع') + b('redo', '↷', 'إعادة') + b('play', '▶ تشغيل الكتابة') + b('img', '🖼 صورة') + b('wheel', '🎡 العجلة') +
+        sel('bg', Object.keys(BOARD_BG).map(k => [k, BOARD_BG[k][0]]), board.bg) +
+        b('save', '⬇ حفظ صورة') + (window.MediaRecorder && HTMLCanvasElement.prototype.captureStream ? b('rec', '⏺ تسجيل') : '') + b('clear', '🗑 مسح الصفحة') +
+        '<input type="file" accept="image/*" data-file style="display:none;"></div>';
+    document.body.appendChild(root);
+    const q = (s) => root.querySelector(s), stage = q('[data-stage]'), bgc = q('[data-bgc]'), ink = q('[data-ink]'), g = ink.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1);
+    let K = 1, W = 0, H = 0, cur = null, anim = 0, rec = null, recT = 0;
+    const page = () => board.pages[board.i];
+    const fit = () => { let mx = 0, my = 0; page().forEach(it => { if (it.p) it.p.forEach(q => { mx = Math.max(mx, q[0]); my = Math.max(my, q[1]); }); else if (it.t === 'img') { mx = Math.max(mx, it.x + it.wd); my = Math.max(my, it.y + it.ht); } else { mx = Math.max(mx, it.x, it.X || 0); my = Math.max(my, it.y, it.Y || 0); } }); K = Math.min(1, W / (mx + 12), H / (my + 12)); };
+    const render = () => { if (!cur) fit(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, ink.width, ink.height); g.setTransform(dpr * K, 0, 0, dpr * K, 0, 0); page().forEach(it => drawItem(g, it)); if (cur) drawItem(g, cur); };
+    const stop = () => { cancelAnimationFrame(anim); anim = 0; };
+    const mark = () => {
+      root.querySelectorAll('[data-t]').forEach(el => { const on = el.dataset.t === board.tool; el.style.background = on ? p.brand : '#fff'; el.style.color = on ? '#fff' : '#1f2937'; });
+      root.querySelectorAll('[data-c]').forEach(el => { el.style.boxShadow = el.dataset.c === board.color ? '0 0 0 2px ' + p.brand : '0 0 0 1px #cbd5e1'; });
+      q('[data-page]').textContent = (board.i + 1) + ' / ' + board.pages.length;
+    };
+    const size = () => {
+      W = stage.clientWidth; H = stage.clientHeight;
+      [bgc, ink].forEach(c => { c.width = W * dpr; c.height = H * dpr; c.style.width = W + 'px'; c.style.height = H + 'px'; });
+      const bg = bgc.getContext('2d'); bg.setTransform(dpr, 0, 0, dpr, 0, 0); paintBg(bg, W, H); render();
+    };
+    const at = (e) => { const r = ink.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / K), Math.round((e.clientY - r.top) / K)]; };
+    const commit = (it) => { page().push(it); board.redo[board.i] = []; };
+    ink.addEventListener('pointerdown', (e) => {
+      if (anim) { stop(); render(); }
+      const [px, py] = at(e);
+      if (board.tool === 'text') {
+        e.preventDefault();
+        const ta = document.createElement('textarea');
+        ta.dir = 'rtl'; ta.placeholder = 'اكتب ثم المس خارج المربع';
+        ta.style.cssText = 'position:absolute;left:' + Math.max(0, px * K - 280) + 'px;top:' + py * K + 'px;width:280px;height:80px;border:2px dashed ' + p.brand + ';background:rgba(255,255,255,.95);color:#1f2937;font:700 16px Tajawal,Tahoma,sans-serif;z-index:2;';
+        const x2 = Math.max(280, px);
+        ta.addEventListener('blur', () => { if (ta.value.trim()) commit({ t: 'text', c: board.color, w: board.size, x: x2, y: py, s: ta.value.trim() }); ta.remove(); render(); });
+        stage.appendChild(ta); setTimeout(() => ta.focus(), 0);
+        return;
+      }
+      ink.setPointerCapture(e.pointerId);
+      cur = board.tool === 'shape' ? { t: board.shape, c: board.color, w: board.size, x: px, y: py, X: px, Y: py } : { t: board.tool, c: board.color, w: board.size, p: [[px, py]] };
+      render();
+    });
+    ink.addEventListener('pointermove', (e) => { if (!cur) return; const [px, py] = at(e); if (cur.p) cur.p.push([px, py]); else { cur.X = px; cur.Y = py; } render(); });
+    const up = () => { if (!cur) return; if (cur.p || Math.abs(cur.X - cur.x) + Math.abs(cur.Y - cur.y) > 6) commit(cur); cur = null; render(); };
+    ink.addEventListener('pointerup', up); ink.addEventListener('pointercancel', up);
+    function play() {
+      stop(); const items = page().slice(); if (!items.length) return;
+      const cost = items.map(it => it.p ? Math.max(8, it.p.length) : it.t === 'text' ? it.s.length * 3 : it.t === 'img' ? 1 : 30);
+      let k = 0, done = 0;
+      const done_ = document.createElement('canvas'); done_.width = ink.width; done_.height = ink.height;
+      const dg = done_.getContext('2d'); dg.setTransform(dpr * K, 0, 0, dpr * K, 0, 0);
+      const step = () => {
+        done += 1.4;
+        while (k < items.length && done >= cost[k]) { drawItem(dg, items[k]); done -= cost[k]; k++; }
+        g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, ink.width, ink.height); g.drawImage(done_, 0, 0); g.setTransform(dpr * K, 0, 0, dpr * K, 0, 0);
+        if (k >= items.length) { anim = 0; return; }
+        drawItem(g, items[k], done / cost[k]);
+        anim = requestAnimationFrame(step);
+      };
+      step();
+    }
+    const snapshot = (c) => { c.width = ink.width; c.height = ink.height; const o = c.getContext('2d'); o.drawImage(bgc, 0, 0); o.drawImage(ink, 0, 0); return c; };
+    const download = (href, name) => { const l = document.createElement('a'); l.href = href; l.download = name; root.appendChild(l); l.click(); l.remove(); };
+    function record(btn) {
+      if (rec) { rec.stop(); return; }
+      const c = snapshot(document.createElement('canvas')), o = c.getContext('2d'), chunks = [];
+      try { rec = new MediaRecorder(c.captureStream(15)); } catch (e) { rec = null; return showToast('التسجيل غير مدعوم في هذا المتصفح', 'warn'); }
+      recT = setInterval(() => { o.drawImage(bgc, 0, 0); o.drawImage(ink, 0, 0); }, 66);
+      rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      rec.onstop = () => { clearInterval(recT); const type = rec.mimeType || 'video/webm'; rec = null; btn.textContent = '⏺ تسجيل'; download(URL.createObjectURL(new Blob(chunks, { type })), 'شرح السبورة.' + (type.includes('mp4') ? 'mp4' : 'webm')); };
+      rec.start(); btn.textContent = '⏹ إيقاف وحفظ';
+    }
+    root.addEventListener('click', (e) => {
+      const el = e.target.closest('[data-b]'); if (!el) return;
+      const act = el.dataset.b;
+      stop();
+      if (act === 't') board.tool = el.dataset.t;
+      else if (act === 'c') { board.color = el.dataset.c; if (board.tool === 'er') board.tool = 'pen'; }
+      else if (act === 'undo') { if (page().length) board.redo[board.i].push(page().pop()); }
+      else if (act === 'redo') { const it = board.redo[board.i].pop(); if (it) page().push(it); }
+      else if (act === 'prev') board.i = Math.max(0, board.i - 1);
+      else if (act === 'next') board.i = Math.min(board.pages.length - 1, board.i + 1);
+      else if (act === 'add') { board.pages.splice(board.i + 1, 0, []); board.redo.splice(board.i + 1, 0, []); board.i++; }
+      else if (act === 'clear') { if (page().length && confirm('مسح كل ما في هذه الصفحة؟')) { board.pages[board.i] = []; board.redo[board.i] = []; } }
+      else if (act === 'play') { mark(); return play(); }
+      else if (act === 'img') q('[data-file]').click();
+      else if (act === 'wheel') return nameWheel(root);
+      else if (act === 'save') download(snapshot(document.createElement('canvas')).toDataURL('image/png'), 'السبورة صفحة ' + (board.i + 1) + '.png');
+      else if (act === 'rec') return record(el);
+      else if (act === 'full') { try { document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen(); } catch (x) {} }
+      else if (act === 'close') { if (rec) rec.stop(); window.removeEventListener('resize', size); if (document.fullscreenElement) document.exitFullscreen(); root.remove(); return; }
+      mark(); render();
+    });
+    root.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t.matches('[data-bs="shape"]')) { board.shape = t.value; board.tool = 'shape'; mark(); }
+      else if (t.matches('[data-bs="size"]')) board.size = Number(t.value);
+      else if (t.matches('[data-bs="bg"]')) { board.bg = t.value; size(); }
+      else if (t.matches('[data-file]') && t.files[0]) {
+        const rd = new FileReader();
+        rd.onload = () => { const img = new Image(); img.onload = () => { const k = Math.min(1, W * 0.8 / img.width, H * 0.8 / img.height); commit({ t: 'img', img, x: (W - img.width * k) / 2, y: (H - img.height * k) / 2, wd: img.width * k, ht: img.height * k }); render(); }; img.src = rd.result; };
+        rd.readAsDataURL(t.files[0]); t.value = '';
+      }
+    });
+    window.addEventListener('resize', size);
+    size(); mark();
+  }
+  // عجلة اختيار طالب: الأسماء من آخر رصد للفصل أو تُكتب يدويًا
+  function nameWheel(root) {
+    const all = Object.values(attLog()), classes = all.map(r => r.cls).filter((v, i, a) => a.indexOf(v) === i);
+    const namesOf = (c) => { const r = all.filter(x => x.cls === c).sort((a, b) => a.d.localeCompare(b.d)).pop(); return r ? r.s.filter(x => x[1] !== 'absent').map(x => x[0]) : []; };
+    const d = document.createElement('div');
+    d.style.cssText = 'position:absolute;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:10px;z-index:3;';
+    d.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:14px;padding:14px;width:100%;max-width:420px;max-height:94%;overflow:auto;text-align:center;">' +
+      (classes.length ? '<select data-wc style="width:100%;padding:7px;border-radius:8px;font-family:inherit;margin-bottom:6px;">' + classes.map(c => '<option>' + escHtml(c) + '</option>').join('') + '</select>' : '') +
+      '<textarea data-wn placeholder="اسم في كل سطر" style="width:100%;height:80px;box-sizing:border-box;font-family:inherit;border:1px solid #cbd5e1;border-radius:8px;padding:8px;"></textarea>' +
+      '<div style="position:relative;margin:8px auto;width:260px;"><div style="position:absolute;top:-4px;left:118px;border:12px solid transparent;border-top:18px solid #d92d20;z-index:1;"></div><canvas width="520" height="520" style="width:260px;height:260px;"></canvas></div>' +
+      '<div data-win style="font-size:20px;font-weight:800;color:#0369a1;min-height:32px;"></div>' +
+      '<button type="button" data-w="spin" style="background:#0284c7;color:#fff;border:0;border-radius:9px;padding:9px 30px;font-family:inherit;font-weight:800;cursor:pointer;">أدِر العجلة</button> ' +
+      '<button type="button" data-w="x" style="background:#fff;border:1px solid #cbd5e1;border-radius:9px;padding:9px 16px;font-family:inherit;cursor:pointer;">إغلاق</button></div>';
+    root.appendChild(d);
+    const ta = d.querySelector('[data-wn]'), cv = d.querySelector('canvas'), g = cv.getContext('2d'), win = d.querySelector('[data-win]'), sc = d.querySelector('[data-wc]');
+    let angle = 0, busy = false;
+    const names = () => ta.value.split('\n').map(s => s.trim()).filter(Boolean);
+    const draw = () => {
+      const n = names(), N = Math.max(1, n.length), step = 2 * Math.PI / N;
+      g.clearRect(0, 0, 520, 520);
+      for (let i = 0; i < N; i++) {
+        g.save(); g.translate(260, 260); g.rotate(angle + i * step);
+        g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 250, 0, step); g.closePath();
+        g.fillStyle = ['#0284c7', '#e0f2fe', '#0369a1', '#bae6fd'][i % 4]; g.fill();
+        if (n[i]) { g.rotate(step / 2); g.fillStyle = i % 2 ? '#0c4a6e' : '#fff'; g.font = '700 ' + Math.max(12, Math.min(26, 420 / N)) + 'px Tahoma'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.direction = 'rtl'; g.fillText(n[i].split(' ').slice(0, 2).join(' '), 236, 0); }
+        g.restore();
+      }
+    };
+    const fill = () => { if (sc) ta.value = namesOf(sc.value).join('\n'); win.textContent = ''; draw(); };
+    if (sc) sc.addEventListener('change', fill);
+    ta.addEventListener('input', draw);
+    d.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-w]'); if (!b) return;
+      if (b.dataset.w === 'x') return d.remove();
+      const n = names(); if (busy || !n.length) return;
+      busy = true; win.textContent = '';
+      const pick = Math.floor(Math.random() * n.length), step = 2 * Math.PI / n.length;
+      const from = angle % (2 * Math.PI), to = 10 * Math.PI + 1.5 * Math.PI - (pick + 0.5) * step, t0 = performance.now();
+      const spin = (t) => { const f = Math.min(1, (t - t0) / 3000); angle = from + (to - from) * (1 - Math.pow(1 - f, 3)); draw(); if (f < 1) requestAnimationFrame(spin); else { busy = false; win.textContent = n[pick]; } };
+      requestAnimationFrame(spin);
+    });
+    fill();
+  }
 
   // ---------- تقارير الحضور ----------
   const attStName = (k) => (ATT_STATUS.find(x => x[0] === k) || [0, '—'])[1];
@@ -4888,7 +5162,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '11.2', source: scanSource, url: location.pathname,
+      version: '11.3', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -4898,7 +5172,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 11.2'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 11.3'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -5182,11 +5456,15 @@
           '<span style="font-weight:800;font-size:12.5px;">تحضير الدروس</span>' +
           '<span style="font-size:8.5px;opacity:.85;">تصميم عبد الرحمن الثقفي</span>' +
         '</div>' +
+        '<span id="td-mini-chip" style="display:none;color:#fff;border-radius:99px;padding:3px 9px;font-weight:800;font-size:11px;white-space:nowrap;"></span>' +
         '<button data-action="expand-app" type="button" title="فتح الأداة" style="background:#fff;color:#0369a1;border:none;border-radius:50%;width:26px;height:26px;font-weight:800;font-size:17px;line-height:1;cursor:pointer;">+</button>' +
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 11.2</div>' +
+          '<div class="td-ttl" style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;display:flex;align-items:center;gap:10px;"><span>التحضير الذكي 11.3</span>' +
+            '<button data-action="board" type="button" style="border:1px solid ' + p.brand + ';background:' + p.surface + ';color:' + p.brandDark + ';border-radius:99px;padding:0 13px;height:30px;font-weight:800;font-size:12px;cursor:pointer;font-family:inherit;">✏️ السبورة</button>' +
+            '<button id="td-chip" data-action="slot-pop" type="button" style="display:none;align-items:center;border:none;color:#fff;border-radius:99px;padding:0 13px;height:30px;font-weight:800;font-size:12px;cursor:pointer;font-family:inherit;"></button>' +
+          '</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
@@ -5199,14 +5477,13 @@
           '<button data-action="minimize-app" type="button" style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:0 12px;height:32px;font-weight:700;font-size:12px;cursor:pointer;" title="تصغير الأداة">— تصغير</button>' +
           '</div></div>' +
         '</div>' +
-        '<div id="td-now" style="display:none;"></div>' +
         '<div id="td-run-banner" style="display:none;margin:10px 14px 0;border-radius:10px;padding:10px 12px;"></div>' +
         '<div id="td-body-pane" style="flex:1;overflow-y:auto;padding:14px;"></div>' +
       '</div>';
     if (!document.getElementById('td-style')) {
       const st = document.createElement('style');
       st.id = 'td-style';
-      st.textContent = '#td-full-wrap .td-hdr{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"ttl tabs end";}#td-full-wrap .td-ttl{grid-area:ttl;justify-self:start;}#td-full-wrap .td-tabs{grid-area:tabs;}#td-full-wrap .td-end{grid-area:end;display:flex;align-items:center;gap:14px;min-width:0;}#td-full-wrap .td-acts{display:flex;align-items:center;gap:10px;margin-inline-start:auto;}@media (max-width:1180px){#td-full-wrap .td-hdr{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"ttl end" "tabs tabs";}#td-full-wrap .td-tabs{justify-self:center;}#td-full-wrap .td-end{justify-content:flex-end;flex-wrap:wrap;gap:8px;}}#td-app .td-card{transition:transform .15s,box-shadow .15s}#td-app .td-card:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(15,23,42,.12)}@media (prefers-reduced-motion:reduce){#td-app .td-card{transition:none}}@media (max-width:720px){#td-app.td-full{inset:calc(env(safe-area-inset-top,0px) + 8dvh) 6px 6px 6px !important;}#td-full-wrap .td-tabs{justify-self:stretch;overflow-x:auto;justify-content:space-between;}#td-full-wrap .td-acts{gap:6px;}#td-full-wrap #td-hello{order:2;flex:1 1 100%;}#td-full-wrap .td-tabs button{flex:1;white-space:nowrap;}}#td-fab-min{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);left:8px;z-index:2147483647;width:38px;height:38px;border-radius:50%;border:none;background:#0369a1;color:#fff;font-size:20px;font-weight:800;line-height:1;box-shadow:0 6px 16px rgba(3,105,161,.4);cursor:pointer;display:none;}';
+      st.textContent = '#td-full-wrap .td-hdr{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"ttl tabs end";}#td-full-wrap .td-ttl{grid-area:ttl;justify-self:start;}#td-full-wrap .td-tabs{grid-area:tabs;}#td-full-wrap .td-end{grid-area:end;display:flex;align-items:center;gap:14px;min-width:0;}#td-full-wrap .td-acts{display:flex;align-items:center;gap:10px;margin-inline-start:auto;}@media (max-width:1180px){#td-full-wrap .td-hdr{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"ttl end" "tabs tabs";}#td-full-wrap .td-tabs{justify-self:center;}#td-full-wrap .td-end{justify-content:flex-end;flex-wrap:wrap;gap:8px;}}#td-app .td-card{transition:transform .15s,box-shadow .15s}#td-app .td-card:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(15,23,42,.12)}@media (prefers-reduced-motion:reduce){#td-app .td-card{transition:none}}@media (max-width:720px){#td-app.td-full{inset:calc(env(safe-area-inset-top,0px) + 8dvh) 6px 6px 6px !important;}#td-full-wrap .td-tabs{justify-self:stretch;overflow-x:auto;justify-content:space-between;}#td-full-wrap .td-acts{gap:6px;}#td-full-wrap #td-hello{order:2;flex:1 1 100%;}#td-full-wrap .td-hdr{grid-template-columns:minmax(0,1fr);grid-template-areas:"ttl" "end" "tabs";}#td-full-wrap .td-ttl{flex-wrap:wrap;justify-self:stretch;}#td-full-wrap .td-end{justify-content:flex-start;}#td-full-wrap .td-tabs button{flex:1;white-space:nowrap;}}#td-fab-min{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);left:8px;z-index:2147483647;width:38px;height:38px;border-radius:50%;border:none;background:#0369a1;color:#fff;font-size:20px;font-weight:800;line-height:1;box-shadow:0 6px 16px rgba(3,105,161,.4);cursor:pointer;display:none;}';
       document.head.appendChild(st);
     }
     { const oldFab = document.getElementById('td-fab-min'); if (oldFab) oldFab.remove(); }
@@ -5265,7 +5542,8 @@
         setState(K_SLOTADD, JSON.stringify(map)); lastSig = ''; renderDashboard();
       }
       else if (act === 'attendance') { startAttendance(el.getAttribute('data-slot-id')); }
-      else if (act === 'att-reports') { attReports(); }
+      else if (act === 'slot-pop') { slotPopup(); }
+      else if (act === 'board') { openBoard(); }
       else if (act === 'edit-lesson') { lessonAction(el.getAttribute('data-slot-id'), 'edit'); }
       else if (act === 'delete-lesson') { lessonAction(el.getAttribute('data-slot-id'), 'delete'); }
       else if (act === 'ics') { showAlertsPanel(); }
