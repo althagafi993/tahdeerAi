@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      12.0
+// @version      13.1
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -4209,6 +4209,107 @@
   }
   setInterval(renderNow, 1000);
 
+  // ---------- النوافذ الطافية داخل السبورة ----------
+  let zTop = 6;
+  function panel(root, id, title, body, opt) {
+    opt = opt || {};
+    const old = root.querySelector('[data-win="' + id + '"]'); if (old) { old.remove(); return null; }
+    const w = document.createElement('div'); w.dataset.win = id;
+    const wd = Math.min(opt.w || 720, root.clientWidth - 12), ht = Math.min(opt.h || 500, (root.querySelector('[data-stage]').offsetTop + root.querySelector('[data-stage]').offsetHeight) - (root.clientHeight < 760 || opt.h > 650 ? 54 : 62) - 4);
+    w.style.cssText = 'position:absolute;left:' + Math.max(6, (root.clientWidth - wd) / 2 + (opt.dx || 0)) + 'px;top:' + (root.clientHeight < 760 || opt.h > 650 ? 54 : 62) + 'px;width:' + wd + 'px;height:' + ht + 'px;display:flex;flex-direction:column;background:#fff;border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 18px 50px rgba(15,23,42,.3);overflow:hidden;resize:both;min-width:240px;min-height:160px;z-index:' + (++zTop) + ';';
+    const hb = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:8px;min-width:30px;height:28px;cursor:pointer;font-family:inherit;font-weight:700;font-size:12px;';
+    w.innerHTML = '<div data-grip style="display:flex;gap:6px;align-items:center;padding:6px 10px;background:#f0f9ff;border-bottom:1px solid #e2e8f0;cursor:move;touch-action:none;"><b style="color:#0369a1;margin-inline-end:auto;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escHtml(title) + '</b>' + (opt.link ? '<a href="' + escHtml(opt.link) + '" target="_blank" rel="noopener" style="font-size:11.5px;color:#0369a1;white-space:nowrap;">فتح في نافذة</a>' : '') + '<button type="button" data-max title="تكبير" style="' + hb + '">⛶</button><button type="button" data-x title="إغلاق" style="' + hb + '">✕</button></div><div data-body style="flex:1;overflow:auto;position:relative;"></div>';
+    const bd = w.querySelector('[data-body]'); bd.appendChild(body); root.appendChild(w);
+    const keep = () => { if (!w.isConnected) return window.removeEventListener('resize', keep); if (w.offsetWidth > root.clientWidth - 8) w.style.width = (root.clientWidth - 8) + 'px'; w.style.left = Math.max(4, Math.min(w.offsetLeft, root.clientWidth - w.offsetWidth - 4)) + 'px'; };
+    window.addEventListener('resize', keep);
+    let d = null, saved = null;
+    const grip = w.querySelector('[data-grip]');
+    w.addEventListener('pointerdown', () => { if (Number(w.style.zIndex) < zTop) w.style.zIndex = ++zTop; });
+    grip.addEventListener('pointerdown', (e) => { if (e.target.closest('button,a')) return; d = [e.clientX - w.offsetLeft, e.clientY - w.offsetTop]; grip.setPointerCapture(e.pointerId); });
+    grip.addEventListener('pointermove', (e) => { if (d) { w.style.left = Math.max(-200, e.clientX - d[0]) + 'px'; w.style.top = Math.max(0, e.clientY - d[1]) + 'px'; } });
+    grip.addEventListener('pointerup', () => { d = null; });
+    w.querySelector('[data-x]').addEventListener('click', () => { w.remove(); if (opt.close) opt.close(); });
+    w.querySelector('[data-max]').addEventListener('click', () => { if (saved) { w.style.cssText = saved; saved = null; } else { saved = w.style.cssText; w.style.left = '4px'; w.style.top = '56px'; w.style.width = (root.clientWidth - 8) + 'px'; w.style.height = (root.clientHeight - 60) + 'px'; } });
+    return w;
+  }
+  const PHET = (s) => 'https://phet.colorado.edu/sims/html/' + s + '/latest/' + s + '_all.html?locale=ar_SA';
+  const LABS = [
+    ['معمل الفيزياء', [['projectile-motion', 'حركة المقذوفات'], ['forces-and-motion-basics', 'القوى والحركة'], ['pendulum-lab', 'معمل البندول'], ['energy-skate-park', 'الطاقة وحفظها'], ['circuit-construction-kit-dc', 'بناء الدوائر الكهربائية'], ['ohms-law', 'قانون أوم'], ['bending-light', 'انكسار الضوء'], ['waves-intro', 'الموجات'], ['hookes-law', 'قانون هوك'], ['gravity-and-orbits', 'الجاذبية والمدارات'], ['faradays-law', 'قانون فاراداي'], ['gas-properties', 'خواص الغازات']]],
+    ['معمل الكيمياء', [['build-an-atom', 'بناء الذرة'], ['states-of-matter', 'حالات المادة'], ['ph-scale', 'مقياس الأس الهيدروجيني'], ['balancing-chemical-equations', 'وزن المعادلات'], ['build-a-molecule', 'بناء الجزيئات'], ['molecule-shapes', 'أشكال الجزيئات'], ['molarity', 'المولارية'], ['concentration', 'التركيز'], ['reactants-products-and-leftovers', 'المتفاعلات والنواتج'], ['isotopes-and-atomic-mass', 'النظائر والكتلة الذرية']]],
+    ['معمل الأحياء', [['natural-selection', 'الانتخاب الطبيعي'], ['gene-expression-essentials', 'التعبير الجيني'], ['neuron', 'الخلية العصبية'], ['color-vision', 'رؤية الألوان'], ['greenhouse-effect', 'الاحتباس الحراري']]]
+  ];
+  function labsPanel(root) {
+    const box = document.createElement('div'); box.style.cssText = 'padding:10px 14px;';
+    box.innerHTML = LABS.map(g => '<div style="font-weight:800;color:#0369a1;margin:6px 0;">' + g[0] + '</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;">' + g[1].map(s => '<a href="' + PHET(s[0]) + '" target="_blank" rel="noopener" style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:10px;padding:10px;font-weight:700;font-size:12.5px;text-align:center;color:#1f2937;text-decoration:none;">' + s[1] + ' ↗</a>').join('') + '</div>').join('') +
+      '<div style="font-size:11px;color:#64748b;margin-top:10px;">تفتح المحاكاة في موقع PhET (جامعة كولورادو بولدر) في تبويب جديد.</div>';
+    panel(root, 'labs', 'المعامل التفاعلية', box, { w: 620, h: 560 });
+  }
+
+  // ---------- لوحة المفاتيح الرياضية ----------
+  const KEYS = [['x', 'x'], ['x²', '^2'], ['xⁿ', '^('], ['√', '√('], ['∛', 'cbrt('], ['( )', '('], [')', ')'], ['7', '7'], ['8', '8'], ['9', '9'], ['÷', '÷'],
+    ['sin', 'sin('], ['cos', 'cos('], ['tan', 'tan('], ['π', 'π'], ['e', 'e'], ['|x|', 'abs('], [',', ','], ['4', '4'], ['5', '5'], ['6', '6'], ['×', '×'],
+    ['sin⁻¹', 'asin('], ['cos⁻¹', 'acos('], ['tan⁻¹', 'atan('], ['log', 'log('], ['ln', 'ln('], ['eˣ', 'exp('], ['!', '!'], ['1', '1'], ['2', '2'], ['3', '3'], ['−', '−'],
+    ['∫', 'int('], ['d/dx', 'diff('], ['Σ', 'sum('], ['nCr', 'nCr'], ['nPr', 'nPr'], ['%', '%'], ['←', 'LEFT'], ['0', '0'], ['.', '.'], ['⌫', 'BS'], ['+', '+']];
+  function typeInto(inp, t) {
+    const a = inp.selectionStart, z = inp.selectionEnd;
+    if (t === 'LEFT') { inp.focus(); return inp.setSelectionRange(Math.max(0, a - 1), Math.max(0, a - 1)); }
+    const from = t === 'BS' && a === z ? Math.max(0, a - 1) : a, ins = t === 'BS' ? '' : t;
+    inp.value = inp.value.slice(0, from) + ins + inp.value.slice(z);
+    inp.focus(); inp.setSelectionRange(from + ins.length, from + ins.length);
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  const keyboardHtml = () => '<div data-kb dir="ltr" style="display:grid;grid-template-columns:repeat(11,1fr);gap:4px;margin-top:8px;">' + KEYS.map(k => '<button type="button" data-ins="' + k[1] + '" style="border:1px solid #cbd5e1;border-radius:7px;height:34px;min-width:0;padding:0;font:700 12.5px Tahoma;cursor:pointer;background:' + (/^[0-9.]$/.test(k[0]) ? '#fff' : '#e0f2fe') + ';color:#0f172a;">' + k[0] + '</button>').join('') + '</div>';
+
+  // ---------- فتح الملفات ----------
+  const libs = {};
+  const lib = (url) => libs[url] || (libs[url] = new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = url; sc.onload = ok; sc.onerror = () => { delete libs[url]; no(new Error('تعذر تحميل مكتبة العرض، تحقق من الإنترنت')); }; document.head.appendChild(sc); }));
+  const CDN = 'https://cdn.jsdelivr.net/npm/';
+  const docBox = () => { const d = document.createElement('div'); d.dir = 'auto'; d.style.cssText = 'padding:16px 20px;line-height:1.9;'; return d; };
+  const noLinks = (el) => el.querySelectorAll('a[href]').forEach(a => a.removeAttribute('href'));
+  // PowerPoint: نصوص الشرائح وصورها في مواضعها
+  async function pptxView(buf, box) {
+    await lib(CDN + 'jszip@3.10.1/dist/jszip.min.js');
+    const zip = await window.JSZip.loadAsync(buf);
+    const xml = async (p) => zip.file(p) ? new DOMParser().parseFromString(await zip.file(p).async('string'), 'application/xml') : null;
+    const rels = async (p) => { const d = await xml(p.replace(/([^/]+)$/, '_rels/$1.rels')), m = {}; if (d) Array.from(d.getElementsByTagName('Relationship')).forEach(r => { let t = r.getAttribute('Target'); if (t[0] === '/') t = t.slice(1); else { const base = p.split('/').slice(0, -1); t.split('/').forEach(s => { if (s === '..') base.pop(); else base.push(s); }); t = base.join('/'); } m[r.getAttribute('Id')] = { t, type: r.getAttribute('Type') || '' }; }); return m; };
+    const tags = (el, n) => Array.from(el.getElementsByTagName('*')).filter(e => e.localName === n);
+    const pres = await xml('ppt/presentation.xml'), pr = await rels('ppt/presentation.xml');
+    const sz = tags(pres, 'sldSz')[0], SW = +sz.getAttribute('cx'), SH = +sz.getAttribute('cy');
+    const slides = tags(pres, 'sldId').map(e => pr[e.getAttribute('r:id')].t);
+    const xfrm = (el) => { const o = tags(el, 'off')[0], x = tags(el, 'ext').find(v => v.hasAttribute('cx')); return o && x ? [+o.getAttribute('x'), +o.getAttribute('y'), +x.getAttribute('cx'), +x.getAttribute('cy')] : null; };
+    const phKey = (sp) => { const ph = tags(sp, 'ph')[0]; return ph ? [ph.getAttribute('type') || 'body', ph.getAttribute('idx') || ''] : null; };
+    for (let n = 0; n < slides.length; n++) {
+      const doc = await xml(slides[n]), rl = await rels(slides[n]);
+      const layPath = Object.values(rl).find(r => /slideLayout$/.test(r.type)), lay = layPath && await xml(layPath.t);
+      const masterRel = layPath && Object.values(await rels(layPath.t)).find(r => /slideMaster$/.test(r.type)), master = masterRel && await xml(masterRel.t);
+      const inherit = (k) => { for (const d of [lay, master]) { if (!d) continue; const m = tags(d, 'sp').find(s => { const q = phKey(s); return q && (k[1] ? q[1] === k[1] : q[0] === k[0]) && xfrm(s); }) || tags(d, 'sp').find(s => { const q = phKey(s); return q && q[0].replace('ctrTitle', 'title') === k[0].replace('ctrTitle', 'title') && xfrm(s); }); if (m) return xfrm(m); } return null; };
+      const slide = document.createElement('div');
+      slide.style.cssText = 'position:relative;width:100%;aspect-ratio:' + SW + '/' + SH + ';background:#fff;border:1px solid #cbd5e1;margin-bottom:10px;overflow:hidden;container-type:inline-size;';
+      const place = (el, b) => { el.style.position = 'absolute'; el.style.left = 100 * b[0] / SW + '%'; el.style.top = 100 * b[1] / SH + '%'; el.style.width = 100 * b[2] / SW + '%'; el.style.height = 100 * b[3] / SH + '%'; slide.appendChild(el); };
+      for (const node of tags(doc, 'pic')) {
+        const blip = tags(node, 'blip')[0], r = blip && rl[blip.getAttribute('r:embed')], b = xfrm(node);
+        if (!r || !b || !zip.file(r.t)) continue;
+        const img = document.createElement('img'), ext = r.t.split('.').pop().toLowerCase();
+        img.src = 'data:image/' + (ext === 'jpg' ? 'jpeg' : ext === 'svg' ? 'svg+xml' : ext) + ';base64,' + await zip.file(r.t).async('base64');
+        img.style.objectFit = 'contain'; place(img, b);
+      }
+      for (const node of tags(doc, 'sp').concat(tags(doc, 'graphicFrame'))) {
+        const paras = tags(node, 'p').map(p => ({ t: tags(p, 't').map(t => t.textContent).join(''), r: tags(p, 'rPr')[0], a: tags(p, 'pPr')[0] })).filter(p => p.t.trim());
+        if (!paras.length) continue;
+        const k = phKey(node), title = k && /title/i.test(k[0]);
+        const b = xfrm(node) || (k && inherit(k)) || [SW * 0.08, SH * (title ? 0.06 : 0.28), SW * 0.84, SH * (title ? 0.18 : 0.64)];
+        const el = document.createElement('div'); el.dir = 'auto'; el.style.overflow = 'auto';
+        paras.forEach(p => {
+          const line = document.createElement('div'); line.dir = 'auto'; line.textContent = p.t;
+          const pt = p.r && p.r.getAttribute('sz') ? p.r.getAttribute('sz') / 100 : title ? 36 : 20;
+          line.style.cssText = 'font-size:' + (100 * pt * 12700 / SW) + 'cqw;line-height:1.35;' + (title || (p.r && p.r.getAttribute('b') === '1') ? 'font-weight:800;' : '') + (p.a && p.a.getAttribute('algn') === 'ctr' ? 'text-align:center;' : '');
+          el.appendChild(line);
+        });
+        place(el, b);
+      }
+      box.appendChild(slide);
+    }
+  }
   // ---------- السبورة ----------
   const K_ROSTER = 'td_v5_roster';
   const board = { pages: [[]], hist: [[]], fwd: [[]], i: 0, tool: 'pen', color: '#1f2937', size: 3, bg: 'grid', shape: 'rect' };
@@ -4216,6 +4317,8 @@
   const BOARD_SHAPES = [['rect', 'مستطيل'], ['ellipse', 'دائرة'], ['tri', 'مثلث'], ['arrow', 'سهم'], ['axes', 'محاور'], ['cube', 'مكعب'], ['cyl', 'أسطوانة'], ['cone', 'مخروط'], ['pyr', 'هرم']];
   const CM = 37.8;
   const ICONS = {
+    hand: '<path d="M8 12V6a1.5 1.5 0 0 1 3 0v5-6.500a1.500 1.500 0 0 1 3 0V11 6a1.500 1.500 0 0 1 3 0v6-3a1.500 1.500 0 0 1 3 0v5c0 4-3 7-7 7s-5-2-7-6l-2-4c1-1.500 3-1 4 1z"/>',
+    file: '<path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7"/>', lab: '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M8 15h8"/>',
     select: '<path d="M5 3l14 8-6 2-3 6z"/>', pen: '<path d="M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3"/>', hl: '<path d="M5 15l9-9 4 4-9 9H5zM4 22h16"/>',
     er: '<path d="M4 16L14 6l6 6-8 8H8zM9 11l6 6M12 20h9"/>', line: '<path d="M5 19L19 5"/>', text: '<path d="M5 5h14M12 5v15"/>', shape: '<path d="M4 4h9v9H4zM15.5 13a5 5 0 1 0 .1 0z"/>',
     undo: '<path d="M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6"/>', redo: '<path d="M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6"/>', play: '<path d="M7 4l13 8-13 8z"/>',
@@ -4227,33 +4330,67 @@
   };
   const icon = (n) => '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICONS[n] + '</svg>';
 
-  // محلل رياضي للآلة الحاسبة ورسم الدوال (دون eval لأن مدرستي تمنعه)
-  function mathEval(src, vars, deg) {
-    let s = String(src).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.').replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/س/g, 'x').replace(/\s+/g, '');
-    const toks = s.match(/\d+\.?\d*|\.\d+|asin|acos|atan|sin|cos|tan|log|ln|abs|Ans|√|π|[x e()+\-*/^!%]/g) || [];
+  // محلل رياضي: يحوّل النص إلى دالة (دون eval)
+  function compile(src, deg) {
+    const s = String(src).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.').replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/س/g, 'x').replace(/\s+/g, '');
+    const toks = s.match(/\d+\.?\d*|\.\d+|asinh|acosh|atanh|sinh|cosh|tanh|asin|acos|atan|sin|cos|tan|log|ln|abs|exp|cbrt|floor|int|diff|sum|nCr|nPr|Ans|√|π|[A-FMxe(),+\-*/^!%]/g) || [];
     if (toks.join('') !== s) throw new Error('syntax');
     let i = 0;
     const R = deg ? Math.PI / 180 : 1;
-    const F = { sin: v => Math.sin(v * R), cos: v => Math.cos(v * R), tan: v => Math.tan(v * R), asin: v => Math.asin(v) / R, acos: v => Math.acos(v) / R, atan: v => Math.atan(v) / R, log: Math.log10, ln: Math.log, abs: Math.abs, '√': Math.sqrt };
-    const starts = (t) => t !== undefined && (/^[\d.]/.test(t) || t === '(' || t === 'π' || t === 'e' || t === 'x' || t === 'Ans' || !!F[t]);
-    const expr = () => { let v = term(); while (toks[i] === '+' || toks[i] === '-') v = toks[i++] === '+' ? v + term() : v - term(); return v; };
-    const term = () => { let v = unary(); for (;;) { if (toks[i] === '*') { i++; v *= unary(); } else if (toks[i] === '/') { i++; v /= unary(); } else if (starts(toks[i])) v *= unary(); else return v; } };
-    const unary = () => toks[i] === '-' ? (i++, -unary()) : toks[i] === '+' ? (i++, unary()) : power();
-    const power = () => { const v = post(); return toks[i] === '^' ? (i++, Math.pow(v, unary())) : v; };
-    const post = () => { let v = prim(); while (toks[i] === '!' || toks[i] === '%') { if (toks[i++] === '%') v /= 100; else { if (v < 0 || v > 170 || v % 1) throw new Error('math'); let f = 1; for (let k = 2; k <= v; k++) f *= k; v = f; } } return v; };
+    const F = { sin: v => Math.sin(v * R), cos: v => Math.cos(v * R), tan: v => Math.tan(v * R), asin: v => Math.asin(v) / R, acos: v => Math.acos(v) / R, atan: v => Math.atan(v) / R, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, asinh: Math.asinh, acosh: Math.acosh, atanh: Math.atanh, log: Math.log10, ln: Math.log, abs: Math.abs, exp: Math.exp, cbrt: Math.cbrt, floor: Math.floor, '√': Math.sqrt };
+    const fact = (v) => { if (v < 0 || v > 170 || v % 1) throw new Error('math'); let f = 1; for (let k = 2; k <= v; k++) f *= k; return f; };
+    const starts = (t) => t !== undefined && (/^[\d.]/.test(t) || /^[A-FMxe(π]$/.test(t) || t === 'Ans' || t === 'int' || t === 'diff' || t === 'sum' || !!F[t]);
+    const need = (t) => { if (toks[i++] !== t) throw new Error('syntax'); };
+    const expr = () => { let f = term(); while (toks[i] === '+' || toks[i] === '-') { const op = toks[i++], a = f, b = term(); f = op === '+' ? v => a(v) + b(v) : v => a(v) - b(v); } return f; };
+    const term = () => {
+      let f = unary();
+      for (;;) {
+        const t = toks[i], a = f;
+        if (t === '*' || t === '/') { i++; const b = unary(); f = t === '*' ? v => a(v) * b(v) : v => a(v) / b(v); }
+        else if (t === 'nCr' || t === 'nPr') { i++; const b = unary(); f = v => { const n = a(v), r = b(v); if (r > n) throw new Error('math'); const p = Math.round(fact(n) / fact(n - r)); return t === 'nPr' ? p : Math.round(p / fact(r)); }; }
+        else if (starts(t)) { const b = unary(); f = v => a(v) * b(v); }
+        else return f;
+      }
+    };
+    const unary = () => { if (toks[i] === '-') { i++; const a = unary(); return v => -a(v); } if (toks[i] === '+') { i++; return unary(); } return power(); };
+    const power = () => { const a = post(); if (toks[i] !== '^') return a; i++; const b = unary(); return v => { const x = a(v), y = b(v); return x < 0 && y % 1 && Math.abs(1 / y % 2) === 1 ? -Math.pow(-x, y) : Math.pow(x, y); }; };
+    const post = () => { let f = prim(); while (toks[i] === '!' || toks[i] === '%') { const a = f; f = toks[i++] === '!' ? v => fact(a(v)) : v => a(v) / 100; } return f; };
+    const args = () => { const list = [expr()]; while (toks[i] === ',') { i++; list.push(expr()); } if (toks[i] === ')') i++; return list; };
     const prim = () => {
       const t = toks[i++];
       if (t === undefined) throw new Error('syntax');
-      if (t === '(') { const v = expr(); if (toks[i] === ')') i++; return v; }
-      if (t === 'π') return Math.PI;
-      if (t === 'e') return Math.E;
-      if (t === 'x' || t === 'Ans') return vars[t] || 0;
-      if (F[t]) return F[t](unary());
-      if (/^[\d.]/.test(t)) return parseFloat(t);
+      if (t === '(') { const a = expr(); if (toks[i] === ')') i++; return a; }
+      if (t === 'π') return () => Math.PI;
+      if (t === 'e') return () => Math.E;
+      if (/^([A-FMx]|Ans)$/.test(t)) return v => v[t] || 0;
+      if (t === 'int' || t === 'diff' || t === 'sum') {
+        need('(');
+        const a = args(), at = (v, x) => a[0](Object.assign({}, v, { x }));
+        if (t === 'diff') { if (a.length !== 2) throw new Error('syntax'); return v => { const x = a[1](v), h = 1e-5 * Math.max(1, Math.abs(x)); return Math.round((at(v, x + h) - at(v, x - h)) / (2 * h) * 1e7) / 1e7; }; }
+        if (a.length !== 3) throw new Error('syntax');
+        if (t === 'sum') return v => { const from = a[1](v), to = a[2](v); if (from % 1 || to % 1 || to - from > 1e5) throw new Error('math'); let tot = 0; for (let k = from; k <= to; k++) tot += at(v, k); return tot; };
+        return v => { const lo = a[1](v), hi = a[2](v), n = 1000, h = (hi - lo) / n; let tot = at(v, lo) + at(v, hi); for (let k = 1; k < n; k++) tot += at(v, lo + k * h) * (k % 2 ? 4 : 2); return Math.round(tot * h / 3 * 1e9) / 1e9; };
+      }
+      if (F[t]) { const a = unary(); return v => F[t](a(v)); }
+      if (/^[\d.]/.test(t)) { const n = parseFloat(t); return () => n; }
       throw new Error('syntax');
     };
     const out = expr();
     if (i < toks.length) throw new Error('syntax');
+    return out;
+  }
+  const mathEval = (src, vars, deg) => compile(src, deg)(vars || {});
+  // جذور الدالة في مدى معين بالتنصيف
+  function roots(f, lo, hi) {
+    const out = [], n = 4000, h = (hi - lo) / n;
+    const val = (x) => { try { return f({ x }); } catch (e) { return NaN; } };
+    let px = lo, py = val(lo);
+    for (let k = 1; k <= n && out.length < 8; k++) {
+      const x = lo + k * h, y = val(x);
+      if (py === 0) out.push(px);
+      else if (py * y < 0) { let a = px, b = x, fa = py; for (let j = 0; j < 60; j++) { const m = (a + b) / 2, fm = val(m); if (fa * fm <= 0) b = m; else { a = m; fa = fm; } } if (Math.abs(val((a + b) / 2)) < 1e-6) out.push((a + b) / 2); }
+      px = x; py = y;
+    }
     return out;
   }
   const cleanNum = (v) => String(Math.abs(v) < 1e-12 ? 0 : parseFloat(v.toPrecision(12)));
@@ -4270,27 +4407,30 @@
   }
 
   const bgDark = () => board.bg === 'green' || board.bg === 'black';
-  const origin = (W, H) => [Math.round(W / 64) * 32, Math.round(H / 64) * 32];
-  function paintBg(g, W, H) {
-    const t = board.bg, coord = t === 'xy' || t === 'sc';
-    g.fillStyle = BOARD_BG[t][1]; g.fillRect(0, 0, W, H);
+  const snap32 = (v) => Math.round(v / 32) * 32;
+  let viewRect = [0, 0, 1000, 700];
+  function paintBg(g, x0, y0, x1, y1) {
+    const t = board.bg, coord = t === 'xy' || t === 'sc', W = x1 - x0, H = y1 - y0;
+    g.fillStyle = BOARD_BG[t][1]; g.fillRect(x0, y0, W, H);
     if (t === 'white' || t === 'green' || t === 'black') return;
+    const sx = Math.floor(x0 / 32) * 32, sy = Math.floor(y0 / 32) * 32;
     g.lineWidth = 1;
-    if (t === 'dots') { g.fillStyle = '#94a3b8'; for (let y = 32; y < H; y += 32) for (let x = 32; x < W; x += 32) g.fillRect(x - 1, y - 1, 2.5, 2.5); return; }
+    if (t === 'dots') { g.fillStyle = '#94a3b8'; for (let y = sy; y < y1; y += 32) for (let x = sx; x < x1; x += 32) g.fillRect(x - 1, y - 1, 2.5, 2.5); return; }
     g.strokeStyle = t === 'dark' ? '#94a3b8' : '#e2e8f0'; g.beginPath();
-    for (let y = 32; y < H; y += 32) { g.moveTo(0, y); g.lineTo(W, y); }
-    if (t !== 'lines') for (let x = 32; x < W; x += 32) { g.moveTo(x, 0); g.lineTo(x, H); }
+    for (let y = sy; y < y1; y += 32) { g.moveTo(x0, y); g.lineTo(x1, y); }
+    if (t !== 'lines') for (let x = sx; x < x1; x += 32) { g.moveTo(x, y0); g.lineTo(x, y1); }
     g.stroke();
     if (!coord) return;
-    const [ox, oy] = board.o || (board.o = origin(W, H)), num = (n) => t === 'sc' ? String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]) : String(n);
+    if (!board.o) board.o = [snap32(x0 + W / 2), snap32(y0 + H / 2)];
+    const [ox, oy] = board.o, num = (n) => t === 'sc' ? String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]) : String(n);
     g.strokeStyle = g.fillStyle = '#334155'; g.lineWidth = 2; g.beginPath();
-    g.moveTo(0, oy); g.lineTo(W, oy); g.moveTo(ox, 0); g.lineTo(ox, H); g.stroke();
+    g.moveTo(x0, oy); g.lineTo(x1, oy); g.moveTo(ox, y0); g.lineTo(ox, y1); g.stroke();
     g.font = '11px Tahoma'; g.direction = 'ltr'; g.textAlign = 'center'; g.textBaseline = 'top';
-    for (let x = ox % 32; x < W; x += 32) { const n = Math.round((x - ox) / 32); if (n) g.fillText(num(n), x, oy + 4); }
+    for (let x = sx; x < x1; x += 32) { const n = Math.round((x - ox) / 32); if (n) g.fillText(num(n), x, oy + 4); }
     g.textAlign = 'right'; g.textBaseline = 'middle';
-    for (let y = oy % 32; y < H; y += 32) { const n = Math.round((oy - y) / 32); if (n) g.fillText(num(n), ox - 5, y); }
+    for (let y = sy; y < y1; y += 32) { const n = Math.round((oy - y) / 32); if (n) g.fillText(num(n), ox - 5, y); }
     g.font = '800 16px Tahoma'; g.textAlign = 'left';
-    g.fillText(t === 'sc' ? 'س' : 'x', W - 18, oy - 14); g.fillText(t === 'sc' ? 'ص' : 'y', ox + 8, 12);
+    g.fillText(t === 'sc' ? 'س' : 'x', x1 - 22, oy - 14); g.fillText(t === 'sc' ? 'ص' : 'y', ox + 8, y0 + 14);
   }
   function drawItem(g, it, f) {
     f = f === undefined ? 1 : f;
@@ -4300,7 +4440,19 @@
     g.lineWidth = it.t === 'hl' ? it.w * 6 : it.t === 'er' ? it.w * 9 : it.w;
     if (it.t === 'hl') g.globalAlpha = 0.35;
     if (it.t === 'er') g.globalCompositeOperation = 'destination-out';
-    if (it.p) {
+    if (it.t === 'fn') {
+      const [ox, oy] = board.o || [0, 0], f2 = it.f || (it.f = compile(it.e, false));
+      const [x0, y0, x1, y1] = viewRect, end = x0 + (x1 - x0) * f, step = Math.max(0.5, (x1 - x0) / 1200);
+      g.beginPath(); let on = false, last = 0;
+      for (let px = x0; px <= end; px += step) {
+        let v; try { v = f2({ x: (px - ox) / 32 }); } catch (e) { v = NaN; }
+        const py = oy - v * 32;
+        if (!isFinite(py) || py < y0 - (y1 - y0) || py > y1 + (y1 - y0) || (on && Math.abs(py - last) > (y1 - y0))) { on = false; continue; }
+        if (on) g.lineTo(px, py); else g.moveTo(px, py);
+        on = true; last = py;
+      }
+      g.stroke();
+    } else if (it.p) {
       const n = Math.max(1, Math.round(it.p.length * f));
       g.beginPath(); g.moveTo(it.p[0][0], it.p[0][1]);
       if (n === 1) g.lineTo(it.p[0][0] + 0.1, it.p[0][1]);
@@ -4342,6 +4494,7 @@
   // حدود العنصر ونقله وتغيير حجمه لأداة التحديد
   const measure = document.createElement('canvas').getContext('2d');
   function itemBox(it) {
+    if (it.t === 'fn') return [1e9, 1e9, -1e9, -1e9];
     if (it.p) { const xs = it.p.map(q => q[0]), ys = it.p.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }
     if (it.t === 'img') return [it.x, it.y, it.x + it.wd, it.y + it.ht];
     if (it.t === 'text') { const z = it.z || 1, lines = it.s.split('\n'); measure.font = '700 ' + (14 + it.w * 4) * z + 'px Tajawal,Tahoma,sans-serif'; const wd = Math.max(...lines.map(l => measure.measureText(l).width)); return [it.x - wd, it.y, it.x, it.y + lines.length * (20 + it.w * 5) * z]; }
@@ -4350,6 +4503,7 @@
   }
   const cloneItem = (it) => Object.assign({}, it, it.p ? { p: it.p.map(q => q.slice()) } : {});
   function mapItem(it, fx, fy, k) {
+    if (it.t === 'fn') return;
     if (it.p) it.p = it.p.map(q => [fx(q[0]), fy(q[1])]);
     else if (it.t === 'img') { it.x = fx(it.x); it.y = fy(it.y); it.wd *= k; it.ht *= k; }
     else { it.x = fx(it.x); it.y = fy(it.y); if (it.X !== undefined) { it.X = fx(it.X); it.Y = fy(it.Y); } if (it.t === 'text') it.z = (it.z || 1) * k; }
@@ -4370,12 +4524,12 @@
     root.innerHTML =
       '<div style="' + bar + 'border-bottom:1px solid ' + p.borderSoft + ';">' +
         '<b style="color:' + p.brandDark + ';white-space:nowrap;margin-inline-end:auto;">السبورة الذكية' + (x ? ' — ' + escHtml(x.subjectName + ' · ' + x.gradeName + ' ' + x.sectionCode) : '') + '</b>' +
-        b('desmos', 'Desmos', 'ديزموس في نافذة مستقلة') + b('ggb', 'GeoGebra', 'جيوجبرا في نافذة مستقلة') + b('fn', 'ƒ(x)', 'رسم دالة على السبورة') +
+        b('open', icon('file') + 'فتح ملف', 'PDF وWord وExcel وPowerPoint وفيديو وصور') + b('yt', '▶ يوتيوب', 'عرض مقطع يوتيوب') + b('labs', icon('lab') + 'المعامل', 'روابط معامل الفيزياء والكيمياء والأحياء') + b('desmos', 'Desmos ↗', 'الانتقال إلى موقع ديزموس') + b('ggb', 'GeoGebra ↗', 'الانتقال إلى موقع جيوجبرا') + b('fn', 'ƒ(x)', 'رسم الدوال') +
         b('prev', '‹', 'الصفحة السابقة') + '<span data-page style="flex:none;font-weight:800;font-size:13px;min-width:44px;text-align:center;"></span>' + b('next', '›', 'الصفحة التالية') + b('add', '＋', 'صفحة جديدة') +
         b('full', '⛶', 'ملء الشاشة') + b('close', '✕', 'إغلاق السبورة') + '</div>' +
       '<div data-stage style="flex:1;position:relative;overflow:hidden;touch-action:none;"><canvas data-bgc style="position:absolute;inset:0;"></canvas><canvas data-ink style="position:absolute;inset:0;"></canvas><canvas data-top style="position:absolute;inset:0;pointer-events:none;"></canvas></div>' +
       '<div style="' + bar + 'justify-content:center;border-top:1px solid ' + p.borderSoft + ';">' +
-        tl('select', 'select', 'تحديد ونقل وتكبير') + tl('pen', 'pen', 'قلم') + tl('hl', 'hl', 'تظليل') + tl('er', 'er', 'ممحاة') + tl('line', 'line', 'خط مستقيم') + tl('text', 'text', 'نص') +
+        tl('select', 'select', 'تحديد ونقل وتكبير') + tl('pan', 'hand', 'تحريك السبورة') + b('zout', '−', 'تصغير السبورة') + b('zfit', '<span data-zoom>100%</span>', 'الحجم الأصلي') + b('zin', '＋', 'تكبير السبورة') + tl('pen', 'pen', 'قلم') + tl('hl', 'hl', 'تظليل') + tl('er', 'er', 'ممحاة') + tl('line', 'line', 'خط مستقيم') + tl('text', 'text', 'نص') +
         ic('shapes', 'shape', 'الأشكال والمجسمات', ' data-t="shape"') +
         '<button type="button" data-b="colors" title="اللون" aria-label="اللون" style="' + css + '"><span data-dot style="width:22px;height:22px;border-radius:50%;box-shadow:0 0 0 1px #94a3b8;"></span></button>' +
         '<input type="range" min="1" max="10" value="' + board.size + '" data-bs="size" title="السُمك" style="flex:none;width:72px;">' +
@@ -4383,17 +4537,18 @@
         ic('geo', 'geo', 'الأدوات الهندسية', ' data-t="compass"') + ic('calc', 'calc', 'الآلة الحاسبة') + ic('spot', 'spot', 'تسليط الضوء') + ic('mag', 'mag', 'المجهر') + ic('wheel', 'wheel', 'عجلة الاختيار') +
         ic('img', 'img', 'إدراج صورة') + ic('bgs', 'bg', 'خلفية السبورة') + ic('save', 'save', 'حفظ الصفحة صورة') +
         (window.MediaRecorder && HTMLCanvasElement.prototype.captureStream ? ic('rec', 'rec', 'تسجيل فيديو') : '') + ic('clear', 'clear', 'مسح الصفحة') +
-        '<input type="file" accept="image/*" data-file style="display:none;"></div>';
+        '<input type="file" accept=".pdf,.docx,.xlsx,.xls,.csv,.pptx,.txt,image/*,video/*,audio/*" data-file style="display:none;"></div>';
     document.body.appendChild(root);
     const q = (s) => root.querySelector(s), stage = q('[data-stage]'), bgc = q('[data-bgc]'), ink = q('[data-ink]'), top = q('[data-top]'), g = ink.getContext('2d'), tg = top.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1);
-    let K = 1, W = 0, H = 0, cur = null, anim = 0, rec = null, recT = 0, sel = [], drag = null, spot = null, mag = null;
+    const view = { k: 1, x: 0, y: 0 }, tools = [], fingers = new Map();
+    let pinch = null, W = 0, H = 0, cur = null, anim = 0, rec = null, recT = 0, sel = [], drag = null, spot = null, mag = null;
     const page = () => board.pages[board.i];
     const snap = () => { const h = board.hist[board.i]; h.push(page().map(cloneItem)); if (h.length > 60) h.shift(); board.fwd[board.i] = []; };
     const commit = (it) => { snap(); page().push(it); };
     const note = (m) => { const n = document.createElement('div'); n.textContent = m; n.style.cssText = 'position:absolute;top:60px;left:50%;transform:translateX(-50%);background:' + p.brandDark + ';color:#fff;border-radius:9px;padding:8px 16px;font-size:13px;font-weight:700;z-index:9;white-space:nowrap;'; root.appendChild(n); setTimeout(() => n.remove(), 2600); };
     const selBox = () => { if (!sel.length) return null; const bs = sel.map(itemBox); return [Math.min(...bs.map(v => v[0])) - 6, Math.min(...bs.map(v => v[1])) - 6, Math.max(...bs.map(v => v[2])) + 6, Math.max(...bs.map(v => v[3])) + 6]; };
-    const fit = () => { let mx = 0, my = 0; page().forEach(it => { const v = itemBox(it); mx = Math.max(mx, v[2]); my = Math.max(my, v[3]); }); K = Math.min(1, W / (mx + 4), H / (my + 4)); };
-    const scale = (c) => c.setTransform(dpr * K, 0, 0, dpr * K, 0, 0);
+    const scale = (c) => c.setTransform(dpr * view.k, 0, 0, dpr * view.k, dpr * view.x, dpr * view.y);
+    const sx = (px) => px * view.k + view.x, sy = (py) => py * view.k + view.y;
     const overlay = () => {
       tg.setTransform(1, 0, 0, 1, 0, 0); tg.clearRect(0, 0, top.width, top.height); scale(tg);
       const box = drag && drag.mode === 'marq' ? [Math.min(drag.x, drag.X), Math.min(drag.y, drag.Y), Math.max(drag.x, drag.X), Math.max(drag.y, drag.Y)] : selBox();
@@ -4401,9 +4556,9 @@
       let m = root.querySelector('[data-selbar]');
       if (!sel.length || drag) { if (m) m.remove(); return; }
       if (!m) { m = document.createElement('div'); m.dataset.selbar = '1'; m.style.cssText = 'position:absolute;display:flex;gap:4px;background:#fff;border:1px solid ' + p.border + ';border-radius:12px;padding:4px;box-shadow:0 6px 18px rgba(15,23,42,.18);z-index:4;'; m.innerHTML = b('dup', 'نسخ', 'نسخ المحدد') + b('snip', 'قص كصورة', 'قص الجزء المحدد صورة') + b('del', 'حذف', 'حذف المحدد'); stage.appendChild(m); }
-      m.style.left = Math.max(4, Math.min(W - 230, box[0] * K)) + 'px'; m.style.top = Math.max(4, box[1] * K - 56) + 'px';
+      m.style.left = Math.max(4, Math.min(W - 230, sx(box[0]))) + 'px'; m.style.top = Math.max(4, sy(box[1]) - 56) + 'px';
     };
-    const render = () => { if (!cur && !drag) fit(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, ink.width, ink.height); scale(g); page().forEach(it => drawItem(g, it)); if (cur) drawItem(g, cur); overlay(); };
+    const render = () => { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, ink.width, ink.height); scale(g); page().forEach(it => drawItem(g, it)); if (cur) drawItem(g, cur); overlay(); };
     const stop = () => { if (anim) { cancelAnimationFrame(anim); anim = 0; render(); } };
     const closeMenu = () => { const m = root.querySelector('[data-menu]'); if (m) { m.remove(); return m.dataset.menu; } return ''; };
     // قائمة منبثقة فوق الزر
@@ -4423,30 +4578,51 @@
       q('[data-page]').textContent = (board.i + 1) + ' / ' + board.pages.length;
       ink.style.cursor = board.tool === 'select' ? 'default' : board.tool === 'text' ? 'text' : 'crosshair';
     };
+    const paintView = () => {
+      viewRect = [-view.x / view.k, -view.y / view.k, (W - view.x) / view.k, (H - view.y) / view.k];
+      if (board.pages.every(a => !a.length) && view.k === 1 && !view.x && !view.y) board.o = null;
+      const bg = bgc.getContext('2d'); scale(bg); paintBg(bg, ...viewRect); render();
+      tools.forEach(t => t.place());
+      const z = q('[data-zoom]'); if (z) z.textContent = Math.round(view.k * 100) + '%';
+    };
     const size = () => {
       W = stage.clientWidth; H = stage.clientHeight;
       [bgc, ink, top].forEach(c => { c.width = W * dpr; c.height = H * dpr; c.style.width = W + 'px'; c.style.height = H + 'px'; });
-      if (board.pages.every(a => !a.length)) board.o = null;
-      const bg = bgc.getContext('2d'); bg.setTransform(dpr, 0, 0, dpr, 0, 0); paintBg(bg, W, H); render();
+      paintView();
     };
-    const at = (e) => { const r = ink.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / K), Math.round((e.clientY - r.top) / K)]; };
-    // المسطرة: القلم الذي يبدأ عند حافتها يرسم خطًا مستقيمًا
-    let ruler = null;
-    const onRuler = (px, py) => {
-      if (!ruler) return null;
-      const sx = px * K - ruler.x, sy = py * K - ruler.y, c = Math.cos(ruler.a), s = Math.sin(ruler.a), t = sx * c + sy * s, d = -sx * s + sy * c;
-      return d > -22 && d < 6 && t > -12 && t < 16 * CM + 12 ? (nx, ny) => { const u = (nx * K - ruler.x) * c + (ny * K - ruler.y) * s; return [Math.round((ruler.x + u * c) / K), Math.round((ruler.y + u * s) / K)]; } : null;
+    const zoomTo = (k, cx, cy) => {
+      k = Math.max(0.25, Math.min(5, k)); cx = cx === undefined ? W / 2 : cx; cy = cy === undefined ? H / 2 : cy;
+      view.x = cx - (cx - view.x) * k / view.k; view.y = cy - (cy - view.y) * k / view.k; view.k = k; paintView();
+    };
+    const resetView = () => { view.k = 1; view.x = 0; view.y = 0; paintView(); };
+    const at = (e) => { const r = ink.getBoundingClientRect(); return [Math.round((e.clientX - r.left - view.x) / view.k), Math.round((e.clientY - r.top - view.y) / view.k)]; };
+    // القلم الذي يبدأ قرب حافة أداة هندسية يرسم خطًا مستقيمًا عليها
+    const snapEdge = (px, py) => {
+      for (const t of tools) {
+        const s = t.st.s * view.k, c = Math.cos(t.st.a), n = Math.sin(t.st.a);
+        const scr = (p) => [t.st.x * 1 + (p[0] * c - p[1] * n) * s, t.st.y * 1 + (p[0] * n + p[1] * c) * s];
+        for (const ed of t.edges) {
+          const a = scr(ed[0]), b2 = scr(ed[1]), dx = b2[0] - a[0], dy = b2[1] - a[1], L2 = dx * dx + dy * dy;
+          const u = ((sx(px) - a[0]) * dx + (sy(py) - a[1]) * dy) / L2, dist = Math.abs((sx(px) - a[0]) * dy - (sy(py) - a[1]) * dx) / Math.sqrt(L2);
+          if (dist > 18 || u < -0.03 || u > 1.03) continue;
+          return (nx, ny) => { const v = ((sx(nx) - a[0]) * dx + (sy(ny) - a[1]) * dy) / L2; return [(a[0] + v * dx - view.x) / view.k, (a[1] + v * dy - view.y) / view.k]; };
+        }
+      }
+      return null;
     };
     ink.addEventListener('pointerdown', (e) => {
       stop(); closeMenu();
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (fingers.size === 2) { cur = null; drag = null; const v = Array.from(fingers.values()); pinch = { d: Math.hypot(v[0][0] - v[1][0], v[0][1] - v[1][1]), m: [(v[0][0] + v[1][0]) / 2, (v[0][1] + v[1][1]) / 2] }; return render(); }
       const [px, py] = at(e), tool = board.tool;
+      if (tool === 'pan') { ink.setPointerCapture(e.pointerId); drag = { mode: 'pan', cx: e.clientX, cy: e.clientY }; return; }
       if (tool === 'text') {
         e.preventDefault();
         const ta = document.createElement('textarea');
         ta.dir = 'rtl'; ta.placeholder = 'اكتب ثم المس خارج المربع';
-        const left = Math.max(0, px * K - 280);
-        ta.style.cssText = 'position:absolute;left:' + left + 'px;top:' + py * K + 'px;width:280px;height:80px;border:2px dashed ' + p.brand + ';background:rgba(255,255,255,.95);color:#1f2937;font:700 16px Tajawal,Tahoma,sans-serif;z-index:5;';
-        const x2 = (left + 280) / K;
+        const left = Math.max(0, sx(px) - 280);
+        ta.style.cssText = 'position:absolute;left:' + left + 'px;top:' + sy(py) + 'px;width:280px;height:80px;border:2px dashed ' + p.brand + ';background:rgba(255,255,255,.95);color:#1f2937;font:700 16px Tajawal,Tahoma,sans-serif;z-index:5;';
+        const x2 = (left + 280 - view.x) / view.k;
         ta.addEventListener('blur', () => { if (ta.value.trim()) commit({ t: 'text', c: board.color, w: board.size, x: x2, y: py, s: ta.value.trim() }); ta.remove(); render(); });
         stage.appendChild(ta); setTimeout(() => ta.focus(), 0);
         return;
@@ -4459,13 +4635,22 @@
         else { sel = []; drag = { mode: 'marq', x: px, y: py, X: px, Y: py }; }
         return overlay();
       }
-      const lock = tool === 'pen' ? onRuler(px, py) : null;
+      const lock = tool === 'pen' ? snapEdge(px, py) : null;
       if (tool === 'shape' || tool === 'line' || tool === 'compass') cur = { t: tool === 'shape' ? board.shape : tool, c: board.color, w: board.size, x: px, y: py, X: px, Y: py };
       else cur = { t: tool, c: board.color, w: board.size, p: [lock ? lock(px, py) : [px, py]] };
       drag = lock ? { mode: 'ruler', lock } : null;
       render();
     });
     ink.addEventListener('pointermove', (e) => {
+      if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pinch) {
+        if (fingers.size < 2) return;
+        const v = Array.from(fingers.values()), d2 = Math.hypot(v[0][0] - v[1][0], v[0][1] - v[1][1]), m = [(v[0][0] + v[1][0]) / 2, (v[0][1] + v[1][1]) / 2], r = stage.getBoundingClientRect();
+        view.x += m[0] - pinch.m[0]; view.y += m[1] - pinch.m[1];
+        zoomTo(view.k * d2 / Math.max(1, pinch.d), m[0] - r.left, m[1] - r.top);
+        pinch = { d: d2, m }; return;
+      }
+      if (drag && drag.mode === 'pan') { view.x += e.clientX - drag.cx; view.y += e.clientY - drag.cy; drag.cx = e.clientX; drag.cy = e.clientY; return paintView(); }
       const [px, py] = at(e);
       if (drag && drag.mode === 'move') { sel.forEach(it => mapItem(it, v => v + px - drag.x, v => v + py - drag.y, 1)); drag.x = px; drag.y = py; return render(); }
       if (drag && drag.mode === 'size') {
@@ -4479,10 +4664,12 @@
       else { cur.X = px; cur.Y = py; }
       render();
     });
-    const up = () => {
+    const up = (e) => {
+      fingers.delete(e.pointerId);
+      if (pinch) { if (!fingers.size) pinch = null; cur = null; drag = null; return render(); }
       if (drag && drag.mode === 'marq') {
         const a = Math.min(drag.x, drag.X), c = Math.max(drag.x, drag.X), bb = Math.min(drag.y, drag.Y), d = Math.max(drag.y, drag.Y);
-        sel = page().filter(it => { if (it.t === 'er') return false; const v = itemBox(it); return v[0] <= c && v[2] >= a && v[1] <= d && v[3] >= bb; });
+        sel = page().filter(it => { if (it.t === 'er' || it.t === 'fn') return false; const v = itemBox(it); return v[0] <= c && v[2] >= a && v[1] <= d && v[3] >= bb; });
       }
       drag = null;
       if (cur && (cur.p || Math.abs(cur.X - cur.x) + Math.abs(cur.Y - cur.y) > 6)) commit(cur);
@@ -4502,103 +4689,194 @@
       }
     };
     stage.addEventListener('pointermove', follow); stage.addEventListener('pointerdown', follow);
-    stage.addEventListener('wheel', (e) => { if (!spot) return; e.preventDefault(); spot.r = Math.max(50, Math.min(500, spot.r - Math.sign(e.deltaY) * 20)); follow(e); }, { passive: false });
+    stage.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (spot) { spot.r = Math.max(50, Math.min(500, spot.r - Math.sign(e.deltaY) * 20)); return follow(e); }
+      const r = stage.getBoundingClientRect();
+      if (e.ctrlKey || e.metaKey) zoomTo(view.k * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - r.left, e.clientY - r.top);
+      else { view.x -= e.deltaX; view.y -= e.deltaY; paintView(); }
+    }, { passive: false });
 
-    // المسطرة والمنقلة: تُسحب وتُدار
+    // المسطرة والمنقلة والمثلثان: تُسحب وتُدار وتُكبَّر وتُصغَّر
+    const dropTool = (t) => { t.el.remove(); tools.splice(tools.indexOf(t), 1); };
     function tool3(kind) {
-      const old = stage.querySelector('[data-geo="' + kind + '"]');
-      if (old) { old.remove(); if (kind === 'ruler') ruler = null; return; }
+      const old = tools.find(t => t.kind === kind);
+      if (old) return dropTool(old);
       const el = document.createElement('div'); el.dataset.geo = kind;
-      const st = { x: W / 2 - (kind === 'ruler' ? 8 * CM : 0), y: H / 2, a: 0 };
-      let svg = '';
-      const handle = (cx, cy, k, txt) => '<g data-h="' + k + '" style="cursor:pointer;pointer-events:auto;"><circle cx="' + cx + '" cy="' + cy + '" r="14" fill="#fff" stroke="#0284c7" stroke-width="2"/><text x="' + cx + '" y="' + (cy + 5) + '" text-anchor="middle" font-size="15" fill="#0369a1">' + txt + '</text></g>';
+      const spot0 = { ruler: [0.5, 0.82], prot: [0.3, 0.55], tri45: [0.55, 0.55], tri30: [0.12, 0.45] }[kind];
+      const st = { x: kind === 'ruler' ? Math.max(20, W / 2 - 8 * CM * view.k) : Math.max(kind === 'prot' ? 200 : 20, W * spot0[0]), y: H * spot0[1], a: 0, s: 1 };
+      let svg = '', edges = [];
+      const handle = (cx, cy, k, txt) => '<g data-h="' + k + '" style="cursor:pointer;pointer-events:auto;"><circle cx="' + cx + '" cy="' + cy + '" r="14" fill="#fff" stroke="#0284c7" stroke-width="2"/><text x="' + cx + '" y="' + (cy + 5) + '" text-anchor="middle" font-size="15" fill="#0369a1" style="user-select:none;">' + txt + '</text></g>';
+      const body = 'fill="rgba(186,230,253,.6)" stroke="#0284c7" style="cursor:move;pointer-events:auto;"';
+      const ticks = (cm, flip) => { let t = ''; for (let mm = 0; mm <= cm * 10; mm++) { const xx = mm * CM / 10, len = mm % 10 === 0 ? 14 : mm % 5 === 0 ? 10 : 5; t += '<path d="M' + xx + ' 0v' + flip * len + '" stroke="#334155"/>'; if (mm % 10 === 0) t += '<text x="' + xx + '" y="' + (flip > 0 ? 27 : -18) + '" font-size="10" text-anchor="middle" fill="#1f2937">' + mm / 10 + '</text>'; } return t; };
       if (kind === 'ruler') {
-        const len = 16 * CM; let t = '';
-        for (let mm = 0; mm <= 160; mm++) { const xx = mm * CM / 10; t += '<path d="M' + xx + ' 0v' + (mm % 10 === 0 ? 16 : mm % 5 === 0 ? 11 : 6) + '" stroke="#334155" stroke-width="1"/>'; if (mm % 10 === 0) t += '<text x="' + xx + '" y="30" font-size="11" text-anchor="middle" fill="#1f2937">' + mm / 10 + '</text>'; }
-        svg = '<svg width="' + (len + 60) + '" height="62" style="overflow:visible;"><rect data-h="move" x="-10" y="0" width="' + (len + 20) + '" height="56" rx="6" fill="rgba(186,230,253,.78)" stroke="#0284c7" style="cursor:move;pointer-events:auto;"/>' + t + handle(len - 24, 42, 'rot', '⟳') + handle(24, 42, 'x', '×') + '</svg>';
+        const len = 16 * CM; edges = [[[0, 0], [len, 0]]];
+        svg = '<rect data-h="move" x="-10" y="0" width="' + (len + 20) + '" height="56" rx="6" ' + body + '/>' + ticks(16, 1) + handle(len - 70, 42, 'rot', '⟳') + handle(len - 20, 42, 'size', '⤢') + handle(20, 42, 'x', '×');
+      } else if (kind === 'tri45' || kind === 'tri30') {
+        const h = (kind === 'tri45' ? 9 : 7) * CM, w = kind === 'tri45' ? h : h * Math.sqrt(3); edges = [[[0, 0], [w, 0]], [[0, 0], [0, -h]], [[w, 0], [0, -h]]];
+        const ang = kind === 'tri45' ? ['45°', '45°'] : ['30°', '60°'];
+        svg = '<path data-h="move" d="M0 0H' + w + 'L0 ' + -h + 'Z" ' + body + '/>' + ticks(Math.floor(w / CM), -1) + '<path d="M0 -16h16v16" fill="none" stroke="#334155"/>' +
+          '<text x="' + (w * 0.74) + '" y="-32" font-size="12" fill="#1f2937">' + ang[0] + '</text><text x="26" y="' + (-h * 0.72) + '" font-size="12" fill="#1f2937">' + ang[1] + '</text>' +
+          handle(w * 0.2, -h * 0.28, 'x', '×') + handle(w * 0.36, -h * 0.28, 'rot', '⟳') + handle(w * 0.52, -h * 0.28, 'size', '⤢');
       } else {
-        const R = 190; let t = '';
-        for (let d = 0; d <= 180; d += 2) { const a = d * Math.PI / 180, c = Math.cos(a), s = -Math.sin(a), l = d % 10 === 0 ? 14 : 7; t += '<path d="M' + c * R + ' ' + s * R + 'L' + c * (R - l) + ' ' + s * (R - l) + '" stroke="#334155"/>'; if (d % 10 === 0) t += '<text x="' + c * (R - 26) + '" y="' + (s * (R - 26) + 4) + '" font-size="10" text-anchor="middle" fill="#1f2937">' + d + '</text>'; }
-        svg = '<svg width="1" height="1" style="overflow:visible;"><path data-h="move" d="M' + -R + ' 0A' + R + ' ' + R + ' 0 0 1 ' + R + ' 0L' + R + ' 14L' + -R + ' 14Z" fill="rgba(186,230,253,.55)" stroke="#0284c7" style="cursor:move;pointer-events:auto;"/>' + t + '<path d="M-10 0h20M0 -10v10" stroke="#d92d20" stroke-width="2"/>' + handle(0, -70, 'rot', '⟳') + handle(0, -30, 'x', '×') + '</svg>';
+        const R = 190; edges = [[[-R, 0], [R, 0]]]; let t = '';
+        for (let d = 0; d <= 180; d += 2) { const a = d * Math.PI / 180, c = Math.cos(a), n = -Math.sin(a), l = d % 10 === 0 ? 14 : 7; t += '<path d="M' + c * R + ' ' + n * R + 'L' + c * (R - l) + ' ' + n * (R - l) + '" stroke="#334155"/>'; if (d % 10 === 0) t += '<text x="' + c * (R - 26) + '" y="' + (n * (R - 26) + 4) + '" font-size="10" text-anchor="middle" fill="#1f2937">' + d + '</text>'; }
+        svg = '<path data-h="move" d="M' + -R + ' 0A' + R + ' ' + R + ' 0 0 1 ' + R + ' 0L' + R + ' 14L' + -R + ' 14Z" ' + body + '/>' + t + '<path d="M-10 0h20M0 -10v10" stroke="#d92d20" stroke-width="2"/>' + handle(0, -100, 'size', '⤢') + handle(0, -65, 'rot', '⟳') + handle(0, -30, 'x', '×');
       }
-      el.innerHTML = svg;
-      const place = () => { el.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;transform:translate(' + st.x + 'px,' + st.y + 'px) rotate(' + st.a + 'rad);pointer-events:none;z-index:3;touch-action:none;'; };
-      place(); stage.appendChild(el); if (kind === 'ruler') ruler = st;
+      el.innerHTML = '<svg width="1" height="1" style="display:block;overflow:visible;">' + svg + '</svg>';
+      const t = { kind, el, st, edges, place: () => { el.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;transform:translate(' + st.x + 'px,' + st.y + 'px) rotate(' + st.a + 'rad) scale(' + st.s * view.k + ');pointer-events:none;z-index:3;touch-action:none;'; } };
+      t.place(); stage.appendChild(el); tools.push(t);
       let d = null;
       el.addEventListener('pointerdown', (e) => {
         const h = e.target.closest('[data-h]'); if (!h) return;
         e.stopPropagation();
-        if (h.dataset.h === 'x') { el.remove(); if (kind === 'ruler') ruler = null; return; }
+        if (h.dataset.h === 'x') return dropTool(t);
         const r = stage.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-        d = { k: h.dataset.h, mx, my, x: st.x, y: st.y, a: st.a, from: Math.atan2(my - st.y, mx - st.x) };
+        d = { k: h.dataset.h, mx, my, x: st.x, y: st.y, a: st.a, s: st.s, from: Math.atan2(my - st.y, mx - st.x), far: Math.max(20, Math.hypot(mx - st.x, my - st.y)) };
         el.setPointerCapture(e.pointerId);
       });
       el.addEventListener('pointermove', (e) => {
         if (!d) return;
         const r = stage.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
         if (d.k === 'move') { st.x = d.x + mx - d.mx; st.y = d.y + my - d.my; }
+        else if (d.k === 'size') st.s = Math.max(0.3, Math.min(3.5, d.s * Math.hypot(mx - st.x, my - st.y) / d.far));
         else { const a = d.a + Math.atan2(my - st.y, mx - st.x) - d.from, deg = a * 180 / Math.PI, near = Math.round(deg / 15) * 15; st.a = (Math.abs(deg - near) < 3 ? near : deg) * Math.PI / 180; }
-        place();
+        t.place();
       });
       el.addEventListener('pointerup', () => { d = null; });
     }
 
-    // الآلة الحاسبة العلمية
-    const calc = { v: '', ans: 0, deg: true, mem: 0, out: '', frac: false };
-    function calculator() {
-      const old = root.querySelector('[data-calc]'); if (old) return old.remove();
-      const c = document.createElement('div'); c.dataset.calc = '1'; c.dir = 'ltr';
-      c.style.cssText = 'position:absolute;left:20px;top:70px;width:min(318px,92vw);background:#0f2a43;border-radius:18px;padding:10px;box-shadow:0 18px 40px rgba(15,23,42,.4);z-index:6;';
-      const keys = ['DEG', 'sin', 'cos', 'tan', '√', 'asin', 'acos', 'atan', 'x²', '^', 'log', 'ln', 'π', 'e', '!', '(', ')', '%', '1/x', 'abs', '7', '8', '9', 'DEL', 'AC', '4', '5', '6', '×', '÷', '1', '2', '3', '+', '−', '0', '.', 'Ans', 'S⇔D', '=', 'M+', 'MR', 'MC'];
-      c.innerHTML = '<div data-grip style="display:flex;justify-content:space-between;align-items:center;cursor:move;color:#bae6fd;font-weight:800;font-size:13px;margin-bottom:6px;touch-action:none;"><span>FX الحاسبة العلمية</span><button type="button" data-k="close" style="background:none;border:0;color:#fff;font-size:18px;cursor:pointer;">×</button></div>' +
-        '<div style="background:#e0f2fe;border-radius:10px;padding:6px 8px;margin-bottom:8px;"><input data-in style="width:100%;border:0;background:transparent;font:600 15px monospace;outline:0;color:#0f172a;direction:ltr;"><div data-out style="text-align:right;font:800 24px monospace;min-height:32px;color:#0f172a;overflow:auto;"></div></div>' +
-        '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:5px;">' + keys.map(k => '<button type="button" data-k="' + k + '" style="border:0;border-radius:8px;height:34px;font:700 13px Tahoma;cursor:pointer;background:' + (/^[0-9.]$/.test(k) ? '#f8fafc' : k === '=' ? '#0284c7' : k === 'AC' || k === 'DEL' ? '#d97706' : '#1e4a6d') + ';color:' + (/^[0-9.]$/.test(k) ? '#0f172a' : '#fff') + ';">' + k + '</button>').join('') +
-        '<button type="button" data-k="put" style="grid-column:span 2;border:0;border-radius:8px;background:#1d8354;color:#fff;font:700 12px Tahoma;cursor:pointer;">إلى السبورة</button></div>';
-      root.appendChild(c);
-      const inp = c.querySelector('[data-in]'), out = c.querySelector('[data-out]');
-      inp.value = calc.v; out.textContent = calc.out;
-      const solve = () => { try { const v = mathEval(calc.v, { Ans: calc.ans }, calc.deg); if (!isFinite(v)) throw new Error('math'); calc.ans = v; calc.out = cleanNum(v); } catch (x) { calc.out = x.message === 'syntax' ? 'Syntax ERROR' : 'Math ERROR'; } calc.frac = false; out.textContent = calc.out; };
-      const type = (t) => { const a = inp.selectionStart, z = inp.selectionEnd; calc.v = inp.value.slice(0, a) + t + inp.value.slice(z); inp.value = calc.v; inp.focus(); inp.setSelectionRange(a + t.length, a + t.length); };
-      inp.addEventListener('input', () => { calc.v = inp.value; });
-      inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') solve(); });
-      c.addEventListener('click', (e) => {
-        const el = e.target.closest('[data-k]'); if (!el) return;
-        const k = el.dataset.k;
-        if (k === 'close') return c.remove();
-        if (k === 'DEG') { calc.deg = !calc.deg; el.textContent = calc.deg ? 'DEG' : 'RAD'; return; }
-        if (k === 'AC') { calc.v = ''; calc.out = ''; inp.value = ''; out.textContent = ''; return; }
-        if (k === 'DEL') { calc.v = inp.value.slice(0, -1); inp.value = calc.v; return; }
-        if (k === '=') return solve();
-        if (k === 'S⇔D') { const f = !calc.frac && toFraction(calc.ans); calc.frac = !!f; out.textContent = f || cleanNum(calc.ans); calc.out = out.textContent; return; }
-        if (k === 'M+') { solve(); calc.mem += calc.ans; return note('حُفظ في الذاكرة'); }
-        if (k === 'MR') return type(cleanNum(calc.mem));
-        if (k === 'MC') { calc.mem = 0; return; }
-        if (k === 'put') { if (!calc.out || /ERROR/.test(calc.out)) return; commit({ t: 'text', c: board.color, w: board.size, x: W / K * 0.6, y: 40, s: '‎' + calc.v + ' = ' + calc.out }); return render(); }
-        if (k === '1/x') return type('^(-1)');
-        if (k === 'x²') return type('^2');
-        type(/^(sin|cos|tan|asin|acos|atan|log|ln|abs|√)$/.test(k) ? k + '(' : k);
-      });
-      const grip = c.querySelector('[data-grip]'); let d = null;
-      grip.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; d = [e.clientX - c.offsetLeft, e.clientY - c.offsetTop]; grip.setPointerCapture(e.pointerId); });
-      grip.addEventListener('pointermove', (e) => { if (d) { c.style.left = (e.clientX - d[0]) + 'px'; c.style.top = Math.max(0, e.clientY - d[1]) + 'px'; } });
-      grip.addEventListener('pointerup', () => { d = null; });
+    // ---------- الآلة العلمية المتقدمة ----------
+    const calc = { v: '', deg: true, out: '', frac: false, vars: { Ans: 0, A: 0, B: 0, C: 0, D: 0, E: 0, F: 0, M: 0 }, tab: 'calc' };
+    const val = (s) => { const v = mathEval(s, calc.vars, calc.deg); if (!isFinite(v)) throw new Error('math'); return v; };
+    const nice = (v) => cleanNum(Math.abs(v - Math.round(v)) < 1e-9 ? Math.round(v) : v);
+    const errText = (x) => x.message === 'syntax' ? 'Syntax ERROR' : 'Math ERROR';
+    // معادلات الدرجة الثانية والثالثة والأنظمة الخطية
+    function solveQuad(a, b, c) {
+      if (!a) return b ? ['x = ' + nice(-c / b)] : ['لا توجد معادلة'];
+      const D = b * b - 4 * a * c, re = -b / (2 * a), im = Math.sqrt(Math.abs(D)) / (2 * Math.abs(a));
+      const head = 'المميز = ' + nice(D);
+      if (D > 0) return [head, 'x₁ = ' + nice((-b + Math.sqrt(D)) / (2 * a)), 'x₂ = ' + nice((-b - Math.sqrt(D)) / (2 * a))];
+      if (!D) return [head, 'x = ' + nice(re)];
+      return [head, 'x₁ = ' + nice(re) + ' + ' + nice(im) + ' i', 'x₂ = ' + nice(re) + ' − ' + nice(im) + ' i'];
     }
-    function plotFn(src) {
-      const expr = String(src).replace(/^\s*(y|ص|f\(x\)|د\(س\))\s*=/i, '');
-      try { mathEval(expr, { x: 1 }, false); } catch (e) { return note('لم أفهم الدالة. مثال: x^2 - 3'); }
-      if (board.bg !== 'xy' && board.bg !== 'sc') { board.bg = 'xy'; size(); }
-      K = 1;
-      const [ox, oy] = board.o || origin(W, H), parts = [[]];
-      for (let px = 0; px <= W; px += 2) {
-        const v = mathEval(expr, { x: (px - ox) / 32 }, false), py = oy - v * 32;
-        if (isFinite(v) && py > -40 && py < H + 40) parts[parts.length - 1].push([px, Math.round(py)]);
-        else if (parts[parts.length - 1].length) parts.push([]);
+    function solveCubic(a, b, c, d) {
+      if (!a) return solveQuad(b, c, d);
+      const f = (v) => a * v.x ** 3 + b * v.x ** 2 + c * v.x + d, M = 1 + Math.max(Math.abs(b), Math.abs(c), Math.abs(d)) / Math.abs(a);
+      let lo = -M, hi = M;
+      for (let i = 0; i < 100; i++) { const m = (lo + hi) / 2; if (f({ x: lo }) * f({ x: m }) <= 0) hi = m; else lo = m; }
+      const r = (lo + hi) / 2, q = solveQuad(a, b + a * r, c + (b + a * r) * r);
+      return ['x₁ = ' + nice(Math.round(r * 1e9) / 1e9)].concat(q.slice(1).map((t, i) => t.replace(/x[₁₂]? =/, 'x' + '₂₃'[i] + ' =')));
+    }
+    function solveSystem(M) {
+      const n = M.length;
+      for (let c = 0; c < n; c++) {
+        let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+        if (Math.abs(M[p][c]) < 1e-12) return ['لا يوجد حل وحيد'];
+        [M[c], M[p]] = [M[p], M[c]];
+        for (let r = 0; r < n; r++) if (r !== c) { const k = M[r][c] / M[c][c]; M[r] = M[r].map((v, j) => v - k * M[c][j]); }
       }
-      const good = parts.filter(a => a.length > 1);
-      if (!good.length) return note('لا تظهر الدالة في هذا المدى');
-      snap();
-      good.forEach(a => page().push({ t: 'pen', c: board.color === '#1f2937' ? '#0284c7' : board.color, w: 3, p: a }));
-      render();
+      return M.map((row, i) => 'xyz'[i] + ' = ' + nice(row[n] / row[i]));
+    }
+    function stats(text) {
+      const a = text.split(/[\s,،؛;]+/).filter(Boolean).map(val);
+      if (!a.length) return ['أدخل القيم'];
+      const n = a.length, sum = a.reduce((p, v) => p + v, 0), mean = sum / n, so = a.reduce((p, v) => p + (v - mean) ** 2, 0), srt = a.slice().sort((p, v) => p - v);
+      const freq = {}; a.forEach(v => { freq[v] = (freq[v] || 0) + 1; }); const top = Math.max(...Object.values(freq));
+      return ['n = ' + n, 'المجموع = ' + nice(sum), 'المتوسط = ' + nice(mean), 'الوسيط = ' + nice(n % 2 ? srt[(n - 1) / 2] : (srt[n / 2 - 1] + srt[n / 2]) / 2), 'المنوال = ' + (top > 1 ? Object.keys(freq).filter(k => freq[k] === top).join('، ') : 'لا يوجد'),
+        'المدى = ' + nice(srt[n - 1] - srt[0]), 'σx = ' + nice(Math.sqrt(so / n)), 'sx = ' + (n > 1 ? nice(Math.sqrt(so / (n - 1))) : '—'), 'Σx² = ' + nice(a.reduce((p, v) => p + v * v, 0))];
+    }
+    const toBoard = (text) => { commit({ t: 'text', c: board.color, w: board.size, x: Math.round((W * 0.6 - view.x) / view.k), y: Math.round((40 - view.y) / view.k), s: '‎' + text }); render(); };
+    function calculator() {
+      const c = document.createElement('div'); c.dir = 'ltr';
+      c.style.cssText = '--kh:' + Math.max(23, Math.min(33, Math.floor((root.clientHeight - 340) / 17))) + 'px;background:#0f2a43;padding:8px 10px;min-height:100%;box-sizing:border-box;color:#e2e8f0;';
+      const w = panel(root, 'calc', 'الآلة العلمية المتقدمة', c, { w: 370, h: 700, dx: -10000 });
+      if (!w) return;
+      w.style.left = '12px';
+      const tabs = [['calc', 'حساب'], ['eq', 'معادلات'], ['table', 'جدول'], ['stat', 'إحصاء']];
+      const kb = (k, label, bg, fg) => '<button type="button" data-k="' + k + '" style="border:0;border-radius:7px;height:var(--kh);min-width:0;font:700 12.5px Tahoma;cursor:pointer;background:' + (bg || '#1e4a6d') + ';color:' + (fg || '#fff') + ';">' + (label || k) + '</button>';
+      const inp = 'border:1px solid #64748b;border-radius:7px;padding:6px;font:600 14px monospace;min-width:0;width:100%;box-sizing:border-box;';
+      const sci = ['MODEDEG', 'sin(', 'cos(', 'tan(', 'asin(', 'acos(', 'atan(', 'sinh(', 'cosh(', 'tanh(', '^2', '^(', '√(', 'cbrt(', '^(-1)', 'log(', 'ln(', 'exp(', '10^(', 'abs(', '!', 'nCr', 'nPr', '%', 'FRAC', 'int(', 'diff(', 'sum(', 'SOLVE', ',', '(', ')', 'π', 'e', 'x'];
+      const names = { 'sin(': 'sin', 'cos(': 'cos', 'tan(': 'tan', 'asin(': 'sin⁻¹', 'acos(': 'cos⁻¹', 'atan(': 'tan⁻¹', 'sinh(': 'sinh', 'cosh(': 'cosh', 'tanh(': 'tanh', '^2': 'x²', '^(': 'xⁿ', '√(': '√', 'cbrt(': '∛', '^(-1)': 'x⁻¹', 'log(': 'log', 'ln(': 'ln', 'exp(': 'eˣ', '10^(': '10ˣ', 'abs(': 'Abs', '!': 'x!', FRAC: 'a b/c', 'int(': '∫dx', 'diff(': 'd/dx', 'sum(': 'Σ' };
+      const main = ['7', '8', '9', 'DEL', 'AC', '4', '5', '6', '×', '÷', '1', '2', '3', '+', '−', '0', '.', '×10^', 'Ans', '='];
+      const html = {
+        calc: '<div style="background:#dbeafe;border-radius:10px;padding:6px 8px;color:#0f172a;position:sticky;top:0;z-index:2;"><input data-in style="width:100%;border:0;background:transparent;font:600 15px monospace;outline:0;"><div data-out style="text-align:right;font:800 22px monospace;min-height:30px;overflow:auto;white-space:nowrap;"></div></div>' +
+          '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:8px;">' + sci.map(k => k === 'MODEDEG' ? kb('DEG', calc.deg ? 'DEG' : 'RAD', '#7c3aed') : kb(k, names[k], k === 'SOLVE' ? '#1d8354' : '')).join('') + '</div>' +
+          '<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:4px;">' + ['STO', 'A', 'B', 'C', 'D', 'E', 'F', 'M', 'M+', 'M−', 'S⇔D', 'ENG'].map(k => kb(k, '', '#334155')).join('') + '</div>' +
+          '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:8px;">' + main.map(k => /^[0-9.]$/.test(k) ? kb(k, '', '#f8fafc', '#0f172a') : kb(k, '', k === '=' ? '#0284c7' : k === 'AC' || k === 'DEL' ? '#d97706' : '')).join('') + '</div>' +
+          '<div style="margin-top:6px;">' + kb('put', 'إلى السبورة', '#1d8354').replace('height:var(--kh)', 'height:var(--kh);width:100%') + '</div>' +
+          '<div style="font-size:10.5px;color:#94a3b8;margin-top:6px;direction:rtl;">التكامل int(دالة,من,إلى) · المشتقة diff(دالة,نقطة) · المجموع sum(دالة,من,إلى) · SOLVE يجد جذور الدالة = 0</div>',
+        eq: '<div dir="rtl"><select data-eq style="' + inp + 'margin-bottom:8px;"><option value="q">الدرجة الثانية ax² + bx + c = 0</option><option value="c">الدرجة الثالثة ax³ + bx² + cx + d = 0</option><option value="s2">نظام بمجهولين</option><option value="s3">نظام بثلاثة مجاهيل</option></select><div data-cells></div><button type="button" data-k="solveEq" style="' + inp + 'background:#0284c7;color:#fff;margin-top:8px;cursor:pointer;">حل</button><div data-res style="background:#dbeafe;color:#0f172a;border-radius:8px;padding:8px 10px;margin-top:8px;font:700 15px monospace;line-height:1.9;"></div></div>',
+        table: '<div dir="rtl">f(x) =<input data-f dir="ltr" style="' + inp + '" value="x^2"><div style="display:flex;gap:6px;margin:6px 0;">من<input data-a style="' + inp + '" value="-5">إلى<input data-b style="' + inp + '" value="5">بخطوة<input data-s style="' + inp + '" value="1"></div><button type="button" data-k="tbl" style="' + inp + 'background:#0284c7;color:#fff;cursor:pointer;">اعرض الجدول</button><div data-res style="background:#fff;color:#0f172a;border-radius:8px;margin-top:8px;max-height:330px;overflow:auto;text-align:center;direction:ltr;"></div></div>',
+        stat: '<div dir="rtl">القيم (افصل بفاصلة أو مسافة)<textarea data-list dir="ltr" style="' + inp + 'height:90px;margin:6px 0;"></textarea><button type="button" data-k="stat" style="' + inp + 'background:#0284c7;color:#fff;cursor:pointer;">احسب</button><div data-res style="background:#dbeafe;color:#0f172a;border-radius:8px;padding:8px 10px;margin-top:8px;font:700 14px monospace;line-height:1.9;"></div></div>'
+      };
+      let storing = false;
+      const cells = () => { const k = c.querySelector('[data-eq]').value, rows = k === 'q' ? [['a', 'b', 'c']] : k === 'c' ? [['a', 'b', 'c', 'd']] : k === 's2' ? [['x', 'y', '='], ['x', 'y', '=']] : [['x', 'y', 'z', '='], ['x', 'y', 'z', '='], ['x', 'y', 'z', '=']];
+        c.querySelector('[data-cells]').innerHTML = rows.map(r => '<div dir="ltr" style="display:flex;gap:4px;margin-bottom:4px;">' + r.map(n => '<input data-c placeholder="' + n + '" style="' + inp + '">').join('') + '</div>').join(''); };
+      const draw = () => {
+        c.innerHTML = '<div dir="rtl" style="display:flex;gap:4px;margin-bottom:8px;">' + tabs.map(t => '<button type="button" data-tab="' + t[0] + '" style="flex:1;border:0;border-radius:8px;padding:6px;font-weight:800;cursor:pointer;background:' + (calc.tab === t[0] ? '#0284c7' : '#1e4a6d') + ';color:#fff;">' + t[1] + '</button>').join('') + '</div>' + html[calc.tab];
+        if (calc.tab === 'calc') { c.querySelector('[data-in]').value = calc.v; c.querySelector('[data-out]').textContent = calc.out; }
+        if (calc.tab === 'eq') cells();
+      };
+      draw();
+      c.addEventListener('change', (e) => { if (e.target.matches('[data-eq]')) cells(); });
+      c.addEventListener('input', (e) => { if (e.target.matches('[data-in]')) calc.v = e.target.value; });
+      c.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && e.target.matches('[data-in]')) solve(); });
+      const show = (t) => { calc.out = t; const o = c.querySelector('[data-out]'); if (o) o.textContent = t; };
+      const solve = () => { try { const v = val(calc.v); calc.vars.Ans = v; calc.frac = false; show(nice(v)); } catch (x) { show(errText(x)); } };
+      c.addEventListener('click', (e) => {
+        const tab = e.target.closest('[data-tab]'); if (tab) { calc.tab = tab.dataset.tab; return draw(); }
+        const el = e.target.closest('[data-k]'); if (!el) return;
+        const k = el.dataset.k, res = c.querySelector('[data-res]'), inEl = c.querySelector('[data-in]');
+        try {
+          if (k === 'solveEq') { const t = c.querySelector('[data-eq]').value, v = Array.from(c.querySelectorAll('[data-c]')).map(x => val(x.value || '0')); const out = t === 'q' ? solveQuad(...v) : t === 'c' ? solveCubic(...v) : solveSystem(t === 's2' ? [v.slice(0, 3), v.slice(3)] : [v.slice(0, 4), v.slice(4, 8), v.slice(8)]); res.innerHTML = out.map(escHtml).join('<br>'); return; }
+          if (k === 'tbl') { const f = compile(c.querySelector('[data-f]').value, calc.deg), a = val(c.querySelector('[data-a]').value), b2 = val(c.querySelector('[data-b]').value), st = val(c.querySelector('[data-s]').value); if (!(st > 0) || (b2 - a) / st > 200) { res.textContent = 'اختر خطوة موجبة (حتى 200 صف)'; return; } let rows = ''; for (let x = a; x <= b2 + 1e-9; x += st) { let y; try { y = f(Object.assign({}, calc.vars, { x })); } catch (e2) { y = NaN; } rows += '<tr><td>' + nice(x) + '</td><td>' + (isFinite(y) ? nice(y) : 'ERROR') + '</td></tr>'; } res.innerHTML = '<table style="width:100%;"><tr><th>x</th><th>f(x)</th></tr>' + rows + '</table>'; return; }
+          if (k === 'stat') { res.innerHTML = stats(c.querySelector('[data-list]').value).map(escHtml).join('<br>'); return; }
+        } catch (x) { res.textContent = errText(x); return; }
+        if (k === 'DEG') { calc.deg = !calc.deg; el.textContent = calc.deg ? 'DEG' : 'RAD'; return; }
+        if (k === 'AC') { calc.v = ''; inEl.value = ''; storing = false; return show(''); }
+        if (k === 'STO') { storing = true; return show('اختر A–F أو M'); }
+        if (/^[A-FM]$/.test(k) && storing) { storing = false; calc.vars[k] = calc.vars.Ans; return show(k + ' = ' + nice(calc.vars.Ans)); }
+        if (k === 'M+' || k === 'M−') { solve(); calc.vars.M += (k === 'M+' ? 1 : -1) * calc.vars.Ans; return show('M = ' + nice(calc.vars.M)); }
+        if (k === '=') return solve();
+        if (k === 'S⇔D') { const f = !calc.frac && toFraction(calc.vars.Ans); calc.frac = !!f; return show(f || nice(calc.vars.Ans)); }
+        if (k === 'ENG') { const v = calc.vars.Ans, p = v ? Math.floor(Math.log10(Math.abs(v)) / 3) * 3 : 0; return show(nice(v / 10 ** p) + ' ×10^' + p); }
+        if (k === 'SOLVE') { try { const parts = calc.v.split('='), f = compile(parts.length > 1 ? '(' + parts[0] + ')-(' + parts[1] + ')' : parts[0], calc.deg), r = roots(v => f(Object.assign({}, calc.vars, v)), -100, 100); return show(r.length ? r.map(v => 'x=' + nice(Math.round(v * 1e8) / 1e8)).join('  ') : 'لا جذور بين ‎-100 و100'); } catch (x) { return show(errText(x)); } }
+        if (k === 'put') { if (calc.tab === 'calc' && calc.out && !/ERROR/.test(calc.out)) toBoard(/^x=/.test(calc.out) ? calc.v + ' = 0  →  ' + calc.out : calc.v + ' = ' + calc.out); return; }
+        typeInto(inEl, k === 'FRAC' ? '÷' : k === '×10^' ? '×10^' : k);
+        if (k === '=') solve();
+      });
+    }
+    // ---------- لوحة رسم الدوال بلوحة مفاتيح رياضية ----------
+    const fnColors = ['#0284c7', '#d92d20', '#1d8354', '#7c3aed', '#d97706'];
+    function fnPanel() {
+      const c = document.createElement('div'); c.style.cssText = 'padding:10px;';
+      const w = panel(root, 'fn', 'رسم الدوال', c, { w: 560, h: 430, dx: 10000 });
+      if (!w) return;
+      w.style.left = Math.max(6, root.clientWidth - w.offsetWidth - 12) + 'px';
+      let last = null;
+      const row = (e, i) => '<div dir="ltr" style="display:flex;gap:6px;align-items:center;margin-bottom:6px;"><span style="width:14px;height:14px;border-radius:50%;background:' + fnColors[i % 5] + ';flex:none;"></span><b>y =</b><input data-fe value="' + escHtml(e) + '" style="flex:1;min-width:0;padding:7px;border:1px solid #cbd5e1;border-radius:8px;font:600 15px monospace;"></div>';
+      const have = page().filter(it => it.t === 'fn').map(it => it.e);
+      c.innerHTML = '<div data-rows>' + (have.length ? have : ['']).map(row).join('') + '</div><div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" data-f="plot" style="background:#0284c7;color:#fff;border:0;border-radius:8px;padding:8px 24px;font-weight:800;cursor:pointer;">ارسم</button><button type="button" data-f="add" style="background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:700;">＋ دالة</button><span data-msg style="align-self:center;font-size:12.5px;color:#d92d20;"></span></div>' + keyboardHtml();
+      const plot = () => {
+        const list = Array.from(c.querySelectorAll('[data-fe]')).map(x => x.value.trim().replace(/^\s*(y|ص|f\(x\)|د\(س\))\s*=/i, '')).filter(Boolean), msg = c.querySelector('[data-msg]');
+        try { list.forEach(e => compile(e, false)({ x: 1 })); } catch (x) { if (x.message === 'syntax') { msg.textContent = 'لم أفهم إحدى الدوال. مثال: x^2 − 3'; return; } }
+        msg.textContent = '';
+        if (board.bg !== 'xy' && board.bg !== 'sc') board.bg = 'xy';
+        snap();
+        board.pages[board.i] = page().filter(it => it.t !== 'fn').concat(list.map((e, i) => ({ t: 'fn', e, c: fnColors[i % 5], w: 3 })));
+        paintView();
+      };
+      c.addEventListener('focusin', (e) => { if (e.target.matches('[data-fe]')) last = e.target; });
+      c.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') plot(); });
+      c.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-ins]')) e.preventDefault(); });
+      c.addEventListener('click', (e) => {
+        const ins = e.target.closest('[data-ins]');
+        if (ins) { const t = last && c.contains(last) ? last : c.querySelector('[data-fe]'); return typeInto(t, ins.dataset.ins); }
+        const b2 = e.target.closest('[data-f]'); if (!b2) return;
+        if (b2.dataset.f === 'add') { const r = c.querySelector('[data-rows]'); r.insertAdjacentHTML('beforeend', row('', r.children.length)); r.lastElementChild.querySelector('input').focus(); } else plot();
+      });
+      c.querySelector('[data-fe]').focus();
     }
     function play() {
       stop(); sel = []; const items = page().slice(); if (!items.length) return;
@@ -4616,12 +4894,85 @@
       };
       step();
     }
-    const addImage = (file) => {
-      const rd = new FileReader();
-      rd.onload = () => { const img = new Image(); img.onload = () => { const k = Math.min(1, W * 0.8 / img.width, H * 0.8 / img.height); commit({ t: 'img', img, x: (W - img.width * k) / 2, y: (H - img.height * k) / 2, wd: img.width * k, ht: img.height * k }); render(); }; img.src = rd.result; };
-      rd.readAsDataURL(file);
-    };
-    const paste = (e) => { const it = Array.from((e.clipboardData || {}).items || []).find(v => /^image\//.test(v.type)); if (it) { e.preventDefault(); addImage(it.getAsFile()); } };
+    // ---------- فتح الملفات: الصور وPDF على السبورة، والبقية في نافذة طافية ----------
+    const readURL = (file) => new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok(rd.result); rd.onerror = no; rd.readAsDataURL(file); });
+    const loadImg = (src) => new Promise((ok, no) => { const img = new Image(); img.onload = () => ok(img); img.onerror = no; img.src = src; });
+    const placeImg = (img, maxW, maxH) => { const k = Math.min(1, maxW / img.width, maxH / img.height); return { t: 'img', img, x: Math.round(((W - img.width * k) / 2 - view.x) / view.k), y: Math.round(((H - img.height * k) / 2 - view.y) / view.k), wd: img.width * k / view.k, ht: img.height * k / view.k }; };
+    async function openPdf(file) {
+      await lib(CDN + 'pdfjs-dist@3.11.174/build/pdf.min.js');
+      const pdfjs = window.pdfjsLib;
+      // العامل يُحمَّل داخل الصفحة نفسها لأن المتصفح يمنعه من نطاق آخر
+      await lib(CDN + 'pdfjs-dist@3.11.174/build/pdf.worker.min.js');
+      const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), cMapUrl: CDN + 'pdfjs-dist@3.11.174/cmaps/', cMapPacked: true, standardFontDataUrl: CDN + 'pdfjs-dist@3.11.174/standard_fonts/', useSystemFonts: false }).promise, n = Math.min(doc.numPages, 60);
+      resetView();
+      let first = null;
+      for (let i = 1; i <= n; i++) {
+        const pg = await doc.getPage(i), base = pg.getViewport({ scale: 1 });
+        const vp = pg.getViewport({ scale: Math.min(2.2, 1600 / base.width) }), cv = document.createElement('canvas');
+        cv.width = vp.width; cv.height = vp.height;
+        await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+        const img = await loadImg(cv.toDataURL('image/jpeg', 0.9)), wd = Math.min(W - 40, 1000);
+        const item = { t: 'img', img, x: Math.round((W - wd) / 2), y: 12, wd, ht: wd * img.height / img.width, lock: true };
+        if (first === null) {
+          if (page().length) { [board.pages, board.hist, board.fwd].forEach(a => a.splice(board.i + 1, 0, [])); board.i++; }
+          first = board.i; page().push(item);
+        } else { const at2 = first + i - 1; board.pages.splice(at2, 0, [item]); board.hist.splice(at2, 0, []); board.fwd.splice(at2, 0, []); }
+        if (i === 1) { board.i = first; render(); mark(); note('جارٍ تجهيز ' + n + ' صفحة…'); }
+      }
+      mark(); render();
+      note('فُتح الملف: ' + n + ' صفحة. مرّر للأسفل بعجلة الفأرة أو أداة اليد' + (doc.numPages > n ? ' (أول 60 صفحة)' : ''));
+    }
+    function mediaPanel(file) {
+      const video = /^video\//.test(file.type) || /\.(mp4|webm|mov|m4v|ogv)$/i.test(file.name), url = URL.createObjectURL(file);
+      const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;background:#0f172a;';
+      box.innerHTML = '<' + (video ? 'video playsinline' : 'audio') + ' controls style="width:100%;flex:1;min-height:0;"></' + (video ? 'video' : 'audio') + '>' +
+        (video ? '<div style="display:flex;gap:6px;padding:6px;flex-wrap:wrap;">' + [['shot', 'التقاط المشهد إلى السبورة'], ['0.5', '½×'], ['1', '1×'], ['1.5', '1.5×']].map(a => '<button type="button" data-m="' + a[0] + '" style="border:0;border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:700;">' + a[1] + '</button>').join('') + '</div>' : '');
+      const v = box.firstChild; v.src = url;
+      v.addEventListener('error', () => note('المتصفح لا يشغّل هذه الصيغة. استخدم MP4'));
+      box.addEventListener('click', async (e) => {
+        const b2 = e.target.closest('[data-m]'); if (!b2) return;
+        if (b2.dataset.m !== 'shot') { v.playbackRate = +b2.dataset.m; return; }
+        if (!v.videoWidth) return;
+        const cv = document.createElement('canvas'); cv.width = v.videoWidth; cv.height = v.videoHeight; cv.getContext('2d').drawImage(v, 0, 0);
+        commit(placeImg(await loadImg(cv.toDataURL('image/jpeg', 0.92)), W * 0.6, H * 0.6)); render(); note('أُضيف المشهد إلى السبورة');
+      });
+      panel(root, 'media-' + url, file.name, box, { w: 720, h: 480, close: () => URL.revokeObjectURL(url) });
+    }
+    async function openFile(file) {
+      if (!file) return;
+      const name = file.name || '', ext = (name.split('.').pop() || '').toLowerCase();
+      try {
+        if (/^image\//.test(file.type)) { commit(placeImg(await loadImg(await readURL(file)), W * 0.8, H * 0.8)); return render(); }
+        if (/^(video|audio)\//.test(file.type) || /^(mp4|webm|mov|m4v|mp3|wav|m4a|ogg)$/.test(ext)) return mediaPanel(file);
+        if (ext === 'pdf') { note('جارٍ فتح الملف…'); return await openPdf(file); }
+        if (/^(doc|ppt)$/.test(ext)) return note('صيغة قديمة. احفظ الملف بصيغة ' + ext + 'x أو PDF ثم افتحه');
+        const box = docBox();
+        note('جارٍ فتح الملف…');
+        if (ext === 'docx') {
+          await lib(CDN + 'mammoth@1.8.0/mammoth.browser.min.js');
+          box.innerHTML = (await window.mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() })).value || 'الملف فارغ';
+        } else if (/^(xlsx|xls|csv)$/.test(ext)) {
+          await lib(CDN + 'xlsx@0.18.5/dist/xlsx.full.min.js');
+          const X = window.XLSX, wb = ext === 'csv' ? X.read(await file.text(), { type: 'string' }) : X.read(await file.arrayBuffer(), { type: 'array' });
+          wb.SheetNames.forEach(n => { const h = document.createElement('h3'); h.textContent = n; const t = document.createElement('div'); t.innerHTML = X.utils.sheet_to_html(wb.Sheets[n], { header: '', footer: '' }); box.append(h, t); });
+        } else if (ext === 'pptx') await pptxView(await file.arrayBuffer(), box);
+        else if (ext === 'txt') { box.style.whiteSpace = 'pre-wrap'; box.textContent = await file.text(); }
+        else return note('هذه الصيغة غير مدعومة');
+        noLinks(box);
+        panel(root, 'doc-' + name, name, box, { w: 820, h: 620 });
+      } catch (e) { note('تعذر فتح الملف: ' + String(e.message || e).slice(0, 80)); }
+    }
+    function youtube() {
+      const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;';
+      box.innerHTML = '<div style="display:flex;gap:6px;padding:8px;"><input dir="ltr" placeholder="الصق رابط المقطع" style="flex:1;min-width:0;padding:8px;border:1px solid #cbd5e1;border-radius:8px;"><button type="button" style="border:0;background:#0284c7;color:#fff;border-radius:8px;padding:0 16px;cursor:pointer;font-weight:800;">عرض</button></div><div data-v style="flex:1;background:#0f172a;"></div>';
+      box.querySelector('button').addEventListener('click', () => {
+        const m = box.querySelector('input').value.match(/(?:youtu\.be\/|v=|shorts\/|embed\/|live\/)([\w-]{11})/);
+        if (!m) return note('رابط يوتيوب غير صحيح');
+        box.querySelector('[data-v]').innerHTML = '<iframe src="https://www.youtube.com/embed/' + m[1] + '" allow="fullscreen; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" style="width:100%;height:100%;border:0;"></iframe>';
+      });
+      panel(root, 'yt', 'يوتيوب', box, { w: 720, h: 470 });
+    }
+    const paste = (e) => { const it = Array.from((e.clipboardData || {}).items || []).find(v => /^image\//.test(v.type)); if (it) { e.preventDefault(); openFile(it.getAsFile()); } };
     const snapshot = (c) => { c.width = ink.width; c.height = ink.height; const o = c.getContext('2d'); o.drawImage(bgc, 0, 0); o.drawImage(ink, 0, 0); return c; };
     const download = (href, name) => { const l = document.createElement('a'); l.href = href; l.download = name; root.appendChild(l); l.click(); l.remove(); };
     function record(btn) {
@@ -4642,24 +4993,18 @@
       if (act === 'colors') return menu(el, 'colors', ['#1f2937', '#ffffff', '#0284c7', '#1d4ed8', '#1d8354', '#d92d20', '#d97706', '#eab308', '#7c3aed', '#db2777'].map(c => '<button type="button" data-b="c" data-c="' + c + '" title="' + c + '" style="width:34px;height:26px;border-radius:7px;background:' + c + ';border:1px solid #94a3b8;cursor:pointer;"></button>').join('') + '<input type="color" data-bs="color" value="' + board.color + '" title="كل الألوان" style="width:34px;height:30px;padding:0;border:0;cursor:pointer;">');
       if (act === 'shapes') return menu(el, 'shapes', BOARD_SHAPES.map(s => item('shape', s[1], board.tool === 'shape' && board.shape === s[0], ' data-v="' + s[0] + '"')).join(''));
       if (act === 'bgs') return menu(el, 'bgs', Object.keys(BOARD_BG).map(k => item('bg', BOARD_BG[k][0], board.bg === k, ' data-v="' + k + '"')).join(''));
-      if (act === 'geo') return menu(el, 'geo', item('ruler', '📏 المسطرة', !!ruler) + item('prot', '📐 المنقلة', !!stage.querySelector('[data-geo="prot"]')) + item('comp', '⭕ الفرجار', board.tool === 'compass'));
-      if (act === 'fn') {
-        if (closeMenu() === 'fn') return;
-        menu(el, 'fn', '<b style="font-size:12px;">ارسم دالة</b><input data-fn dir="ltr" placeholder="y = x^2 - 3" style="width:190px;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font:600 14px monospace;">' + item('plot', 'رسم', false));
-        const m = root.querySelector('[data-menu]'), r = el.getBoundingClientRect(), R = root.getBoundingClientRect();
-        m.style.bottom = 'auto'; m.style.top = (r.bottom - R.top + 6) + 'px';
-        const inp = m.querySelector('input'); inp.focus(); inp.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') { plotFn(inp.value); closeMenu(); mark(); } });
-        return;
-      }
-      if (act === 'plot') { plotFn(root.querySelector('[data-fn]').value); }
+      if (act === 'geo') return menu(el, 'geo', item('ruler', '📏 المسطرة', tools.some(t => t.kind === 'ruler')) + item('prot', '◓ المنقلة', tools.some(t => t.kind === 'prot')) + item('tri45', '📐 مثلث 45°', tools.some(t => t.kind === 'tri45')) + item('tri30', '📐 مثلث 30°–60°', tools.some(t => t.kind === 'tri30')) + item('comp', '⭕ الفرجار', board.tool === 'compass'));
+      if (act === 'fn') return fnPanel();
       const v = el.dataset.v;
       closeMenu();
       if (act === 't') { board.tool = el.dataset.t; if (board.tool !== 'select') sel = []; }
       else if (act === 'c') { board.color = el.dataset.c; if (board.tool === 'er') board.tool = 'pen'; sel.forEach(it => { it.c = board.color; }); }
       else if (act === 'shape') { board.shape = v; board.tool = 'shape'; sel = []; }
-      else if (act === 'bg') { board.bg = v; mark(); return size(); }
-      else if (act === 'ruler') tool3('ruler');
-      else if (act === 'prot') tool3('prot');
+      else if (act === 'bg') { board.bg = v; mark(); return paintView(); }
+      else if (act === 'zin') zoomTo(view.k * 1.25);
+      else if (act === 'zout') zoomTo(view.k / 1.25);
+      else if (act === 'zfit') resetView();
+      else if (act === 'ruler' || act === 'prot' || act === 'tri45' || act === 'tri30') tool3(act);
       else if (act === 'comp') { board.tool = 'compass'; sel = []; note('اسحب من مركز الدائرة إلى محيطها'); }
       else if (act === 'undo') { const h = board.hist[board.i].pop(); if (h) { board.fwd[board.i].push(page().map(cloneItem)); board.pages[board.i] = h; sel = []; } }
       else if (act === 'redo') { const f = board.fwd[board.i].pop(); if (f) { board.hist[board.i].push(page().map(cloneItem)); board.pages[board.i] = f; sel = []; } }
@@ -4672,9 +5017,9 @@
       else if (act === 'snip') {
         const box = selBox(); if (box) {
           sel = []; overlay();
-          const k = dpr * K, c = document.createElement('canvas'), wd = box[2] - box[0], ht = box[3] - box[1];
+          const k = dpr * view.k, c = document.createElement('canvas'), wd = box[2] - box[0], ht = box[3] - box[1];
           c.width = Math.max(1, wd * k); c.height = Math.max(1, ht * k);
-          const o = c.getContext('2d'); [bgc, ink].forEach(src => o.drawImage(src, box[0] * k, box[1] * k, wd * k, ht * k, 0, 0, c.width, c.height));
+          const o = c.getContext('2d'); [bgc, ink].forEach(src => o.drawImage(src, sx(box[0]) * dpr, sy(box[1]) * dpr, wd * k, ht * k, 0, 0, c.width, c.height));
           const img = new Image(); img.onload = () => { const n = { t: 'img', img, x: box[0] + 30, y: box[1] + 30, wd, ht }; commit(n); sel = [n]; board.tool = 'select'; mark(); render(); }; img.src = c.toDataURL();
         }
       }
@@ -4682,10 +5027,12 @@
       else if (act === 'calc') return calculator();
       else if (act === 'spot') { if (spot) { spot.el.remove(); spot = null; } else { const d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:4;'; stage.appendChild(d); spot = { el: d, r: 140 }; d.style.background = 'radial-gradient(circle 140px at 50% 50%, transparent 98%, rgba(2,6,23,.93) 100%)'; note('حرّك المؤشر، وعجلة الفأرة تغيّر حجم الضوء'); } }
       else if (act === 'mag') { if (mag) { mag.remove(); mag = null; } else { mag = document.createElement('canvas'); mag.width = mag.height = 440; mag.style.cssText = 'position:absolute;width:220px;height:220px;border-radius:50%;border:4px solid ' + p.brand + ';box-shadow:0 10px 30px rgba(15,23,42,.35);pointer-events:none;display:none;background:#fff;z-index:4;'; stage.appendChild(mag); note('مرّر المؤشر أو إصبعك لتكبير الموضع'); } }
-      else if (act === 'img') q('[data-file]').click();
+      else if (act === 'img' || act === 'open') q('[data-file]').click();
+      else if (act === 'yt') youtube();
+      else if (act === 'labs') return labsPanel(root);
       else if (act === 'wheel') return nameWheel(root);
-      else if (act === 'desmos') popup('https://www.desmos.com/calculator?lang=ar');
-      else if (act === 'ggb') popup('https://www.geogebra.org/classic?lang=ar');
+      else if (act === 'desmos') window.open('https://www.desmos.com/calculator?lang=ar', '_blank', 'noopener');
+      else if (act === 'ggb') window.open('https://www.geogebra.org/classic?lang=ar', '_blank', 'noopener');
       else if (act === 'save') download(snapshot(document.createElement('canvas')).toDataURL('image/png'), 'السبورة صفحة ' + (board.i + 1) + '.png');
       else if (act === 'rec') return record(el);
       else if (act === 'full') { try { document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen(); } catch (x2) {} }
@@ -4696,10 +5043,13 @@
       const t = e.target;
       if (t.matches('[data-bs="color"]')) { board.color = t.value; if (board.tool === 'er') board.tool = 'pen'; closeMenu(); mark(); }
       else if (t.matches('[data-bs="size"]')) board.size = Number(t.value);
-      else if (t.matches('[data-file]') && t.files[0]) { addImage(t.files[0]); t.value = ''; }
+      else if (t.matches('[data-file]') && t.files[0]) { openFile(t.files[0]); t.value = ''; }
     });
     window.addEventListener('resize', size);
     document.addEventListener('paste', paste);
+    root.addEventListener('dragover', (e) => e.preventDefault());
+    root.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
+    root.insertAdjacentHTML('afterbegin', '<style>#td-board table{border-collapse:collapse;width:auto;color:#111}#td-board td,#td-board th{border:1px solid #cbd5e1;padding:3px 8px;font-size:13px}#td-board [data-body]{color:#111}#td-board [data-body] img{max-width:100%}#td-board *{box-sizing:border-box}#td-board button{font-family:inherit;margin:0;line-height:normal}#td-board a{color:#0369a1}#td-board svg{vertical-align:baseline}#td-board input{display:inline-block;width:auto;margin:0}#td-board h3{font-size:15px;margin:8px 0}#td-board input,#td-board textarea,#td-board select{color:#111}</style>');
     size(); mark();
   }
   // عجلة الاختيار: الفصل من الجدول، وأسماؤه من آخر تحضير أو تُلصق مرة وتُحفظ
@@ -5530,7 +5880,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '12.0', source: scanSource, url: location.pathname,
+      version: '13.1', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -5540,7 +5890,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 12.0'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 13.1'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -5829,7 +6179,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 12.0</div>' +
+          '<div class="td-ttl" style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 13.1</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
