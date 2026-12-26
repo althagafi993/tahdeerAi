@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      13.1
+// @version      13.2
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -1247,7 +1247,7 @@
     setStep(1);
     engineSay(curMatch.rule ? ('مطابقة توزيع المنهج: ' + curMatch.rule.lessonName) : 'بانتظار تحميل نموذج إعداد الدرس…');
     await waitFor(() => ddCandidates().length || radioItems().length, 12000);
-    await sleep(cfg.stepDelayMs || 300);
+    await sleep(Math.min(cfg.stepDelayMs || 150, 150));
 
     // المسار قد يأتي محدداً مسبقاً في الصفحة
     const pre = document.querySelector('#SelectedUnitId');
@@ -1257,7 +1257,7 @@
     for (let n = 0; n < 12; n++) {
       guard();
       let empties = ddCandidates().filter(isEmptyDD);
-      if (!empties.length) { await sleep(700); empties = ddCandidates().filter(isEmptyDD); if (!empties.length) break; }
+      if (!empties.length) { await waitFor(() => ddCandidates().some(isEmptyDD), 700, 80); empties = ddCandidates().filter(isEmptyDD); if (!empties.length) break; }
       const d = empties[0];
       const kind = kindOfCaption(captionOf(d), idx);
       if (kind === 'unit' || kind === 'lesson') setStep(2);
@@ -1285,7 +1285,7 @@
         mem[nrm((slot ? slot.subjectName : '') + (slot ? slot.gradeName : ''))] = nrm(res.text);
         setState(K_PATHMEM, JSON.stringify(mem));
       }
-      await sleep(cfg.stepDelayMs || 350);
+      await sleep(Math.min(cfg.stepDelayMs || 150, 150));
     }
 
     setStep(3);
@@ -1332,7 +1332,7 @@
 
   async function fillModal(modal, run, cfg, tpl) {
     engineSay('تعبئة نافذة الإضافة تلقائياً…');
-    await sleep(450);
+    await sleep(200);
     const M = () => (modal.isConnected ? modal : (findTopModal() || modal));
     const d = new Date(); d.setDate(d.getDate() + (cfg.assignmentDaysAhead || 2));
     const iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -1345,7 +1345,7 @@
       if (!e) break;
       const r = await openAndPick(e, o => o[0]);
       if (!r.text) break;
-      await sleep(350);
+      await sleep(150);
     }
     for (const inp of Array.from(M().querySelectorAll('input'))) {
       const ty = (inp.type || 'text').toLowerCase();
@@ -1494,7 +1494,7 @@
     setStep(4);
     engineSay('تحديد الأهداف والاستراتيجيات والوسائل…');
     await waitFor(() => checkItems().length > 0, 15000);
-    await sleep(300);
+    await sleep(120);
 
     const nSel = await selectObjectives(cfg);
     engineSay(nSel ? ('تم تحديد ' + nSel + ' من الأهداف') : 'لم أعثر على مربعات الأهداف — سأعيد المحاولة عند الحفظ');
@@ -1638,17 +1638,28 @@
       return false;
     }) || null;
   }
+  const pageIdle = () => document.readyState === 'complete' && !(window.jQuery && window.jQuery.active) && !Array.from(document.querySelectorAll('#loaderUI,.blockUI,.spinner-border')).some(isVisible);
+  // يعود بزر «اختر» فور ظهوره، أو بلا شيء بعد هدوء الصفحة المتواصل
+  async function pickWhenReady(max, quiet) {
+    let since = 0;
+    const hit = await waitFor(() => {
+      const b = bankPickBtn(); if (b) return b;
+      if (!pageIdle()) since = 0; else if (!since) since = Date.now(); else if (Date.now() - since >= quiet) return 'none';
+      return null;
+    }, max, 150);
+    return hit === 'none' ? null : hit;
+  }
   async function runBankPage(run) {
     const kind = currentBank();
     setStep(5);
     engineSay('اختيار أول عنصر من البنك…');
     const mine = ((run.created || {})[kind]) || null;
-    let btn = await waitFor(() => bankPickBtn(), 15000, 200);
+    let btn = await pickWhenReady(18000, 3000);
     if (!btn) {
       // زر البحث داخل البنك فقط، لا بحث المنصة العام في أعلى الصفحة
       const search = Array.from(document.querySelectorAll('button,input[type="submit"],input[type="button"],a,[role="button"]')).find(x => !inApp(x) && isVisible(x) && nrm(getControlLabel(x)) === nrm('بحث')
         && !x.closest('header,nav,.navbar') && !/modal/i.test((x.getAttribute('data-toggle') || '') + (x.getAttribute('data-bs-toggle') || '')));
-      if (search) { hardClick(search); btn = await waitFor(() => bankPickBtn(), 12000, 200); }
+      if (search) { hardClick(search); await sleep(500); btn = await pickWhenReady(12000, 3000); }
     }
     if (btn && mine) btn = pickNamed(mine) || btn;
     const goBack = async () => {
@@ -2641,7 +2652,7 @@
         return null;
       }, 15000, 150);
       if (!out) continue;
-      if (out.ok) { await sleep(2000); if (!limitMsg()) return true; }
+      if (out.ok) { await sleep(900); if (!limitMsg()) return true; }
       if (limitMsg()) { abortRun(FAR_MSG, 'error', false); return false; }
       if (out.late) { if (await handleLateReason(out.late, cfg)) return true; if (getState(K_PREP_BUSY) !== '1') return false; continue; }
       if (out.err) {
@@ -3352,7 +3363,7 @@
   }
   setInterval(greet, 800);
   const ownerKey = (name) => { const w = nrm(name).split(/\s+/).filter(Boolean); return w.length ? w[0] + ' ' + w[w.length - 1] : ''; };
-  const ownKeys = () => [K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_noplan', 'td_v5_anchor', 'td_v5_attlog', 'td_v5_roster'];
+  const ownKeys = () => ['td_v5_studsrc', 'td_v5_classes', 'td_v5_roster', K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_noplan', 'td_v5_anchor', 'td_v5_attlog', 'td_v5_roster'];
   const dropState = (k) => { try { localStorage.removeItem(k); } catch (e) {} try { sessionStorage.removeItem(k); } catch (e) {} };
   // لكل معلم على المتصفح نفسه بياناته: تُحفظ بيانات السابق وتُستعاد بيانات الحالي
   function syncAccount() {
@@ -4245,6 +4256,166 @@
     panel(root, 'labs', 'المعامل التفاعلية', box, { w: 620, h: 560 });
   }
 
+  // ---------- القيم الدقيقة: كسور وجذور و π دون تقريب ----------
+  const EX = (() => {
+    const fail = () => { throw new Error('inexact'); }, math = () => { throw new Error('math'); };
+    const abs = (a) => a < 0n ? -a : a, gcd = (a, b) => { a = abs(a); b = abs(b); while (b) [a, b] = [b, a % b]; return a; };
+    const rat = (n, d) => { if (!d) math(); if (d < 0n) { n = -n; d = -d; } const g = gcd(n, d) || 1n; n /= g; d /= g; if (abs(n) > 10n ** 30n || d > 10n ** 30n) fail(); return [n, d]; };
+    const mk = (entries, p) => { const t = new Map(); entries.forEach(([r, c]) => { const o = t.get(r), v = o ? rat(o[0] * c[1] + c[0] * o[1], o[1] * c[1]) : c; if (v[0]) t.set(r, v); else t.delete(r); }); return { t, p: t.size ? p : 0 }; };
+    const num = (n, d) => mk([[1n, rat(BigInt(n), BigInt(d === undefined ? 1 : d))]], 0);
+    const surd = (r, n, d, p) => mk([[BigInt(r), rat(BigInt(n), BigInt(d || 1))]], p || 0);
+    const add = (a, b) => { if (a.t.size && b.t.size && a.p !== b.p) fail(); return mk([...a.t, ...b.t], a.t.size ? a.p : b.p); };
+    const neg = (a) => mk([...a.t].map(([r, c]) => [r, [-c[0], c[1]]]), a.p);
+    const sub = (a, b) => add(a, neg(b));
+    const mul = (a, b) => { const out = []; a.t.forEach((x, r) => b.t.forEach((y, s) => { const g = gcd(r, s); out.push([(r / g) * (s / g), rat(x[0] * y[0] * g, x[1] * y[1])]); })); if (out.length > 64) fail(); return mk(out, a.p + b.p); };
+    const rational = (a) => { if (!a.t.size) return [0n, 1n]; if (a.t.size !== 1 || !a.t.has(1n) || a.p) return null; return a.t.get(1n); };
+    const primeOf = (r) => { for (let p = 2n; p * p <= r; p++) if (!(r % p)) return p; return r; };
+    const inv = (a) => {
+      if (!a.t.size) math();
+      let top = num(1), den = mk([...a.t], 0);
+      for (let k = 0; k < 8; k++) {
+        const r = [...den.t.keys()].find(x => x > 1n);
+        if (r === undefined) break;
+        const p = primeOf(r), conj = mk([...den.t].map(([s, c]) => [s, s % p ? c : [-c[0], c[1]]]), 0);
+        top = mul(top, conj); den = mul(den, conj);
+      }
+      const d = rational(den); if (!d) fail();
+      const out = mul(top, num(d[1], d[0])); return { t: out.t, p: -a.p };
+    };
+    const div = (a, b) => mul(a, inv(b));
+    const value = (a) => { let v = 0; a.t.forEach((c, r) => { v += Number(c[0]) / Number(c[1]) * Math.sqrt(Number(r)); }); return v * Math.PI ** a.p; };
+    const sqrtRat = ([n, d]) => {
+      if (n < 0n) math();
+      if (!n) return num(0);
+      let m = n * d, k = 1n;
+      if (m > 10n ** 12n) fail();
+      for (let i = 2n; i * i <= m; i++) while (!(m % (i * i))) { m /= i * i; k *= i; }
+      return mk([[m, rat(k, d)]], 0);
+    };
+    const isqrtRat = ([n, d]) => { if (n < 0n) return null; const s = sqrtRat([n, d]); return rational(s); };
+    const sqrt = (a) => {
+      if (a.p) fail();
+      const q = rational(a); if (q) return sqrtRat(q);
+      // فك الجذر المركب √(x + y√c)
+      if (a.t.size === 2 && a.t.has(1n)) {
+        const x = a.t.get(1n), [c, y] = [...a.t].find(e => e[0] !== 1n);
+        const s = isqrtRat(rat(x[0] * x[0] * y[1] * y[1] - y[0] * y[0] * c * x[1] * x[1], x[1] * x[1] * y[1] * y[1]));
+        if (s && value(a) > 0) { const u = sqrtRat(rat(x[0] * s[1] + s[0] * x[1], 2n * x[1] * s[1])), w = sqrtRat(rat(x[0] * s[1] - s[0] * x[1], 2n * x[1] * s[1])); return y[0] < 0n ? sub(u, w) : add(u, w); }
+      }
+      return fail();
+    };
+    const int = (a) => { const q = rational(a); if (!q || q[1] !== 1n) fail(); return q[0]; };
+    const fact = (n) => { if (n < 0n) math(); if (n > 25n) fail(); let f = 1n; for (let k = 2n; k <= n; k++) f *= k; return f; };
+    const SIN = { 0: () => num(0), 15: () => mk([[6n, [1n, 4n]], [2n, [-1n, 4n]]], 0), 18: () => mk([[5n, [1n, 4n]], [1n, [-1n, 4n]]], 0), 30: () => num(1, 2), 45: () => surd(2, 1, 2), 54: () => mk([[5n, [1n, 4n]], [1n, [1n, 4n]]], 0), 60: () => surd(3, 1, 2), 75: () => mk([[6n, [1n, 4n]], [2n, [1n, 4n]]], 0), 90: () => num(1) };
+    const sinDeg = (d) => { d = ((d % 360) + 360) % 360; let s = 1; if (d >= 180) { d -= 180; s = -1; } if (d > 90) d = 180 - d; if (!SIN[d]) fail(); const v = SIN[d](); return s < 0 ? neg(v) : v; };
+    // الزاوية بالدرجات من قيمة دقيقة
+    const degOf = (a, deg) => {
+      let q;
+      if (deg) q = rational(a); else if (!a.t.size) q = [0n, 1n]; else { if (a.p !== 1) fail(); const c = rational({ t: a.t, p: 0 }); q = c && rat(c[0] * 180n, c[1]); }
+      if (!q || q[1] !== 1n) fail();
+      return Number(q[0] % 360n);
+    };
+    const angle = (d, deg) => deg ? num(d) : mul(num(d, 180), { t: new Map([[1n, [1n, 1n]]]), p: 1 });
+    const same = (a, b) => a.p === b.p && a.t.size === b.t.size && [...a.t].every(([r, c]) => { const o = b.t.get(r); return o && o[0] === c[0] && o[1] === c[1]; });
+    const arc = (kind, x, deg) => {
+      const list = kind === 'asin' ? [-90, -75, -60, -54, -45, -30, -18, -15, 0, 15, 18, 30, 45, 54, 60, 75, 90] : kind === 'acos' ? [0, 15, 30, 36, 45, 60, 72, 75, 90, 105, 108, 120, 135, 144, 150, 165, 180] : [-75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75];
+      const f = (d) => kind === 'asin' ? sinDeg(d) : kind === 'acos' ? sinDeg(90 - d) : div(sinDeg(d), sinDeg(90 - d));
+      const hit = list.find(d => { try { return same(f(d), x); } catch (e) { return false; } });
+      if (hit === undefined) fail();
+      return angle(hit, deg);
+    };
+    function evaluate(src, vars, deg) {
+      const s = String(src).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.').replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/س/g, 'x').replace(/\s+/g, '');
+      const toks = s.match(/\d+\.?\d*|\.\d+|asinh|acosh|atanh|sinh|cosh|tanh|asin|acos|atan|sin|cos|tan|log|ln|abs|exp|cbrt|floor|int|diff|sum|nCr|nPr|Ans|√|π|[A-FMxe(),+\-*/^!%]/g) || [];
+      if (toks.join('') !== s) throw new Error('syntax');
+      let i = 0;
+      const starts = (t) => t !== undefined && (/^[\d.]/.test(t) || /^([A-FMxeπ(]|Ans|√|sin|cos|tan|asin|acos|atan|log|ln|abs|cbrt)$/.test(t));
+      const expr = () => { let a = term(); while (toks[i] === '+' || toks[i] === '-') { const op = toks[i++], b = term(); a = op === '+' ? add(a, b) : sub(a, b); } return a; };
+      const term = () => {
+        let a = unary();
+        for (;;) {
+          const t = toks[i];
+          if (t === '*') { i++; a = mul(a, unary()); }
+          else if (t === '/') { i++; a = div(a, unary()); }
+          else if (t === 'nCr' || t === 'nPr') { i++; const n = int(a), r = int(unary()); if (r > n || r < 0n) math(); const p = fact(n) / fact(n - r); a = num(t === 'nPr' ? p : p / fact(r)); }
+          else if (starts(t)) a = mul(a, unary());
+          else return a;
+        }
+      };
+      const unary = () => { if (toks[i] === '-') { i++; return neg(unary()); } if (toks[i] === '+') { i++; return unary(); } return power(); };
+      const power = () => {
+        const a = post(); if (toks[i] !== '^') return a; i++;
+        const e = rational(unary()); if (!e) fail();
+        if (e[1] === 2n) { const r = sqrt(a); return intPow(r, e[0]); }
+        if (e[1] !== 1n) fail();
+        return intPow(a, e[0]);
+      };
+      const intPow = (a, n) => { if (abs(n) > 30n) fail(); let r = num(1); for (let k = 0n; k < abs(n); k++) r = mul(r, a); return n < 0n ? inv(r) : r; };
+      const post = () => { let a = prim(); while (toks[i] === '!' || toks[i] === '%') a = toks[i++] === '!' ? num(fact(int(a))) : mul(a, num(1, 100)); return a; };
+      const arg = () => toks[i] === '(' ? prim() : unary();
+      const prim = () => {
+        const t = toks[i++];
+        if (t === undefined) throw new Error('syntax');
+        if (t === '(') { const a = expr(); if (toks[i] === ')') i++; return a; }
+        if (/^[\d.]/.test(t)) { const [w, f = ''] = t.split('.'); return num(BigInt((w || '0') + f), 10n ** BigInt(f.length)); }
+        if (t === 'π') return { t: new Map([[1n, [1n, 1n]]]), p: 1 };
+        if (/^([A-FMx]|Ans)$/.test(t)) { if (!vars[t]) fail(); return vars[t]; }
+        if (t === '√') return sqrt(arg());
+        if (/^(sin|cos|tan)$/.test(t)) {
+          const d = degOf(arg(), deg);
+          if (t === 'sin') return sinDeg(d);
+          if (t === 'cos') return sinDeg(90 - d);
+          const c = sinDeg(90 - d); if (!c.t.size) math(); return div(sinDeg(d), c);
+        }
+        if (/^(asin|acos|atan)$/.test(t)) return arc(t, arg(), deg);
+        if (t === 'abs') { const a = arg(); return value(a) < 0 ? neg(a) : a; }
+        if (t === 'log') { const q = rational(arg()); if (!q) fail(); for (let k = -12; k <= 12; k++) { const v = k < 0 ? [1n, 10n ** BigInt(-k)] : [10n ** BigInt(k), 1n]; if (v[0] === q[0] && v[1] === q[1]) return num(k); } return fail(); }
+        return fail();
+      };
+      const out = expr();
+      if (i < toks.length) throw new Error('syntax');
+      return out;
+    }
+    // العرض: بسط ومقام وخط جذر
+    const parts = (a) => {
+      let L = 1n; a.t.forEach(c => { L = L / gcd(L, c[1]) * c[1]; });
+      let terms = [...a.t].map(([r, c]) => ({ r, n: c[0] * (L / c[1]) }));
+      terms.sort((x, y) => (x.n < 0n) - (y.n < 0n) || (x.r === 1n ? -1 : y.r === 1n ? 1 : Number(y.r - x.r)));
+      const allNeg = terms.length && terms.every(t => t.n < 0n);
+      if (allNeg) terms = terms.map(t => ({ r: t.r, n: -t.n }));
+      return { sign: allNeg, terms, den: L, p: a.p };
+    };
+    const show = (a, radical) => {
+      if (!a.t.size) return { num: '0', den: '', sign: '' };
+      const q = parts(a), pi = q.p ? 'π' + (Math.abs(q.p) > 1 ? '^' + Math.abs(q.p) : '') : '';
+      let body = q.terms.map((t, k) => { const m = abs(t.n), piHere = q.p > 0 && q.terms.length === 1, co = m === 1n && (t.r !== 1n || piHere) ? '' : String(m); return (k ? (t.n < 0n ? ' − ' : ' + ') : (t.n < 0n ? '−' : '')) + co + (t.r === 1n ? '' : radical(t.r)) + (piHere ? pi : ''); }).join('');
+      if (q.p > 0 && q.terms.length > 1) body = pi + '(' + body + ')';
+      let den = q.den === 1n ? '' : String(q.den);
+      if (q.p < 0) den = (den || '') + pi;
+      return { num: body, den, sign: q.sign ? '−' : '' };
+    };
+    const text = (a) => { const s = show(a, r => '√' + r); return s.sign + (s.den && / [+−] /.test(s.num) ? '(' + s.num + ')' : s.num) + (s.den ? '/' + s.den : ''); };
+    const html = (a) => { const s = show(a, r => '√<span style="border-top:1.6px solid currentColor;padding:0 1px;">' + r + '</span>'); const frac = s.den ? '<span style="display:inline-flex;flex-direction:column;vertical-align:middle;text-align:center;line-height:1.25;"><span style="padding:1px 6px 2px;border-bottom:2px solid currentColor;">' + s.num + '</span><span style="padding-top:1px;">' + s.den + '</span></span>' : s.num; return '<span dir="ltr" style="display:inline-block;">' + s.sign + frac + '</span>'; };
+    // طريقة إيجاد القيمة المثلثية: الربع والزاوية المرجعية والمثلثات الخاصة
+    function steps(src, vars, deg) {
+      const m = String(src).replace(/\s+/g, '').match(/^(sin|cos|tan)\((.+?)\)?$/); if (!m) return [];
+      const d0 = degOf(evaluate(m[2], vars, deg), deg), d = ((d0 % 360) + 360) % 360, out = [];
+      if (d !== d0) out.push('زاوية مشتركة في ضلع الانتهاء: ' + d0 + '° ≡ ' + d + '°');
+      const quad = d % 90 ? Math.floor(d / 90) + 1 : 0, ref = quad === 1 ? d : quad === 2 ? 180 - d : quad === 3 ? d - 180 : quad === 4 ? 360 - d : d;
+      if (quad) { const pos = quad === 1 || (quad === 2 && m[1] === 'sin') || (quad === 3 && m[1] === 'tan') || (quad === 4 && m[1] === 'cos'); if (quad > 1) out.push('الربع ' + ['', 'الأول', 'الثاني', 'الثالث', 'الرابع'][quad] + '، الزاوية المرجعية ' + ref + '°، وإشارة ' + m[1] + ' فيه ' + (pos ? 'موجبة' : 'سالبة')); }
+      else out.push('زاوية ربعية: من إحداثيات دائرة الوحدة');
+      if (quad && (ref === 30 || ref === 60)) out.push('من المثلث 30°-60°-90° (الأضلاع 1 : √3 : 2)');
+      if (quad && ref === 45) out.push('من المثلث 45°-45°-90° (الأضلاع 1 : 1 : √2)');
+      if (quad && (ref === 15 || ref === 75)) {
+        const o = ref === 15 ? '−' : '+', alt = ref === 15 ? '+' : '−';
+        out.push(ref + '° = 45° ' + o + ' 30°');
+        out.push(m[1] === 'sin' ? 'sin = sin45°·cos30° ' + o + ' cos45°·sin30°' : m[1] === 'cos' ? 'cos = cos45°·cos30° ' + alt + ' sin45°·sin30°' : 'tan = (tan45° ' + o + ' tan30°) ÷ (1 ' + alt + ' tan45°·tan30°)');
+      }
+      return out;
+    }
+    return { evaluate, html, text, value, num, add, sub, mul, div, neg, sqrt, rational, steps, parts, show };
+  })();
+
   // ---------- لوحة المفاتيح الرياضية ----------
   const KEYS = [['x', 'x'], ['x²', '^2'], ['xⁿ', '^('], ['√', '√('], ['∛', 'cbrt('], ['( )', '('], [')', ')'], ['7', '7'], ['8', '8'], ['9', '9'], ['÷', '÷'],
     ['sin', 'sin('], ['cos', 'cos('], ['tan', 'tan('], ['π', 'π'], ['e', 'e'], ['|x|', 'abs('], [',', ','], ['4', '4'], ['5', '5'], ['6', '6'], ['×', '×'],
@@ -4371,7 +4542,7 @@
         if (t === 'sum') return v => { const from = a[1](v), to = a[2](v); if (from % 1 || to % 1 || to - from > 1e5) throw new Error('math'); let tot = 0; for (let k = from; k <= to; k++) tot += at(v, k); return tot; };
         return v => { const lo = a[1](v), hi = a[2](v), n = 1000, h = (hi - lo) / n; let tot = at(v, lo) + at(v, hi); for (let k = 1; k < n; k++) tot += at(v, lo + k * h) * (k % 2 ? 4 : 2); return Math.round(tot * h / 3 * 1e9) / 1e9; };
       }
-      if (F[t]) { const a = unary(); return v => F[t](a(v)); }
+      if (F[t]) { const a = toks[i] === '(' ? prim() : unary(); return v => F[t](a(v)); }
       if (/^[\d.]/.test(t)) { const n = parseFloat(t); return () => n; }
       throw new Error('syntax');
     };
@@ -4747,15 +4918,43 @@
     }
 
     // ---------- الآلة العلمية المتقدمة ----------
-    const calc = { v: '', deg: true, out: '', frac: false, vars: { Ans: 0, A: 0, B: 0, C: 0, D: 0, E: 0, F: 0, M: 0 }, tab: 'calc' };
+    const calc = { v: '', deg: true, out: '', html: '', note: '', dec: false, ex: null, ev: {}, frac: false, vars: { Ans: 0, A: 0, B: 0, C: 0, D: 0, E: 0, F: 0, M: 0 }, tab: 'calc' };
     const val = (s) => { const v = mathEval(s, calc.vars, calc.deg); if (!isFinite(v)) throw new Error('math'); return v; };
     const nice = (v) => cleanNum(Math.abs(v - Math.round(v)) < 1e-9 ? Math.round(v) : v);
     const errText = (x) => x.message === 'syntax' ? 'Syntax ERROR' : 'Math ERROR';
+    const exVars = () => { const o = {}; Object.keys(calc.vars).forEach(k => { const v = calc.vars[k]; if (calc.ev[k] && Math.abs(EX.value(calc.ev[k]) - v) < 1e-9) o[k] = calc.ev[k]; else if (Number.isInteger(v) && Math.abs(v) < 1e12) o[k] = EX.num(v); }); return o; };
+    const tryExact = (src, extra) => { try { return EX.evaluate(src, Object.assign(exVars(), extra), calc.deg); } catch (e) { return null; } };
+    // رسم الناتج على السبورة بصورة كسر وجذور
+    const exactImage = (label, ex, color) => {
+      const S = 3, f = '700 ' + 30 * S + 'px Tahoma', cv = document.createElement('canvas'), g = cv.getContext('2d');
+      const s = EX.show(ex, r => '\u0001' + r + '\u0002');
+      const pieces = (t) => t.split(/(\u0001\d+\u0002)/).filter(Boolean).map(x => x[0] === '\u0001' ? { root: x.slice(1, -1) } : { t: x });
+      g.font = f;
+      const width = (list) => list.reduce((w, q) => w + (q.root ? g.measureText('√' + q.root).width + 4 * S : g.measureText(q.t).width), 0);
+      const top = pieces(s.num), bot = pieces(s.den), head = '‎' + label + ' = ' + s.sign, hw = g.measureText(head).width, fw = Math.max(width(top), width(bot)) + 16 * S;
+      cv.width = Math.ceil(hw + fw + 12 * S); cv.height = (s.den ? 100 : 52) * S;
+      const mid = cv.height / 2;
+      g.font = f; g.fillStyle = g.strokeStyle = color; g.textBaseline = 'middle'; g.textAlign = 'left'; g.direction = 'ltr'; g.lineWidth = 2.4 * S;
+      g.fillText(head, 4 * S, mid);
+      const line = (list, y) => { let x = 4 * S + hw + (fw - width(list)) / 2; list.forEach(q => { if (!q.root) { g.fillText(q.t, x, y); x += g.measureText(q.t).width; return; } const a = g.measureText('√').width, b = g.measureText(q.root).width; g.fillText('√' + q.root, x + 2 * S, y); g.beginPath(); g.moveTo(x + 2 * S + a - S, y - 17 * S); g.lineTo(x + 2 * S + a + b + S, y - 17 * S); g.stroke(); x += a + b + 4 * S; }); };
+      line(top, s.den ? mid - 24 * S : mid);
+      if (s.den) { g.beginPath(); g.moveTo(4 * S + hw, mid); g.lineTo(4 * S + hw + fw, mid); g.stroke(); line(bot, mid + 26 * S); }
+      return { src: cv.toDataURL('image/png'), w: cv.width / S, h: cv.height / S };
+    };
     // معادلات الدرجة الثانية والثالثة والأنظمة الخطية
     function solveQuad(a, b, c) {
       if (!a) return b ? ['x = ' + nice(-c / b)] : ['لا توجد معادلة'];
       const D = b * b - 4 * a * c, re = -b / (2 * a), im = Math.sqrt(Math.abs(D)) / (2 * Math.abs(a));
       const head = 'المميز = ' + nice(D);
+      try {
+        const A = EX.evaluate(String(a), {}, true), B = EX.evaluate(String(b), {}, true), C = EX.evaluate(String(c), {}, true), two = EX.mul(EX.num(2), A);
+        const Dx = EX.sub(EX.mul(B, B), EX.mul(EX.num(4), EX.mul(A, C))), r = EX.sqrt(D < 0 ? EX.neg(Dx) : Dx), x0 = EX.div(EX.neg(B), two);
+        const h = 'المميز = ' + EX.text(Dx);
+        if (!D) return [h, 'x = ' + EX.text(x0)];
+        if (D > 0) return [h, 'x₁ = ' + EX.text(EX.div(EX.add(EX.neg(B), r), two)), 'x₂ = ' + EX.text(EX.div(EX.sub(EX.neg(B), r), two))];
+        const im2 = EX.text(EX.div(r, EX.mul(EX.num(2), Math.abs(a) === a ? A : EX.neg(A))));
+        return [h, 'x₁ = ' + EX.text(x0) + ' + (' + im2 + ') i', 'x₂ = ' + EX.text(x0) + ' − (' + im2 + ') i'];
+      } catch (e) {}
       if (D > 0) return [head, 'x₁ = ' + nice((-b + Math.sqrt(D)) / (2 * a)), 'x₂ = ' + nice((-b - Math.sqrt(D)) / (2 * a))];
       if (!D) return [head, 'x = ' + nice(re)];
       return [head, 'x₁ = ' + nice(re) + ' + ' + nice(im) + ' i', 'x₂ = ' + nice(re) + ' − ' + nice(im) + ' i'];
@@ -4800,49 +4999,62 @@
       const names = { 'sin(': 'sin', 'cos(': 'cos', 'tan(': 'tan', 'asin(': 'sin⁻¹', 'acos(': 'cos⁻¹', 'atan(': 'tan⁻¹', 'sinh(': 'sinh', 'cosh(': 'cosh', 'tanh(': 'tanh', '^2': 'x²', '^(': 'xⁿ', '√(': '√', 'cbrt(': '∛', '^(-1)': 'x⁻¹', 'log(': 'log', 'ln(': 'ln', 'exp(': 'eˣ', '10^(': '10ˣ', 'abs(': 'Abs', '!': 'x!', FRAC: 'a b/c', 'int(': '∫dx', 'diff(': 'd/dx', 'sum(': 'Σ' };
       const main = ['7', '8', '9', 'DEL', 'AC', '4', '5', '6', '×', '÷', '1', '2', '3', '+', '−', '0', '.', '×10^', 'Ans', '='];
       const html = {
-        calc: '<div style="background:#dbeafe;border-radius:10px;padding:6px 8px;color:#0f172a;position:sticky;top:0;z-index:2;"><input data-in style="width:100%;border:0;background:transparent;font:600 15px monospace;outline:0;"><div data-out style="text-align:right;font:800 22px monospace;min-height:30px;overflow:auto;white-space:nowrap;"></div></div>' +
+        calc: '<div style="background:#dbeafe;border-radius:10px;padding:6px 8px;color:#0f172a;position:sticky;top:0;z-index:2;"><input data-in style="width:100%;border:0;background:transparent;font:600 15px monospace;outline:0;"><div data-out style="text-align:right;font:800 22px monospace;min-height:30px;overflow:auto;white-space:nowrap;"></div><div data-note style="font:600 11.5px Tahoma;color:#334155;max-height:96px;overflow:auto;line-height:1.7;"></div></div>' +
           '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:8px;">' + sci.map(k => k === 'MODEDEG' ? kb('DEG', calc.deg ? 'DEG' : 'RAD', '#7c3aed') : kb(k, names[k], k === 'SOLVE' ? '#1d8354' : '')).join('') + '</div>' +
           '<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:4px;">' + ['STO', 'A', 'B', 'C', 'D', 'E', 'F', 'M', 'M+', 'M−', 'S⇔D', 'ENG'].map(k => kb(k, '', '#334155')).join('') + '</div>' +
           '<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:8px;">' + main.map(k => /^[0-9.]$/.test(k) ? kb(k, '', '#f8fafc', '#0f172a') : kb(k, '', k === '=' ? '#0284c7' : k === 'AC' || k === 'DEL' ? '#d97706' : '')).join('') + '</div>' +
           '<div style="margin-top:6px;">' + kb('put', 'إلى السبورة', '#1d8354').replace('height:var(--kh)', 'height:var(--kh);width:100%') + '</div>' +
-          '<div style="font-size:10.5px;color:#94a3b8;margin-top:6px;direction:rtl;">التكامل int(دالة,من,إلى) · المشتقة diff(دالة,نقطة) · المجموع sum(دالة,من,إلى) · SOLVE يجد جذور الدالة = 0</div>',
+          '<div style="font-size:10.5px;color:#94a3b8;margin-top:6px;direction:rtl;">القيم الدقيقة تظهر لزوايا مضاعفات 15° و18° · التكامل int(دالة,من,إلى) · المشتقة diff(دالة,نقطة) · المجموع sum(دالة,من,إلى) · SOLVE يجد جذور الدالة = 0</div>',
         eq: '<div dir="rtl"><select data-eq style="' + inp + 'margin-bottom:8px;"><option value="q">الدرجة الثانية ax² + bx + c = 0</option><option value="c">الدرجة الثالثة ax³ + bx² + cx + d = 0</option><option value="s2">نظام بمجهولين</option><option value="s3">نظام بثلاثة مجاهيل</option></select><div data-cells></div><button type="button" data-k="solveEq" style="' + inp + 'background:#0284c7;color:#fff;margin-top:8px;cursor:pointer;">حل</button><div data-res style="background:#dbeafe;color:#0f172a;border-radius:8px;padding:8px 10px;margin-top:8px;font:700 15px monospace;line-height:1.9;"></div></div>',
         table: '<div dir="rtl">f(x) =<input data-f dir="ltr" style="' + inp + '" value="x^2"><div style="display:flex;gap:6px;margin:6px 0;">من<input data-a style="' + inp + '" value="-5">إلى<input data-b style="' + inp + '" value="5">بخطوة<input data-s style="' + inp + '" value="1"></div><button type="button" data-k="tbl" style="' + inp + 'background:#0284c7;color:#fff;cursor:pointer;">اعرض الجدول</button><div data-res style="background:#fff;color:#0f172a;border-radius:8px;margin-top:8px;max-height:330px;overflow:auto;text-align:center;direction:ltr;"></div></div>',
         stat: '<div dir="rtl">القيم (افصل بفاصلة أو مسافة)<textarea data-list dir="ltr" style="' + inp + 'height:90px;margin:6px 0;"></textarea><button type="button" data-k="stat" style="' + inp + 'background:#0284c7;color:#fff;cursor:pointer;">احسب</button><div data-res style="background:#dbeafe;color:#0f172a;border-radius:8px;padding:8px 10px;margin-top:8px;font:700 14px monospace;line-height:1.9;"></div></div>'
       };
       let storing = false;
+      const paintOut = () => { const o = c.querySelector('[data-out]'), n = c.querySelector('[data-note]'); if (!o) return; if (calc.html) o.innerHTML = calc.html; else o.textContent = calc.out; n.innerHTML = calc.note; };
       const cells = () => { const k = c.querySelector('[data-eq]').value, rows = k === 'q' ? [['a', 'b', 'c']] : k === 'c' ? [['a', 'b', 'c', 'd']] : k === 's2' ? [['x', 'y', '='], ['x', 'y', '=']] : [['x', 'y', 'z', '='], ['x', 'y', 'z', '='], ['x', 'y', 'z', '=']];
         c.querySelector('[data-cells]').innerHTML = rows.map(r => '<div dir="ltr" style="display:flex;gap:4px;margin-bottom:4px;">' + r.map(n => '<input data-c placeholder="' + n + '" style="' + inp + '">').join('') + '</div>').join(''); };
       const draw = () => {
         c.innerHTML = '<div dir="rtl" style="display:flex;gap:4px;margin-bottom:8px;">' + tabs.map(t => '<button type="button" data-tab="' + t[0] + '" style="flex:1;border:0;border-radius:8px;padding:6px;font-weight:800;cursor:pointer;background:' + (calc.tab === t[0] ? '#0284c7' : '#1e4a6d') + ';color:#fff;">' + t[1] + '</button>').join('') + '</div>' + html[calc.tab];
-        if (calc.tab === 'calc') { c.querySelector('[data-in]').value = calc.v; c.querySelector('[data-out]').textContent = calc.out; }
+        if (calc.tab === 'calc') { c.querySelector('[data-in]').value = calc.v; paintOut(); }
         if (calc.tab === 'eq') cells();
       };
       draw();
       c.addEventListener('change', (e) => { if (e.target.matches('[data-eq]')) cells(); });
       c.addEventListener('input', (e) => { if (e.target.matches('[data-in]')) calc.v = e.target.value; });
       c.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' && e.target.matches('[data-in]')) solve(); });
-      const show = (t) => { calc.out = t; const o = c.querySelector('[data-out]'); if (o) o.textContent = t; };
-      const solve = () => { try { const v = val(calc.v); calc.vars.Ans = v; calc.frac = false; show(nice(v)); } catch (x) { show(errText(x)); } };
+      const show = (t) => { calc.out = t; calc.html = ''; calc.note = ''; calc.ex = null; paintOut(); };
+      // الناتج الدقيق أولًا، والعشري تحته
+      const present = () => {
+        const v = calc.vars.Ans, dec = nice(v), ex = calc.ex;
+        const plainInt = ex && EX.rational(ex) && EX.rational(ex)[1] === 1n;
+        if (ex && !calc.dec && !plainInt) { calc.out = EX.text(ex); calc.html = EX.html(ex); }
+        else { calc.out = dec; calc.html = ''; }
+        let st = []; try { st = EX.steps(calc.v, exVars(), calc.deg); } catch (e) {}
+        calc.note = (ex && !plainInt ? '<div dir="ltr" style="text-align:right;">' + (calc.dec ? '= ' + EX.html(ex) : '≈ ' + dec) + '</div>' : '') + (ex && st.length ? '<div dir="rtl" style="text-align:right;border-top:1px dashed #94a3b8;margin-top:4px;padding-top:3px;">' + st.map(escHtml).map(t => '<div dir="auto">' + t + '</div>').join('') + '</div>' : '');
+        paintOut();
+      };
+      const solve = () => { try { const ex = tryExact(calc.v); const v = ex ? EX.value(ex) : val(calc.v); if (!isFinite(v)) throw new Error('math'); calc.vars.Ans = v; calc.ev.Ans = ex; calc.ex = ex; calc.dec = false; calc.frac = false; present(); } catch (x) { show(errText(x)); } };
       c.addEventListener('click', (e) => {
         const tab = e.target.closest('[data-tab]'); if (tab) { calc.tab = tab.dataset.tab; return draw(); }
         const el = e.target.closest('[data-k]'); if (!el) return;
         const k = el.dataset.k, res = c.querySelector('[data-res]'), inEl = c.querySelector('[data-in]');
         try {
           if (k === 'solveEq') { const t = c.querySelector('[data-eq]').value, v = Array.from(c.querySelectorAll('[data-c]')).map(x => val(x.value || '0')); const out = t === 'q' ? solveQuad(...v) : t === 'c' ? solveCubic(...v) : solveSystem(t === 's2' ? [v.slice(0, 3), v.slice(3)] : [v.slice(0, 4), v.slice(4, 8), v.slice(8)]); res.innerHTML = out.map(escHtml).join('<br>'); return; }
-          if (k === 'tbl') { const f = compile(c.querySelector('[data-f]').value, calc.deg), a = val(c.querySelector('[data-a]').value), b2 = val(c.querySelector('[data-b]').value), st = val(c.querySelector('[data-s]').value); if (!(st > 0) || (b2 - a) / st > 200) { res.textContent = 'اختر خطوة موجبة (حتى 200 صف)'; return; } let rows = ''; for (let x = a; x <= b2 + 1e-9; x += st) { let y; try { y = f(Object.assign({}, calc.vars, { x })); } catch (e2) { y = NaN; } rows += '<tr><td>' + nice(x) + '</td><td>' + (isFinite(y) ? nice(y) : 'ERROR') + '</td></tr>'; } res.innerHTML = '<table style="width:100%;"><tr><th>x</th><th>f(x)</th></tr>' + rows + '</table>'; return; }
+          if (k === 'tbl') { const f = compile(c.querySelector('[data-f]').value, calc.deg), a = val(c.querySelector('[data-a]').value), b2 = val(c.querySelector('[data-b]').value), st = val(c.querySelector('[data-s]').value); if (!(st > 0) || (b2 - a) / st > 200) { res.textContent = 'اختر خطوة موجبة (حتى 200 صف)'; return; } let rows = ''; for (let x = a; x <= b2 + 1e-9; x += st) { let y; try { y = f(Object.assign({}, calc.vars, { x })); } catch (e2) { y = NaN; } const xr = Math.round(x * 1e9) / 1e9, ex = Math.abs(y) < 1e12 && tryExact(c.querySelector('[data-f]').value, { x: tryExact(String(xr)) }); rows += '<tr><td>' + nice(x) + '</td><td>' + (!isFinite(y) || (!ex && Math.abs(y) > 1e14) ? 'ERROR' : ex && EX.rational(ex) === null ? EX.html(ex) + ' <small style="color:#64748b">≈ ' + nice(Math.round(y * 1e6) / 1e6) + '</small>' : ex ? EX.text(ex) : nice(y)) + '</td></tr>'; } res.innerHTML = '<table style="width:100%;"><tr><th>x</th><th>f(x)</th></tr>' + rows + '</table>'; return; }
           if (k === 'stat') { res.innerHTML = stats(c.querySelector('[data-list]').value).map(escHtml).join('<br>'); return; }
         } catch (x) { res.textContent = errText(x); return; }
         if (k === 'DEG') { calc.deg = !calc.deg; el.textContent = calc.deg ? 'DEG' : 'RAD'; return; }
         if (k === 'AC') { calc.v = ''; inEl.value = ''; storing = false; return show(''); }
         if (k === 'STO') { storing = true; return show('اختر A–F أو M'); }
-        if (/^[A-FM]$/.test(k) && storing) { storing = false; calc.vars[k] = calc.vars.Ans; return show(k + ' = ' + nice(calc.vars.Ans)); }
+        if (/^[A-FM]$/.test(k) && storing) { storing = false; calc.vars[k] = calc.vars.Ans; calc.ev[k] = calc.ev.Ans; return show(k + ' = ' + nice(calc.vars.Ans)); }
         if (k === 'M+' || k === 'M−') { solve(); calc.vars.M += (k === 'M+' ? 1 : -1) * calc.vars.Ans; return show('M = ' + nice(calc.vars.M)); }
         if (k === '=') return solve();
-        if (k === 'S⇔D') { const f = !calc.frac && toFraction(calc.vars.Ans); calc.frac = !!f; return show(f || nice(calc.vars.Ans)); }
+        if (k === 'S⇔D') { if (calc.ex) { calc.dec = !calc.dec; return present(); } const f = !calc.frac && toFraction(calc.vars.Ans); calc.frac = !!f; return show(f || nice(calc.vars.Ans)); }
         if (k === 'ENG') { const v = calc.vars.Ans, p = v ? Math.floor(Math.log10(Math.abs(v)) / 3) * 3 : 0; return show(nice(v / 10 ** p) + ' ×10^' + p); }
         if (k === 'SOLVE') { try { const parts = calc.v.split('='), f = compile(parts.length > 1 ? '(' + parts[0] + ')-(' + parts[1] + ')' : parts[0], calc.deg), r = roots(v => f(Object.assign({}, calc.vars, v)), -100, 100); return show(r.length ? r.map(v => 'x=' + nice(Math.round(v * 1e8) / 1e8)).join('  ') : 'لا جذور بين ‎-100 و100'); } catch (x) { return show(errText(x)); } }
-        if (k === 'put') { if (calc.tab === 'calc' && calc.out && !/ERROR/.test(calc.out)) toBoard(/^x=/.test(calc.out) ? calc.v + ' = 0  →  ' + calc.out : calc.v + ' = ' + calc.out); return; }
+        if (k === 'put') {
+          if (calc.tab === 'calc' && calc.ex && !calc.dec && calc.html) { const im = exactImage(calc.v, calc.ex, board.color); loadImg(im.src).then(img => { commit({ t: 'img', img, x: Math.round((W * 0.45 - view.x) / view.k), y: Math.round((60 - view.y) / view.k), wd: im.w / view.k, ht: im.h / view.k }); render(); }); return; }
+          if (calc.tab === 'calc' && calc.out && !/ERROR/.test(calc.out)) toBoard(/^x=/.test(calc.out) ? calc.v + ' = 0  →  ' + calc.out : calc.v + ' = ' + calc.out); return; }
         typeInto(inEl, k === 'FRAC' ? '÷' : k === '×10^' ? '×10^' : k);
         if (k === '=') solve();
       });
@@ -5053,19 +5265,65 @@
     size(); mark();
   }
   // عجلة الاختيار: الفصل من الجدول، وأسماؤه من آخر تحضير أو تُلصق مرة وتُحفظ
+  // ---------- أسماء الفصول من «قائمة الطلاب» في مدرستي (قراءة فقط) ----------
+  const K_STUDSRC = 'td_v5_studsrc';
+  const schoolKey = (url) => (String(url).match(/(?:schoolid=|Actions\/Teacher\/|TeacherFromParent\/)([0-9a-f]{16,})/i) || [])[1];
+  function learnStudentPages() {
+    const map = safeParse(getState(K_STUDSRC), {}), before = JSON.stringify(map);
+    document.querySelectorAll('a[href*="Actions/MyStudents"]').forEach(a => { if (!inApp(a)) map[(schoolKey(a.href) || a.href).toLowerCase()] = a.href; });
+    if (JSON.stringify(map) !== before) setState(K_STUDSRC, JSON.stringify(map));
+    return map;
+  }
+  setInterval(() => { try { learnStudentPages(); } catch (e) {} }, 3000);
+  const getDoc = async (url) => new DOMParser().parseFromString(await (await fetch(url, { credentials: 'include' })).text(), 'text/html');
+  async function fetchClasses() {
+    const map = Object.assign({}, learnStudentPages());
+    safeParse(getState(K_SCHOOLS), []).forEach(s => { const k = schoolKey(s.u); if (k && !map[k.toLowerCase()]) map[k.toLowerCase()] = location.origin + '/SchoolManagment/Actions/MyStudents?SchoolId=' + k; });
+    const out = {};
+    for (const url of Object.values(map)) {
+      try {
+        const doc = await getDoc(url);
+        doc.querySelectorAll('#SearchClassRoom option').forEach(o => { const name = o.textContent.replace(/\s+/g, ' ').trim(); if (o.value && name) out[name] = url + (url.includes('?') ? '&' : '?') + 'SearchClassRoom=' + encodeURIComponent(o.value); });
+      } catch (e) {}
+    }
+    return out;
+  }
+  async function fetchNames(url) {
+    const names = [];
+    for (let page = 1; page <= 15; page++) {
+      const doc = await getDoc(url + '&pageNumber=' + page);
+      const found = Array.from(doc.querySelectorAll('.card h5.card-title')).map(h => h.textContent.replace(/\s+/g, ' ').trim()).filter(n => n && !names.includes(n));
+      if (!found.length) break;
+      names.push(...found);
+      const pages = Array.from(doc.querySelectorAll('.pagination li')).map(l => parseInt(l.textContent, 10)).filter(Boolean);
+      if (!pages.some(n => n > page)) break;
+    }
+    return names;
+  }
+  // الفصل المطابق لحصة الجدول: المرحلة ورقم الصف والشعبة
+  const classFor = (classes, slot) => {
+    if (!slot) return null;
+    const d = (t) => toLatinDigits(String(t));
+    return classes.find(c => stageOf(c) === stageOf(slot.gradeName) && (d(c).match(/\d+/) || [''])[0] === (d(slot.sectionCode).match(/\d+/) || ['-'])[0]) || classes.find(c => stageOf(c) === stageOf(slot.gradeName)) || null;
+  };
+
   function nameWheel(root) {
     const all = Object.values(attLog()), roster = safeParse(getState(K_ROSTER), {});
-    const classes = liveSlots.map(secKey).concat(all.map(r => r.cls), Object.keys(roster)).filter((v, i, a) => v && a.indexOf(v) === i).sort();
+    const imported = safeParse(getState('td_v5_classes'), {});
+    const listNow = () => { const own = Object.keys(imported).concat(Object.keys(roster), all.map(r => r.cls)); return (Object.keys(imported).length ? own : liveSlots.map(secKey).concat(own)).filter((v, i, a) => v && a.indexOf(v) === i); };
+    let classes = listNow();
     const namesOf = (c) => { if (roster[c]) return roster[c]; const r = all.filter(x => x.cls === c).sort((a, b) => a.d.localeCompare(b.d)).pop(); return r ? r.s.map(x => x[0]) : []; };
-    const ph = slotPhase(), mine = ph && ph.k !== 'late' && ph.k !== 'next' ? secKey(ph.o.x) : classes[0];
+    const ph = slotPhase(), now = ph && ph.k !== 'late' && ph.k !== 'next' ? ph.o.x : null;
+    let mine = (now && (classFor(classes, now) || secKey(now))) || classes[0];
     const d = document.createElement('div');
     d.style.cssText = 'position:absolute;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:10px;z-index:9;';
     const bt = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:9px;padding:7px 12px;font-family:inherit;font-weight:700;font-size:12.5px;cursor:pointer;';
     d.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:14px;padding:14px;width:100%;max-width:640px;max-height:96%;overflow:auto;display:flex;flex-wrap:wrap;gap:14px;justify-content:center;">' +
       '<div style="flex:1 1 240px;min-width:0;display:flex;flex-direction:column;gap:6px;">' +
         '<b style="color:#0369a1;">عجلة الاختيار</b>' +
-        '<select data-wc style="padding:8px;border-radius:8px;font-family:inherit;font-weight:700;">' + (classes.length ? classes.map(c => '<option' + (c === mine ? ' selected' : '') + '>' + escHtml(c) + '</option>').join('') : '<option>فصلي</option>') + '</select>' +
-        '<div data-list style="overflow:auto;max-height:190px;border:1px solid #e2e8f0;border-radius:8px;padding:4px 8px;"></div>' +
+        '<select data-wc style="padding:8px;border-radius:8px;font-family:inherit;font-weight:700;">' + '' + '</select>' +
+        '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><button type="button" data-w="import" style="' + bt + 'border-color:#0284c7;color:#0369a1;">⤓ استيراد الأسماء من مدرستي</button><span data-state style="font-size:12px;color:#64748b;"></span></div>' +
+        '<div data-list style="overflow:auto;max-height:230px;border:1px solid #e2e8f0;border-radius:8px;padding:4px 8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 10px;"></div>' +
         '<div data-add><textarea data-wn placeholder="الصق أسماء الفصل هنا، اسم في كل سطر" style="width:100%;height:110px;box-sizing:border-box;font-family:inherit;border:1px solid #cbd5e1;border-radius:8px;padding:8px;"></textarea><button type="button" data-w="save" style="' + bt + '">حفظ الأسماء</button></div>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" data-w="all" style="' + bt + '">الكل</button><button type="button" data-w="none" style="' + bt + '">استبعاد الكل</button><button type="button" data-w="edit" style="' + bt + '">تعديل الأسماء</button></div>' +
         '<label style="font-size:12.5px;"><input type="checkbox" data-once> استبعاد الفائز من الدورة التالية</label>' +
@@ -5088,20 +5346,49 @@
         g.restore();
       }
     };
-    const paint = () => { list.innerHTML = names.map((n, i) => '<label style="display:flex;gap:6px;align-items:center;font-size:13px;padding:2px 0;"><input type="checkbox" data-n="' + i + '"' + (out.has(n) ? '' : ' checked') + '>' + escHtml(n) + '</label>').join(''); draw(); };
+    const paint = () => { q('[data-state]').textContent = names.length ? 'في العجلة ' + inside().length + ' من ' + names.length : ''; list.innerHTML = names.map((n, i) => '<label style="display:flex;gap:6px;align-items:center;font-size:13px;padding:2px 0;"><input type="checkbox" data-n="' + i + '"' + (out.has(n) ? '' : ' checked') + '>' + escHtml(n) + '</label>').join(''); draw(); };
     const load = (edit) => {
       names = namesOf(sc.value); win.textContent = ''; won = null;
       const need = edit || !names.length;
-      q('[data-add]').style.display = need ? '' : 'none'; list.style.display = need ? 'none' : '';
+      q('[data-add]').style.display = need ? '' : 'none'; list.style.display = need ? 'none' : 'grid';
       ta.value = names.join('\n'); paint();
     };
-    sc.addEventListener('change', () => { out = new Set(); load(); });
-    d.addEventListener('change', (e) => { const n = e.target.dataset.n; if (n === undefined) return; e.target.checked ? out.delete(names[n]) : out.add(names[n]); draw(); });
+    const options = () => { sc.innerHTML = (classes.length ? classes : ['فصلي']).map(c => '<option' + (c === mine ? ' selected' : '') + '>' + escHtml(c) + '</option>').join(''); };
+    const status = (t) => { q('[data-state]').textContent = t; };
+    // force: تحديث قائمة الفصول والأسماء من مدرستي
+    const importNames = async (force) => {
+      const b = q('[data-w="import"]'); if (b.disabled) return;
+      b.disabled = true;
+      try {
+        if (force || !Object.keys(imported).length) {
+          status('أقرأ فصولك من مدرستي…');
+          const got = await fetchClasses();
+          if (!d.isConnected) return;
+          if (!Object.keys(got).length) { status('لم أصل إلى «قائمة الطلاب». افتح صفحة المدرسة كمعلم مرة واحدة ثم أعد المحاولة.'); return; }
+          Object.assign(imported, got); setState('td_v5_classes', JSON.stringify(imported));
+          classes = listNow(); mine = (now && classFor(classes, now)) || (imported[sc.value] ? sc.value : Object.keys(got)[0]); options();
+        }
+        const cls = sc.value;
+        if (imported[cls] && (force || !roster[cls])) {
+          status('أستورد أسماء «' + cls + '»…');
+          const got = await fetchNames(imported[cls]);
+          if (!d.isConnected) return;
+          if (!got.length) { load(); status('لم تظهر أسماء لهذا الفصل. افتح مدرسته كمعلم ثم أعد المحاولة.'); return; }
+          roster[cls] = got; setState(K_ROSTER, JSON.stringify(roster));
+        }
+        out = new Set(); load();
+      } catch (e) { status('تعذر الاستيراد: تحقق من الاتصال وتسجيل الدخول'); }
+      finally { b.disabled = false; }
+    };
+    options();
+    sc.addEventListener('change', () => { out = new Set(); load(); if (!roster[sc.value] && imported[sc.value]) importNames(false); });
+    d.addEventListener('change', (e) => { const n = e.target.dataset.n; if (n === undefined) return; e.target.checked ? out.delete(names[n]) : out.add(names[n]); draw(); q('[data-state]').textContent = 'في العجلة ' + inside().length + ' من ' + names.length; });
     d.addEventListener('click', (e) => {
       const b = e.target.closest('[data-w]'); if (!b) return;
       const w = b.dataset.w;
       if (w === 'x') return d.remove();
       if (busy) return;
+      if (w === 'import') return importNames(true);
       if (w === 'all') { out = new Set(); return paint(); }
       if (w === 'none') { out = new Set(names); return paint(); }
       if (w === 'edit') return load(true);
@@ -5115,6 +5402,7 @@
       requestAnimationFrame(spin);
     });
     load();
+    if (!Object.keys(imported).length || (imported[sc.value] && !roster[sc.value])) importNames(false);
   }
 
   // ---------- تقارير الحضور ----------
@@ -5293,7 +5581,7 @@
       scrapeSchedule();
       renderDashboard();
       applyBlocked();
-      if (noPlanOk()) await learnAnchors();
+      if (noPlanOk()) await findAnchors(liveSlots.filter(s => !s.lessonPrepared && s.status === 'pending' && !isHolidaySlot(s) && !isOut(s) && !distReady(s) && distOf(s)));
       if (!autoOn() || getState(K_PREP_BUSY) === '1' || getQueue().length) return;
       const stage = st.stage;
       st.stage++;
@@ -5305,8 +5593,11 @@
       const unplanned = ids.filter(id => { const f = distOf(slotOf(id)); return !f || !f[1].approved; });
       // لم يعتمد التوزيع ولم يُسأل بعد: نسأله مرة واحدة
       if (unplanned.length && !noPlanOk() && !hasPlan()) { st.stage = stage; setState(K_AUTOST, JSON.stringify(st)); askNoPlan(); return; }
-      const planned = ids.filter(id => distReady(slotOf(id)) || (noPlanOk() && hasAnchor(slotOf(id))));
-      if (!planned.length && ids.length) { showToast(noPlanOk() ? 'لم أعرف آخر درس لهذا الفصل: حضّر له حصة واحدة، ثم يكمل التحضير التلقائي' : 'حدّد في «توزيع المنهج» أين وصلت في كل فصل', 'warn'); return; }
+      const planned = ids.filter(id => distReady(slotOf(id)) || (noPlanOk() && (hasStart(slotOf(id)) || !distOf(slotOf(id)))));
+      // فصول بلا درس سابق: نسأل بدل التوقف
+      const unknown = noPlanOk() ? ids.filter(id => !planned.includes(id)).map(slotOf) : [];
+      if (unknown.length && !safeParse(getState('td_v5_skipfirst'), 0)) { st.stage = stage; setState(K_AUTOST, JSON.stringify(st)); askFromFirst(unknown, (yes) => { if (!yes) setState('td_v5_skipfirst', '1'); setState(K_AUTOST, null); autoFresh = true; }); return; }
+      if (!planned.length && ids.length) { showToast(noPlanOk() ? 'تخطيت الفصول التي لا أعرف آخر درس لها' : 'حدّد في «توزيع المنهج» أين وصلت في كل فصل', 'warn'); return; }
       ids.length = 0; ids.push(...planned);
       const wk = (syncRealWeekDateFromMadrasati(true) || {}).rawStart || null;
       // لا نعيد محاولة حصة تعذّرت قبل 10 دقائق (يمنع التكرار المستمر)
@@ -5354,12 +5645,15 @@
     document.body.appendChild(f);
     try {
       f.src = href;
-      for (let i = 0; i < 30; i++) {
-        await sleep(500);
+      let ready = 0;
+      for (let i = 0; i < 60; i++) {
+        await sleep(200);
         let doc; try { doc = f.contentDocument; } catch (e) { return ''; }
         if (!doc || !doc.body) continue;
         const hit = Array.from(doc.querySelectorAll('.nav-link small, .nav-link, [role="tab"]')).map(e => nrm(e.textContent)).find(t => titles.has(t));
         if (hit) return hit;
+        // اكتمل تحميل الصفحة ومضت ثوانٍ دون عنوان: لا ننتظر أكثر
+        if (doc.readyState === 'complete' && doc.body.children.length && ++ready > 20) break;
       }
       return '';
     } finally { f.remove(); }
@@ -5382,19 +5676,21 @@
     return true;
   }
   const K_ANCHOR = 'td_v5_anchor';
-  async function learnAnchors() {
+  async function learnAnchors(only) {
     const wk = (syncRealWeekDateFromMadrasati(true) || {}).rawStart; if (!wk) return;
     const rank = (x) => dayIdx(x) * 100 + x.periodOrder;
     const bySec = new Map();
     liveSlots.filter(x => x.lessonPrepared).sort((a, b) => rank(b) - rank(a)).forEach(x => { const k = x.subjectName + '|' + x.sectionCode; (bySec.get(k) || bySec.set(k, []).get(k)).push(x); });
     const seen = safeParse(getState(K_ANCHOR), {});
     for (const [k, list] of bySec) {
+      if (only && !only.has(k)) continue;
       const found = distOf(list[0]); if (!found || found[1].approved) continue;
       const mark = wk + '#' + String(1000 + rank(list[0]));
       if (seen[k] && seen[k] >= mark) continue;
       const titles = new Set(found[1].units.reduce((a, u) => a.concat(u.lessons.map(l => nrm(l.title))), []));
       let title = '', times = 0;
-      for (const x of list.slice(0, 3)) {
+      showToast('أقرأ آخر درس حُضّر: ' + list[0].subjectName + ' ' + list[0].sectionCode + '…');
+      for (const x of list.slice(0, perLesson() > 1 ? 3 : 1)) {
         const cell = findLiveCellForSlot(x);
         const a = cell && (cell.closest('a[href*="ManageLecture"]') || cell.querySelector('a[href*="ManageLecture"]'));
         if (!a) continue;
@@ -5407,10 +5703,58 @@
   }
   const hasAnchor = (slot) => { const f = distOf(slot); return !!f && !f[1].approved && !!safeParse(getState(K_SEQ), {})[seqKey(f[0], slot)]; };
 
+  const anchorKey = (x) => x.subjectName + '|' + x.sectionCode;
+  const hasHistory = (slot) => { const all = safeParse(getState(K_SEQ), {}); return Object.keys(all).some(k => k.endsWith('|' + slot.sectionCode) && Object.keys((all[k] || {}).count || {}).length && (!distOf(slot) || k === seqKey(distOf(slot)[0], slot))); };
+  const allowedFirst = (slot) => !!safeParse(getState('td_v5_fromfirst'), {})[anchorKey(slot)];
+  const hasStart = (slot) => hasAnchor(slot) || hasHistory(slot) || allowedFirst(slot);
+  // آخر درس من هذا الأسبوع، وإلا فمن الأسبوع الماضي ثم العودة
+  async function findAnchors(slots) {
+    const need = () => new Set(slots.filter(x => !hasStart(x)).map(anchorKey));
+    if (!need().size) return;
+    await learnAnchors(need());
+    if (!need().size || !gridScan(true)) return;
+    const cur = (syncRealWeekDateFromMadrasati(true) || {}).rawStart; if (!cur) return;
+    const sun = new Date(); sun.setHours(12, 0, 0, 0); sun.setDate(sun.getDate() - sun.getDay() - 7);
+    showToast('أبحث في الأسبوع الماضي عن آخر درس…');
+    try {
+      if (await ensureWeekStart(normHijri(formatHijriDate(sun)))) { await sleep(500); scrapeSchedule(); await learnAnchors(need()); }
+    } finally { await ensureWeekStart(cur); await sleep(500); scrapeSchedule(); renderDashboard(); }
+  }
+  function askFromFirst(slots, done) {
+    if (document.getElementById('td-dialog')) return;
+    const p = palette(), d = document.createElement('div'), names = Array.from(new Set(slots.map(x => x.subjectName + ' — ' + x.gradeName + ' ' + x.sectionCode)));
+    d.id = 'td-dialog'; d.dir = 'rtl';
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Tajawal,Segoe UI,sans-serif;';
+    const b = 'flex:1;border-radius:10px;padding:11px;font-weight:800;font-size:13.5px;cursor:pointer;font-family:inherit;';
+    d.innerHTML = '<div style="background:' + p.surface + ';color:' + p.text + ';border-radius:16px;max-width:440px;width:100%;padding:18px;border-top:6px solid #f59e0b;">' +
+      '<div style="font-weight:800;font-size:16px;margin-bottom:8px;">لم أجد درسًا محضّرًا سابقًا</div><div style="font-size:13px;line-height:2;">' + names.map(escHtml).join('<br>') + '<br>هل أبدأ بأول درس في المقرر؟</div>' +
+      '<div style="display:flex;gap:8px;margin-top:14px;"><button type="button" data-ff="1" style="' + b + 'border:none;background:' + p.brand + ';color:#fff;">نعم، ابدأ من أول درس</button><button type="button" data-ff="0" style="' + b + 'border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';">لا، تخطَّها</button></div></div>';
+    d.addEventListener('click', (e) => {
+      const x = e.target.closest('[data-ff]'); if (!x) return;
+      d.remove();
+      if (x.dataset.ff === '1') { const all = safeParse(getState('td_v5_fromfirst'), {}); slots.forEach(s => { all[anchorKey(s)] = 1; }); setState('td_v5_fromfirst', JSON.stringify(all)); }
+      done(x.dataset.ff === '1');
+    });
+    mountOverlay(d);
+  }
+  // تحضير حصة واحدة: إن لم يكن هناك توزيع معتمد نعرف آخر درس أولًا ثم نبدأ
+  let prepBusyOne = false;
+  async function prepareOne(slotId) {
+    const slot = liveSlots.find(s => s.id === slotId);
+    if (!slot || prepBusyOne) return;
+    saveQueue([]); setBatch(null);
+    if (!slot.lessonPrepared && !distReady(slot) && distOf(slot) && !hasStart(slot)) {
+      prepBusyOne = true;
+      showToast('أبحث عن آخر درس لهذا الفصل…');
+      try { await findAnchors([slot]); } catch (e) { console.error('[TD5]', e); } finally { prepBusyOne = false; }
+    }
+    startSlotPreparation(slotId, null);
+  }
+
   function toggleAuto() {
     if (!autoOn()) {
       if (!hasPlan() && !noPlanOk()) return askNoPlan();
-      setState(K_AUTO, '1'); setState(K_AUTOST, null);
+      setState(K_AUTO, '1'); setState(K_AUTOST, null); setState('td_v5_skipfirst', null);
       showToast('فُعّل التحضير التلقائي: يحضّر ويحفظ كل حصة دخلت نافذة 7 أيام عند فتح مدرستي', 'success');
     } else {
       setState(K_AUTO, null); setState(K_NOPLAN, null); saveQueue([]); setBatch(null);
@@ -5880,7 +6224,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '13.1', source: scanSource, url: location.pathname,
+      version: '13.2', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -5890,7 +6234,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 13.1'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 13.2'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -6179,7 +6523,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 13.1</div>' +
+          '<div class="td-ttl" style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 13.2</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
@@ -6267,7 +6611,7 @@
       else if (act === 'auto-toggle') { toggleAuto(); }
       else if (act === 'stop-run') { abortRun('تم إيقاف الأتمتة', 'warn', true); }
       else if (act === 'sync-schedule') { if (getState(K_PREP_BUSY) === '1' && !getRun()) abortRun(null); lastSig = ''; const l = scrapeSchedule(); showToast(l.length ? 'تم استيراد ' + l.length + ' حصة' : 'لم أجد الجدول — جاري فتحه…', l.length ? 'success' : 'warn'); if (!l.length) { requestImport(); if (!openScheduleNow()) tryOpenSchedule(true); } renderDashboard(); }
-      else if (act === 'prepare-slot') { saveQueue([]); setBatch(null); startSlotPreparation(el.getAttribute('data-slot-id'), null); }
+      else if (act === 'prepare-slot') { prepareOne(el.getAttribute('data-slot-id')); }
       else if (act === 'select-unprepared') { saveSelectedIds(liveSlots.filter(s => s.status === 'pending' && !isHolidaySlot(s)).map(s => s.id)); renderDashboard(); }
       else if (act === 'prepare-all') {
         const ids = liveSlots.filter(s => s.status === 'pending' && !isHolidaySlot(s)).sort((a, b) => dayIdx(a) - dayIdx(b) || a.periodOrder - b.periodOrder).map(s => s.id);
@@ -6373,7 +6717,7 @@
       if (++ticks % 3 === 0) attendanceTick();
       handleLessonPrepFlow();
     } catch (e) {}
-  }, 350);
+  }, 250);
   dropSnap();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
