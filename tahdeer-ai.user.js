@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      13.2
+// @version      14.0
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://*.madrasati.sa/*
@@ -539,7 +539,7 @@
     .replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
     .replace(/[\s*:：()（）\[\]\-–—_.…،,؛؟?!]/g, '').toLowerCase();
 
-  const inApp = (el) => !!(el && el.closest && el.closest('#td-app,#td-toast-banner,#td-preview-bar,#td-att-panel,#td-dialog,#td-fab-min,#td-board,#td-slot-pop,#td-att-rep,#td-remind'));
+  const inApp = (el) => !!(el && el.closest && el.closest('#td-app,#td-toast-banner,#td-preview-bar,#td-att-panel,#td-dialog,#td-fab-min,#td-board,#td-reg,#td-slot-pop,#td-att-rep,#td-remind'));
   const txt = (el) => (el && (el.innerText || el.textContent)) || '';
   const escHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -1140,7 +1140,7 @@
     return best || { o: opts[0], sc: 0 };
   }
   const K_SEQ = 'td_v5_seq', K_PER = 'td_v5_per';
-  const perLesson = () => Number(getState(K_PER)) || 1;
+  const perLesson = () => Number(getState(K_PER)) || 2;
   const seqKey = (pathKey, slot) => pathKey + '|' + (slot ? slot.sectionCode : '');
   // سجل الفصل: عدد الحصص المحضّرة لكل درس (يبدأ من السجل القديم إن وجد)
   function seqGet(pathKey, slot) {
@@ -1464,7 +1464,7 @@
     const id = 'tpl-' + Date.now();
     const tpl = {
       id,
-      name: (c.lesson ? c.lesson + ' — ' : 'قالب ') + (slot.subjectName || 'مادة'),
+      name: (c.lesson ? c.lesson + ' — ' : 'درس ') + (slot.subjectName || 'مادة'),
       subjectName: slot.subjectName || 'عام',
       gradeName: slot.gradeName || '',
       pathHint: c.path || '',
@@ -1482,7 +1482,7 @@
       updatedAt: new Date().toISOString().slice(0, 10)
     };
     list.unshift(tpl);
-    saveTemplates(list);
+    saveTemplates(list.slice(0, 10));
     return tpl;
   }
 
@@ -1525,7 +1525,7 @@
         showPreviewBar(
           getRun() || run,
           () => { removePreviewBar(); setState(K_PREVIEW_WAIT, null); patchRun({ previewApproved: true }); resolve('confirm'); },
-          () => { snapshotTemplateFromRun(getRun() || run, cfg); showToast('تم حفظ القالب في المكتبة'); removePreviewBar(); setState(K_PREVIEW_WAIT, null); patchRun({ previewApproved: true }); resolve('confirm'); },
+          () => { snapshotTemplateFromRun(getRun() || run, cfg); showToast('حُفظ الدرس'); removePreviewBar(); setState(K_PREVIEW_WAIT, null); patchRun({ previewApproved: true }); resolve('confirm'); },
           () => { removePreviewBar(); abortRun('تم إيقاف التحضير للمراجعة اليدوية', 'warn', false); resolve('cancel'); }
         );
       });
@@ -2563,7 +2563,7 @@
           '<div style="font-size:12px;color:' + p.muted + ';margin-bottom:10px;">رسالة مدرستي: ' + escHtml(platformMsg) + '</div>' +
           '<div style="display:grid;gap:7px;">' +
             Object.keys(LATE_REASONS).map(k => '<button type="button" data-late="' + k + '" style="' + btn + '">' + LATE_REASONS[k] + '</button>').join('') +
-            '<button type="button" id="td-late-other" style="' + btn + '">أخرى</button>' +
+            '<button type="button" id="td-late-other" style="' + btn + '">أخرى (تُذكر)</button>' +
           '</div>' +
           '<textarea id="td-late-text" rows="3" maxlength="160" placeholder="اكتب السبب هنا" style="display:none;margin-top:10px;width:100%;box-sizing:border-box;border:1px solid ' + p.border + ';border-radius:9px;padding:8px;background:' + p.surface + ';color:' + p.text + ';font-family:inherit;font-size:13px;"></textarea>' +
           '<div style="display:flex;gap:8px;margin-top:10px;">' +
@@ -3155,7 +3155,7 @@
       THEMES.map((x, i) => '<button type="button" data-d="theme" data-kind="' + kind + '" data-i="' + i + '" title="' + x[0] + '" style="width:34px;height:34px;border-radius:50%;cursor:pointer;background:linear-gradient(135deg,' + x[1] + ',' + x[2] + ');border:3px solid ' + ((v === i || (v === undefined && i === 0)) ? '#f59e0b' : '#fff') + ';box-shadow:0 0 0 1px #cbd5e1;"></button>').join('') +
       '<span style="font-size:11px;">أو تدرجك:</span><input type="color" data-d="color" data-kind="' + kind + '" data-c="c1" value="' + t.c1 + '"><input type="color" data-d="color" data-kind="' + kind + '" data-c="c2" value="' + t.c2 + '"></div>' +
       title('الخط') + '<select data-d="font" style="' + s.inp + 'min-width:220px;">' + FONTS.map(f => '<option value="' + f[0] + '"' + (f[0] === docFont() ? ' selected' : '') + '>' + f[1] + '</option>').join('') + '</select>' +
-      '<div style="font-family:' + fontCss() + ';font-size:30px;font-weight:700;line-height:2;text-align:center;border-radius:10px;margin-top:8px;color:#fff;background:' + grad(t) + ';">التحضير الذكي</div></div>';
+      '<div style="font-family:' + fontCss() + ';font-size:30px;font-weight:700;line-height:2;padding:6px 0 10px;flex:none;height:auto;overflow:visible;text-align:center;border-radius:10px;margin-top:8px;color:#fff;background:' + grad(t) + ';">التحضير الذكي</div></div>';
   }
   // شريط ثابت أسفل الصفحة: رجوع ثم أزرار التحميل
   const actbar = (s, buttons) => '<div style="position:sticky;bottom:-14px;z-index:5;display:flex;gap:8px;flex-wrap:wrap;padding:10px 0 14px;margin-top:10px;background:' + s.p.surface + ';border-top:1px solid ' + s.p.borderSoft + ';"><button data-d="go" data-to="hub" style="' + s.btn + '">→ رجوع</button>' + (buttons || '') + '</div>';
@@ -3363,7 +3363,7 @@
   }
   setInterval(greet, 800);
   const ownerKey = (name) => { const w = nrm(name).split(/\s+/).filter(Boolean); return w.length ? w[0] + ' ' + w[w.length - 1] : ''; };
-  const ownKeys = () => ['td_v5_studsrc', 'td_v5_classes', 'td_v5_roster', K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_noplan', 'td_v5_anchor', 'td_v5_attlog', 'td_v5_roster'];
+  const ownKeys = () => ['td_v5_studsrc', 'td_v5_classes', 'td_v5_roster', 'td_v5_register', K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_noplan', 'td_v5_anchor', 'td_v5_attlog', 'td_v5_roster'];
   const dropState = (k) => { try { localStorage.removeItem(k); } catch (e) {} try { sessionStorage.removeItem(k); } catch (e) {} };
   // لكل معلم على المتصفح نفسه بياناته: تُحفظ بيانات السابق وتُستعاد بيانات الحالي
   function syncAccount() {
@@ -3487,8 +3487,12 @@
     : '• إتقان المفاهيم والمهارات الأساسية للمادة.\n• ربط التعلم بحياة الطالب.\n• تنمية التفكير وحل المشكلات.\n• تعزيز الاتجاه الإيجابي نحو المادة.';
   const PROF_FIELDS = [['major', 'التخصص'], ['degree', 'المؤهل'], ['years', 'سنوات الخبرة'], ['rank', 'الرتبة المهنية'], ['region', 'إدارة التعليم / المنطقة'], ['year', 'العام الدراسي']];
   const PROF_TEXTS = [
-    ['myvision', 'رؤيتي', () => 'متعلم واثق يفكر ويبتكر، ويوظف ما يتعلمه في حياته.'],
-    ['mymission', 'رسالتي', () => 'أقدم تعليمًا نشطًا يراعي الفروق الفردية، ويقيس أثره، ويتطور باستمرار.'],
+    ['myvision', 'رؤيتي', () => 'أن يكون كل طالب في صفي متعلمًا واثقًا، يفهم ولا يحفظ فقط، ويفكر ويسأل ويبتكر، ويرى أثر ما يتعلمه في حياته.\nوأن أكون معلمًا متجددًا، يبني تعليمه على البيانات، ويوظف التقنية بوعي، ويسهم في تحقيق مستهدفات رؤية المملكة 2030 في بناء الإنسان.'],
+    ['mymission', 'رسالتي', () => 'أقدم تعليمًا نشطًا وآمنًا يراعي الفروق الفردية، ويربط ' + (subjectName() || 'المادة') + ' بالواقع.\nأشخّص مستوى طلابي، وأعالج تعثرهم، وأثري تميزهم، وأقيس أثر تعليمي باستمرار.\nأتعاون مع زملائي وأولياء الأمور، وأطور نفسي مهنيًا ليبقى طلابي المستفيد الأول.'],
+    ['values', 'قيمي', () => '• الإخلاص: أؤدي الأمانة كما ينبغي.\n• العدل: فرص متكافئة لكل طالب.\n• الاحترام: كرامة الطالب فوق كل اعتبار.\n• الإتقان: أحسّن عملي ولا أكتفي.\n• التعاون: أشارك خبرتي وأتعلم من غيري.\n• المواطنة: أعزز الانتماء والمسؤولية.'],
+    ['philosophy', 'فلسفتي التدريسية', () => 'أؤمن أن كل طالب قادر على التعلم إذا أُعطي الوقت والطريقة المناسبين، وأن الخطأ خطوة في طريق الفهم.\nأبدأ من خبرة الطالب، ثم أنتقل من المحسوس إلى المجرد، وأجعله يشرح ويجرب ويبرر.\nوالتقويم عندي وسيلة للتعلم قبل أن يكون حكمًا عليه.'],
+    ['mygoals', 'أهدافي المهنية لهذا العام (قابلة للقياس)', () => '• رفع متوسط تحصيل طلابي 10٪ بين الاختبار القبلي والبعدي. (المؤشر: تحليل النتائج)\n• خفض عدد المتعثرين إلى النصف بخطط علاجية. (المؤشر: سجل المتابعة)\n• تنفيذ 3 استراتيجيات تعلم نشط على الأقل في كل وحدة. (المؤشر: خطط الدروس)\n• حضور 20 ساعة تطوير مهني وتطبيق أثرها. (المؤشر: الشهادات والشواهد)\n• التواصل مع أولياء أمور المتعثرين مرة كل شهر. (المؤشر: سجل التواصل)\n• تنفيذ مبادرة صفية واحدة كل فصل دراسي. (المؤشر: تقرير المبادرة)'],
+    ['devplan', 'خطتي للتطوير المهني', () => '• مجال القوة: ....................\n• مجال يحتاج إلى تطوير: ....................\n• الإجراء: دورة، أو تبادل زيارات، أو قراءة متخصصة.\n• الموعد وقياس الأثر: ....................'],
     ['vision', 'رؤية وزارة التعليم ورسالتها', () => 'الرؤية: تحقيق تعليم في صدارة المنافسة العالمية.\nالرسالة: تعليم عالي الجودة يعزز القيم، متاح للجميع، في بيئة آمنة ومحفزة.'],
     ['general', 'أهداف التعليم العامة', () => '• تعزيز مشاركة الأسرة في إعداد الأبناء.\n• بناء رحلة تعليمية متكاملة.\n• تحسين تكافؤ فرص التعليم.\n• رفع مستوى المخرجات الأساسية.\n• تقدم ترتيب المؤسسات التعليمية.\n• رعاية المتميزين في المجالات ذات الأولوية.\n• مواءمة المخرجات مع سوق العمل.'],
     ['stage', 'أهداف المرحلة (صياغة مقترحة)', () => STAGE_GOALS[stageName()] || STAGE_GOALS['الثانوية']],
@@ -3518,8 +3522,8 @@
   const planTable = (k) => tblHtml(['المهارة أو المشكلة', 'الإجراء', 'المدة', 'قياس الأثر'], planRows(k));
   const perfRows = (x) => PERF.map((name, i) => {
     const auto = i === 5 && x.plans.length ? 'توزيع المنهج المعتمد' : i === 10 && x.tasks.length ? x.tasks.length + ' من الواجبات والأنشطة والاختبارات المعدّة عبر الأداة' : i === 6 && x.log.length ? x.log.length + ' عملية تحضير مسجلة في الأداة' : '';
-    const imgs = evList.filter(e => e.el === String(i)).length;
-    return [String(i + 1), name, [auto, prof()['perf_' + i] || '', imgs ? 'صور مرفقة: ' + imgs : ''].filter(Boolean).join(' · ')];
+    const imgs = evPerf(i).length;
+    return [String(i + 1), name, [auto, prof()['perf_' + i] || ''].concat((INDICATORS[i] || []).map((x, j) => prof()['ind_' + i + '_' + j] || '')).concat(imgs ? 'مرفقات: ' + imgs : '').filter(Boolean).join(' · ')];
   });
 
   function portTables(x) {
@@ -3544,13 +3548,11 @@
       sec('بياناتي', whoFields(s) + '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + PROF_FIELDS.map(f => '<input data-d="prof" data-k="' + f[0] + '" placeholder="' + f[1] + '" value="' + escHtml(profVal(f[0])) + '" style="' + s.inp + 'flex:1 1 180px;">').join('') + '</div>') +
       PROF_TEXTS.map(t => sec(t[1], area(s, t[0], 6))).join('') +
       sec('جدولي الأسبوعي', timetable()) + portTables(x).map(t => sec(t[0], t[1])).join('') +
-      sec('شواهد الأداء الوظيفي', perfRows(x).map((r, i) => '<div style="font-size:12px;font-weight:700;margin-top:6px;">' + r[0] + '. ' + r[1] + '</div><div style="font-size:11px;opacity:.7;">' + escHtml(r[2]) + '</div><input data-d="prof" data-k="perf_' + i + '" value="' + escHtml(prof()['perf_' + i] || '') + '" placeholder="صف شاهدك" style="' + s.inp + 'width:100%;box-sizing:border-box;">').join('')) +
-      sec('صور الشواهد', '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + evList.map(e => '<div style="width:130px;text-align:center;font-size:11px;"><img src="' + e.img + '" style="width:130px;height:90px;object-fit:cover;border-radius:8px;"><div>' + escHtml(e.lesson) + '</div><button data-d="ev-del" data-id="' + e.id + '" style="' + s.btn + 'padding:1px 8px;">حذف</button></div>').join('') + '</div>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;"><select id="td-ev-el" style="' + s.inp + '"><option value="">بلا عنصر</option>' + PERF.map((n, i) => '<option value="' + i + '">' + n + '</option>').join('') + '</select><input id="td-ev-lesson" placeholder="عنوان الشاهد" style="' + s.inp + '">' +
-        '<label style="' + s.btn + '">إضافة صورة<input data-d="ev-add" type="file" accept="image/*" style="display:none;"></label><span style="font-size:11px;color:' + s.p.muted + ';">أخفِ أسماء الطلاب ووجوههم</span></div>') +
+      '<div style="font-weight:800;font-size:14px;margin:12px 0 6px;">مؤشرات الأداء الوظيفي وشواهدها</div>' + perfBlocks(s) +
+      '<div style="font-weight:800;font-size:14px;margin:12px 0 6px;">إضافات اختيارية</div>' + extraBlocks(s) +
       sec('تأملي في الوحدات', units.length ? units.map(u => '<div style="font-size:12px;font-weight:700;margin:6px 0 3px;">' + escHtml(u) + '</div><textarea data-d="refl" data-u="' + escHtml(u) + '" rows="2" placeholder="ما نجح، وما سأغيره" style="' + s.inp + 'width:100%;box-sizing:border-box;">' + escHtml(refl[u] || '') + '</textarea>').join('') : '<div style="font-size:12px;opacity:.6;">تظهر الوحدات بعد اعتماد التوزيع</div>') +
       actbar(s, '<button data-d="port-print" style="' + s.main + '">تحميل ملف الإنجاز PDF</button>') + '</div>';
-    body.querySelectorAll('details[data-sec-title]').forEach(d => d.addEventListener('toggle', () => { d.open ? openState.add(d.dataset.secTitle) : openState.delete(d.dataset.secTitle); }));
+    keepOpen(body);
   }
   function printPort() {
     const x = portData(), refl = safeParse(getState(K_REFL), {}), w = getWho();
@@ -3560,9 +3562,9 @@
       h('البيانات الأساسية', tblHtml(['البيان', 'القيمة'], [['الاسم', w.teacher], ['المدرسة', w.school], ['مدير المدرسة', w.principal]].concat(PROF_FIELDS.map(f => [f[1], profVal(f[0])])))) +
       PROF_TEXTS.map(t => h(t[1].replace(' (صياغة مقترحة)', ''), '<div class="box">' + escHtml(profVal(t[0])) + '</div>')).join('') +
       h('الجدول الأسبوعي', timetable()) + portTables(x).map(t => h(t[0], t[1])).join('') +
-      h('شواهد الأداء الوظيفي', tblHtml(['م', 'العنصر', 'الشاهد'], perfRows(x))) +
+      h('فهرس الأداء الوظيفي', tblHtml(['م', 'العنصر', 'ملخص الشواهد'], perfRows(x))) + perfPrint() + extraPrint() +
       h('الخطة العلاجية', planTable('remedial')) + h('خطة نافس', planTable('nafs')) +
-      (evList.length ? h('صور الشواهد', evList.map(e => '<div class="ev"><img src="' + e.img + '"><div>' + escHtml(e.lesson) + (e.el ? ' · ' + PERF[e.el] : '') + '</div></div>').join('')) : '') +
+      (evOf('').length ? h('شواهد عامة', evImgs('')) : '') +
       (Object.values(refl).some(Boolean) ? h('تأملات المعلم', Object.entries(refl).filter(r => r[1]).map(r => '<p><b>' + escHtml(r[0]) + ':</b> ' + escHtml(r[1]) + '</p>').join('')) : ''), { bare: true, kind: 'port' });
   }
 
@@ -3575,17 +3577,19 @@
     if (typing(body)) return;
     const s = ui();
     body.innerHTML = '<div style="max-width:860px;margin:0 auto;">' + back(s, 'ملف الأداء الوظيفي') + studio(s, 'perf') + whoFields(s) +
-      block(s, 'شواهد العناصر', perfInputs(s), true) + block(s, 'صور الشواهد', evBox(s)) + actbar(s, '<button data-d="perf-print" style="' + s.main + '">تحميل PDF</button>') + '</div>';
+      perfBlocks(s) + extraBlocks(s) + actbar(s, '<button data-d="perf-print" style="' + s.main + '">تحميل PDF</button>') + '</div>';
+    keepOpen(body);
   }
   function printPerf() {
     const rows = perfRows(portData()), m = modelOf('perf'), t = theme('perf');
-    const imgs = (i) => evList.filter(e => e.el === String(i)).map(e => '<div class="ev"><img src="' + e.img + '"><div>' + escHtml(e.lesson) + '</div></div>').join('');
+    const imgs = (i) => evPerf(i).map(e => '<div class="ev"><img src="' + e.img + '"><div>' + escHtml(e.lesson) + '</div></div>').join('');
     let body;
     if (m === 'cards') body = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' + rows.map(r => '<div style="border-radius:10px;border-top:6px solid ' + t.c1 + ';background:' + soft(t.c2, .1) + ';padding:8px 12px;min-height:80px;break-inside:avoid;"><b style="color:' + t.c1 + '">' + r[0] + '. ' + r[1] + '</b><div style="margin-top:6px;line-height:1.8;">' + escHtml(r[2]) + '</div></div>').join('') + '</div>';
     else if (m === 'pages') body = rows.map((r, i) => '<div style="' + (i ? 'break-before:page;' : '') + '"><h2>' + r[0] + '. ' + r[1] + '</h2><div class="box" style="min-height:90px;">' + escHtml(r[2]) + '</div>' + imgs(i) + '</div>').join('');
     else if (m === 'check') body = tblHtml(['م', 'العنصر', 'متوفر', 'الشاهد', 'ملاحظات المقيّم'], rows.map(r => [r[0], r[1], r[2] ? '☑' : '☐', r[2], '']));
     else body = tblHtml(['م', 'العنصر', 'الشاهد'], rows);
     if (m !== 'pages' && evList.some(e => e.el)) body += '<h2>صور الشواهد</h2>' + rows.map((r, i) => imgs(i)).join('');
+    body += extraPrint();
     printDoc('ملف الأداء الوظيفي', coverHtml('ملف الأداء الوظيفي') + body, { bare: true, kind: 'perf', model: 'frame' });
   }
 
@@ -3977,31 +3981,339 @@
   }
   const examPrint = (key) => ensureDetails().then(ok => { if (ok) printExam(key); });
 
-  // ---------- الخطط ----------
-  function renderPlanTab(body, k) {
-    if (typing(body)) return;
-    const s = ui(), v = prof()['plan_' + k];
-    body.innerHTML = '<div style="max-width:860px;margin:0 auto;">' + back(s, PLANS[k][0]) + studio(s, 'plan') +
-      '<div style="font-size:12px;margin-bottom:6px;">كل سطر: المهارة | الإجراء | المدة | قياس الأثر</div>' +
-      '<textarea data-d="prof" data-k="plan_' + k + '" rows="8" style="' + s.inp + 'width:100%;box-sizing:border-box;line-height:1.9;">' + escHtml(v === undefined ? PLANS[k][1] : v) + '</textarea>' +
-      '<div style="margin:10px 0;">' + planTable(k) + '</div>' + whoFields(s) + actbar(s, '<button data-d="plan-print" data-k="' + k + '" style="' + s.main + '">تحميل PDF</button>') + '</div>';
+  // ---------- v14: مؤشرات الأداء الوظيفي وشواهدها ومرفقاتها ----------
+  const INDICATORS = [
+    ['الانضباط في الحضور والدوام', 'أداء الحصص والمناوبة والإشراف', 'الالتزام بالأنظمة وإنجاز المهام في وقتها'],
+    ['المشاركة في مجتمعات التعلم المهنية', 'تبادل الزيارات الصفية', 'حضور البرامج التطويرية ونقل أثرها'],
+    ['التواصل مع أولياء الأمور', 'إطلاعهم على مستوى أبنائهم', 'إشراكهم في دعم التعلم'],
+    ['توظيف استراتيجيات متنوعة', 'مراعاة الفروق الفردية', 'تعزيز دافعية الطلاب ومشاركتهم'],
+    ['تشخيص مستوى الطلاب', 'الخطط العلاجية للمتعثرين', 'البرامج الإثرائية للمتفوقين'],
+    ['توزيع المنهج وفق الخطة', 'إعداد الدروس وأهدافها', 'إعداد الواجبات والأنشطة'],
+    ['استخدام المنصات والتقنية', 'إنتاج وسائل تعليمية', 'توظيف المحتوى الرقمي'],
+    ['تهيئة بيئة آمنة وجاذبة', 'مراعاة حاجات الطلاب', 'تحفيز الطلاب'],
+    ['ضبط الصف بأساليب تربوية', 'إدارة وقت الحصة', 'متابعة حضور الطلاب وسلوكهم'],
+    ['تحليل نتائج الاختبارات', 'تحديد نقاط القوة والضعف', 'بناء إجراءات على النتائج'],
+    ['تنويع أدوات التقويم', 'التغذية الراجعة', 'ملفات أعمال الطلاب']
+  ];
+  const EXTRAS = [['courses', 'الدورات التدريبية', 'عدد الساعات والجهة والتاريخ'], ['programs', 'البرامج والمشاركات', 'دوري فيها وأثرها'], ['initiatives', 'المبادرات', 'الهدف والفئة المستهدفة والأثر'], ['thanks', 'شهادات الشكر والتكريم', 'الجهة والتاريخ']];
+  const itemsOf = (k) => prof()['items_' + k] || [];
+  const evOf = (el) => evList.filter(e => e.el === el);
+  const evPerf = (i) => evList.filter(e => e.el === String(i) || String(e.el).startsWith(i + '-'));
+  const evThumbs = (el) => '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">' + evOf(el).map(e => '<div style="width:92px;text-align:center;font-size:10px;"><img src="' + e.img + '" style="width:92px;height:66px;object-fit:cover;border-radius:6px;border:1px solid #cbd5e1;"><div style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">' + escHtml(e.lesson) + '</div><button type="button" data-d="ev-del" data-id="' + e.id + '" style="border:0;background:none;color:#d92d20;cursor:pointer;font-size:11px;">حذف</button></div>').join('') + '</div>';
+  const attachBtn = (s, el) => '<label style="' + s.btn + 'white-space:nowrap;cursor:pointer;">📎 إرفاق صور أو PDF<input data-v="ev-file" data-el="' + el + '" type="file" accept="image/*,application/pdf" multiple style="display:none;"></label>';
+  const indRow = (s, el, label, key) => '<div style="margin:8px 0;padding-inline-start:8px;border-inline-start:3px solid ' + s.p.borderSoft + ';"><div style="font-size:12px;font-weight:700;margin-bottom:3px;">' + label + '</div><div style="display:flex;gap:6px;flex-wrap:wrap;"><input data-d="prof" data-k="' + key + '" placeholder="صف شاهدك" value="' + escHtml(prof()[key] || '') + '" style="' + s.inp + 'flex:1 1 220px;">' + attachBtn(s, el) + '</div>' + evThumbs(el) + '</div>';
+  const perfBlocks = (s) => perfRows(portData()).map((r, i) => {
+    const t = (i + 1) + '. ' + PERF[i], n = evPerf(i).length + INDICATORS[i].filter((x, j) => prof()['ind_' + i + '_' + j]).length;
+    return block(s, t + (n ? ' <span style="font-size:11px;color:#15803d;">(' + n + ' شاهد)</span>' : ''),
+      (r[2] ? '<div style="font-size:11.5px;color:' + s.p.muted + ';">' + escHtml(r[2]) + '</div>' : '') + INDICATORS[i].map((x, j) => indRow(s, i + '-' + j, x, 'ind_' + i + '_' + j)).join('') + indRow(s, String(i), 'شاهد عام للعنصر', 'perf_' + i), openState.has(t)).replace('<details', '<details data-sec-title="' + escHtml(t) + '"');
+  }).join('');
+  const extraBlocks = (s) => EXTRAS.map(x => {
+    const list = itemsOf(x[0]);
+    return block(s, x[1] + ' (اختياري)' + (list.length ? ' — ' + list.length : ''),
+      list.map(id => '<div style="margin-bottom:10px;border-bottom:1px solid ' + s.p.borderSoft + ';padding-bottom:8px;"><div style="display:flex;gap:6px;flex-wrap:wrap;"><input data-d="prof" data-k="it_' + id + '_t" placeholder="العنوان" value="' + escHtml(prof()['it_' + id + '_t'] || '') + '" style="' + s.inp + 'flex:1 1 180px;"><input data-d="prof" data-k="it_' + id + '_d" placeholder="' + x[2] + '" value="' + escHtml(prof()['it_' + id + '_d'] || '') + '" style="' + s.inp + 'flex:2 1 240px;">' + attachBtn(s, 'it-' + id) + '<button type="button" data-v="item-del" data-k="' + x[0] + '" data-id="' + id + '" style="' + s.btn + 'color:#d92d20;">حذف</button></div>' + evThumbs('it-' + id) + '</div>').join('') +
+      '<button type="button" data-v="item-add" data-k="' + x[0] + '" style="' + s.btn + '">＋ إضافة</button>', openState.has(x[1])).replace('<details', '<details data-sec-title="' + escHtml(x[1]) + '"');
+  }).join('');
+  const keepOpen = (body) => body.querySelectorAll('details[data-sec-title]').forEach(d => d.addEventListener('toggle', () => { d.open ? openState.add(d.dataset.secTitle) : openState.delete(d.dataset.secTitle); }));
+  const evImgs = (el) => evOf(el).map(e => '<div class="ev"><img src="' + e.img + '"><div>' + escHtml(e.lesson) + '</div></div>').join('');
+  const perfPrint = () => perfRows(portData()).map((r, i) => '<h2>' + (i + 1) + '. ' + PERF[i] + '</h2>' + (r[2] ? '<p>' + escHtml(r[2]) + '</p>' : '') + tblHtml(['المؤشر', 'الشاهد', 'المرفقات'], INDICATORS[i].map((x, j) => [x, prof()['ind_' + i + '_' + j] || '', evOf(i + '-' + j).length ? String(evOf(i + '-' + j).length) : ''])) + INDICATORS[i].map((x, j) => evImgs(i + '-' + j)).join('') + evImgs(String(i))).join('');
+  const extraPrint = () => EXTRAS.map(x => itemsOf(x[0]).length ? '<h2>' + x[1] + '</h2>' + tblHtml(['العنوان', 'التفاصيل'], itemsOf(x[0]).map(id => [prof()['it_' + id + '_t'] || '', prof()['it_' + id + '_d'] || ''])) + itemsOf(x[0]).map(id => evImgs('it-' + id)).join('') : '').join('');
+  async function pdfPages(file) {
+    await lib(CDN + 'pdfjs-dist@3.11.174/build/pdf.min.js');
+    await lib(CDN + 'pdfjs-dist@3.11.174/build/pdf.worker.min.js');
+    const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), useSystemFonts: false }).promise, out = [];
+    for (let n = 1; n <= Math.min(pdf.numPages, 6); n++) {
+      const page = await pdf.getPage(n), base = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: 1100 / Math.max(base.width, base.height) }), c = document.createElement('canvas');
+      c.width = vp.width; c.height = vp.height;
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: g, viewport: vp }).promise;
+      out.push({ img: c.toDataURL('image/jpeg', 0.82), name: file.name + ' — ص' + n });
+    }
+    if (pdf.numPages > 6) showToast('أُرفقت أول 6 صفحات من ' + file.name, 'warn');
+    return out;
   }
+  async function addEvidence(files, el) {
+    let n = 0;
+    for (const file of files) {
+      try {
+        const list = /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name) ? await pdfPages(file) : [{ img: await shrink(file), name: file.name.replace(/\.\w+$/, '') }];
+        for (const x of list) await evStore('readwrite', st => st.put({ id: Date.now() + '-' + (n++), owner: getState(K_OWNER) || '', lesson: x.name, el, img: x.img }));
+      } catch (e) { showToast('تعذّر إرفاق ' + file.name, 'error'); }
+    }
+    await loadEv(); redraw();
+    if (n) showToast('تم الإرفاق', 'success');
+  }
+  document.addEventListener('change', (e) => { const el = e.target.closest && e.target.closest('#td-app input[data-v="ev-file"]'); if (el && el.files && el.files.length) addEvidence(Array.from(el.files), el.dataset.el); });
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest && e.target.closest('#td-app button[data-v^="item-"]'); if (!el) return;
+    const v = prof(), key = 'items_' + el.dataset.k;
+    v[key] = el.dataset.v === 'item-add' ? (v[key] || []).concat(String(Date.now())) : (v[key] || []).filter(x => x !== el.dataset.id);
+    setState(K_PROF, JSON.stringify(v));
+    openState.add((EXTRAS.find(x => x[0] === el.dataset.k) || [])[1]);
+    redraw();
+  });
+
+  // ---------- v14: بنك المهارات (محتوى معدّ مسبقًا، والتمارين تُولَّد آليًا) ----------
+  const rnd = (seed) => { let a = seed >>> 0 || 1; return (lo, hi) => { a = (a * 1664525 + 1013904223) >>> 0; return lo + Math.floor(a / 4294967296 * (hi - lo + 1)); }; };
+  const gcd = (a, b) => b ? gcd(b, a % b) : Math.abs(a);
+  const M = (t) => '<span dir="ltr" style="unicode-bidi:isolate;white-space:nowrap;">' + t + '</span>';
+  const fr = (n, d) => '<span style="display:inline-block;vertical-align:middle;text-align:center;margin:0 3px;line-height:1.25;"><span style="display:block;border-bottom:1.5px solid;padding:0 4px;">' + n + '</span><span style="display:block;padding:0 4px;">' + d + '</span></span>';
+  const red = (n, d) => { const g = gcd(n, d) || 1; n /= g; d /= g; if (d < 0) { n = -n; d = -d; } return d === 1 ? M(n) : M(fr(n, d)); };
+  const sg = (n) => n < 0 ? '(−' + (-n) + ')' : String(n);
+  const nm = (n) => n < 0 ? '−' + (-n) : String(n);
+  const pm = (n) => n < 0 ? ' − ' + (-n) : ' + ' + n;
+  // [المعرف، المادة، المراحل (1 ابتدائي 2 متوسط 3 ثانوي)، صفوف نافس، الاسم، الخطأ الشائع، الشرح، من الواقع، أمثلة محلولة، مولّد تمرين أو أسئلة]
+  const SK = (id, s, st, nafs, n, why, x, real, ex, q) => ({ id, s, st, nafs, n, why, x, real, ex, q });
+  const BANK = [
+    SK('addsub', 'math', [1], [3], 'الجمع والطرح بإعادة التجميع', 'ينسى الطالب الاستلاف أو الحمل بين المنازل.', ['رتّب الأعداد رأسيًا: الآحاد تحت الآحاد، والعشرات تحت العشرات.', 'ابدأ بالآحاد. في الجمع: إن بلغ الناتج 10 فأكثر احمل 1 للعشرات.', 'في الطرح: إن كان العدد العلوي أصغر فاستلف 10 من المنزلة التي على يساره.'], ['مع سالم 75 ريالًا ودفع 38 ريالًا، كم بقي؟', 'في المكتبة 246 كتابًا أُضيف إليها 189، كم صارت؟'], [['47 + 38', 'الآحاد 7+8=15 نكتب 5 ونحمل 1، العشرات 4+3+1=8، الناتج 85.'], ['63 − 27', 'نستلف: 13−7=6، ثم 5−2=3، الناتج 36.']], (r) => { if (r(0, 1)) { const a = r(125, 489), b = r(125, 489); return [M(a + ' + ' + b), M(a + b)]; } const a = r(400, 900), b = r(125, 399); return [M(a + ' − ' + b), M(a - b)]; }),
+    SK('times', 'math', [1], [3], 'حقائق الضرب وعلاقته بالقسمة', 'يحفظ الحقائق دون فهم أنها جمع متكرر، ويخلط بينها.', ['الضرب جمع متكرر: 4 × 3 تعني أربع مجموعات في كل منها 3.', 'القسمة عكس الضرب: إن كان 4 × 3 = 12 فإن 12 ÷ 3 = 4.', 'استعمل الإبدال: 7 × 8 = 8 × 7.'], ['6 صناديق في كل صندوق 8 أقلام.', 'توزيع 35 تمرة على 5 أطفال بالتساوي.'], [['6 × 7', '6 × 7 = 6 × 5 + 6 × 2 = 30 + 12 = 42.'], ['56 ÷ 8', 'ما العدد الذي إذا ضُرب في 8 أعطى 56؟ إنه 7.']], (r) => { const a = r(3, 9), b = r(3, 9); return r(0, 1) ? [M(a + ' × ' + b), M(a * b)] : [M(a * b + ' ÷ ' + a), M(b)]; }),
+    SK('fracpart', 'math', [1], [3], 'الكسر جزء من كل', 'يعدّ الأجزاء دون التأكد أنها متساوية، أو يعكس البسط والمقام.', ['المقام: عدد الأجزاء المتساوية كلها.', 'البسط: عدد الأجزاء المأخوذة.', 'لا يكون كسرًا من الكل إلا إذا كانت الأجزاء متساوية.'], ['بيتزا من 8 قطع أكل أحمد 3 منها.', 'صف فيه 20 طالبًا، 7 منهم يلبسون نظارة.'], [['قطعة شوكولاتة من 6 أجزاء أُكل جزآن', 'المأكول ' + fr(2, 6) + ' والباقي ' + fr(4, 6) + '.']], (r) => { const d = r(5, 12), n = r(1, d - 1); return ['شكل من ' + d + ' أجزاء متساوية، ظُلّل منها ' + n + '. اكتب كسر الجزء غير المظلل.', M(fr(d - n, d))]; }),
+    SK('lcd', 'math', [1, 2], [6], 'توحيد المقامات وجمع الكسور وطرحها', 'يجمع البسط مع البسط والمقام مع المقام.', ['لا نجمع الكسور إلا إذا كانت أجزاؤها من الحجم نفسه (المقام نفسه).', 'أوجد المضاعف المشترك الأصغر للمقامين.', 'حوّل كل كسر إلى كسر مكافئ: اضرب البسط والمقام في العدد نفسه.', 'اجمع البسطين فقط، ثم اختصر.'], ['شرب خالد ' + fr(1, 2) + ' لتر صباحًا و' + fr(1, 3) + ' لتر مساءً.', 'قطع عامل ' + fr(3, 4) + ' متر من خشبة طولها مترٌ، كم بقي؟', 'وصفة تحتاج ' + fr(2, 3) + ' كوب دقيق و' + fr(1, 4) + ' كوب سكر، كم كوبًا معًا؟'], [[fr(1, 2) + ' + ' + fr(1, 3), M(fr(3, 6) + ' + ' + fr(2, 6) + ' = ' + fr(5, 6))], [fr(5, 6) + ' − ' + fr(1, 4), M(fr(10, 12) + ' − ' + fr(3, 12) + ' = ' + fr(7, 12))]], (r) => { const ds = [2, 3, 4, 5, 6, 8, 10, 12]; let b = ds[r(0, 7)], d = ds[r(0, 7)]; if (b === d) d = b === 12 ? 8 : b * 2 > 12 ? 3 : b * 2; const a = r(1, b - 1), c = r(1, d - 1), l = b * d / gcd(b, d), x = a * l / b, y = c * l / d, minus = r(0, 1) && x > y; return [M(fr(a, b) + (minus ? ' − ' : ' + ') + fr(c, d)), red(minus ? x - y : x + y, l)]; }),
+    SK('percent', 'math', [1, 2], [6, 9], 'النسبة المئوية', 'يخلط بين النسبة والمقدار، أو ينسى القسمة على 100.', ['النسبة المئوية كسر مقامه 100.', 'لإيجاد ٪ من عدد: اضرب العدد في النسبة ثم اقسم على 100.', 'طريقة ذهنية: 10٪ تعني العُشر، ومنها 5٪ و20٪.'], ['خصم 25٪ على حقيبة سعرها 120 ريالًا.', 'ضريبة القيمة المضافة 15٪ على فاتورة 200 ريال.'], [['25٪ من 120', M('25 × 120 ÷ 100 = 30')], ['كم النسبة: 18 من 24؟', M(fr(18, 24) + ' = ' + fr(3, 4) + ' = 75%')]], (r) => { const p = [5, 10, 15, 20, 25, 40, 50, 75][r(0, 7)], n = r(2, 30) * 20; return [p + '٪ من ' + n, M(p * n / 100)]; }),
+    SK('order', 'math', [1, 2], [6], 'ترتيب العمليات', 'ينفذ العمليات من اليمين أو اليسار دون مراعاة الأولوية.', ['الأقواس أولًا.', 'ثم الأسس.', 'ثم الضرب والقسمة من اليسار إلى اليمين.', 'ثم الجمع والطرح من اليسار إلى اليمين.'], ['ثمن 3 دفاتر بأربعة ريالات للدفتر وقلم بريالين: 3 × 4 + 2.'], [['5 + 3 × 4', 'الضرب أولًا: 5 + 12 = 17.'], ['(6 + 2) × 3 − 4', '8 × 3 − 4 = 20.']], (r) => { const a = r(2, 9), b = r(2, 9), c = r(2, 9), d = r(1, 9); return r(0, 1) ? [M(a + ' + ' + b + ' × ' + c + ' − ' + d), M(nm(a + b * c - d))] : [M('(' + a + ' + ' + b + ') × ' + c + ' − ' + d), M((a + b) * c - d)]; }),
+    SK('mean', 'math', [1, 2], [6], 'المتوسط الحسابي والوسيط', 'ينسى ترتيب البيانات قبل إيجاد الوسيط.', ['المتوسط: مجموع القيم ÷ عددها.', 'الوسيط: القيمة الوسطى بعد الترتيب.'], ['متوسط درجاتك في خمسة اختبارات قصيرة.'], [['4 ، 9 ، 5', 'المتوسط 6، والوسيط 5.']], (r) => { const m = r(6, 20), a = r(1, 5), b = r(1, 5); const l = [m - a, m + b, m, m + a, m - b]; return ['أوجد المتوسط الحسابي: ' + l.join(' ، '), M(m)]; }),
+    SK('intsign', 'math', [2], [], 'جمع الأعداد الصحيحة وطرحها', 'يخلط قواعد الإشارات في الجمع بقواعدها في الضرب.', ['إشارتان متشابهتان: اجمع وخذ الإشارة.', 'إشارتان مختلفتان: اطرح وخذ إشارة الأكبر في قيمته المطلقة.', 'الطرح هو جمع المعكوس: a − b = a + (−b).'], ['درجة الحرارة −3 ثم ارتفعت 8 درجات.', 'رصيد −20 ريالًا (دَين) ثم سُدّد 50.'], [['−7 + 4', 'مختلفتان: 7−4=3 وإشارة الأكبر سالبة: −3.'], ['5 − (−2)', '5 + 2 = 7.']], (r) => { const a = r(-15, 15) || -4, b = r(-15, 15) || 6; return r(0, 1) ? [M(nm(a) + ' + ' + sg(b)), M(nm(a + b))] : [M(nm(a) + ' − ' + sg(b)), M(nm(a - b))]; }),
+    SK('lineq', 'math', [2, 3], [9], 'حل المعادلات الخطية', 'ينقل الحد إلى الطرف الآخر دون عكس العملية.', ['المعادلة ميزان: ما تفعله بطرف افعله بالآخر.', 'تخلّص أولًا من الحد الثابت ثم من معامل س.', 'تحقق بالتعويض.'], ['أجرة سيارة: 10 ريالات ثابتة و3 لكل كيلومتر، ودفعت 40.'], [['3س + 10 = 40', '3س = 30 ومنها س = 10.']], (r) => { const x = r(-9, 9) || 4, a = r(2, 9), b = r(-20, 20) || 7; return ['حل: ' + M(a + 'x' + pm(b) + ' = ' + nm(a * x + b)), M('x = ' + nm(x))]; }),
+    SK('powers', 'math', [2, 3], [9], 'قوانين الأسس', 'يضرب الأسس عند ضرب القوى بدل جمعها.', ['عند الضرب والأساس واحد نجمع الأسس.', 'عند القسمة نطرح الأسس.', 'قوة القوة: نضرب الأسس.', 'أي عدد غير الصفر أُسّه صفر يساوي 1.'], ['تضاعف عدد الخلايا كل ساعة: بعد 5 ساعات 2⁵.'], [['2³ × 2⁴', '2⁷ = 128.'], ['(3²)³', '3⁶ = 729.']], (r) => { const m = r(3, 9), n = r(2, 6), k = r(0, 2); return k === 0 ? [M('x<sup>' + m + '</sup> · x<sup>' + n + '</sup>'), M('x<sup>' + (m + n) + '</sup>')] : k === 1 ? [M('x<sup>' + (m + n) + '</sup> ÷ x<sup>' + n + '</sup>'), M('x<sup>' + m + '</sup>')] : [M('(x<sup>' + m + '</sup>)<sup>' + n + '</sup>'), M('x<sup>' + (m * n) + '</sup>')]; }),
+    SK('pythag', 'math', [2], [9], 'نظرية فيثاغورس', 'يطبقها على غير القائم، أو يجمع عند طلب أحد ضلعي القائمة.', ['في القائم: مربع الوتر = مجموع مربعي الضلعين.', 'لإيجاد أحد الضلعين نطرح من مربع الوتر.'], ['سلّم طوله 5 م قاعدته تبعد 3 م عن الجدار، ما الارتفاع؟'], [['ضلعان 3 و4', 'الوتر = √(9+16) = 5.']], (r) => { const t = [[3, 4, 5], [5, 12, 13], [8, 15, 17], [7, 24, 25]][r(0, 3)], k = r(1, 3), [a, b, c] = t.map(v => v * k); return r(0, 1) ? ['ضلعا القائمة ' + a + ' و' + b + '، أوجد الوتر.', M(c)] : ['الوتر ' + c + ' وأحد الضلعين ' + a + '، أوجد الآخر.', M(b)]; }),
+    SK('prob', 'math', [2, 3], [9], 'الاحتمال البسيط', 'يقسم على عدد النواتج غير المطلوبة بدل جميع النواتج.', ['الاحتمال = عدد النواتج المطلوبة ÷ عدد النواتج كلها.', 'قيمته بين 0 و1.'], ['سحب كرة من كيس، أو رمي مكعب أرقام.'], [['ظهور عدد زوجي في مكعب', fr(3, 6) + ' = ' + fr(1, 2)]], (r) => { const a = r(2, 8), b = r(2, 8), c = r(1, 6); return ['كيس فيه ' + a + ' كرات حمراء و' + b + ' زرقاء و' + c + ' خضراء. ما احتمال سحب كرة حمراء؟', red(a, a + b + c)]; }),
+    SK('factor', 'math', [2, 3], [], 'تحليل ثلاثية الحدود', 'يخطئ في إشارتي العاملين.', ['في x² + bx + c ابحث عن عددين مجموعهما b وحاصل ضربهما c.', 'إن كان c موجبًا فالعددان متشابها الإشارة، وإلا فمختلفان.'], ['أبعاد حديقة مستطيلة مساحتها x² + 5x + 6.'], [['x² + 5x + 6', '(x + 2)(x + 3)'], ['x² − x − 12', '(x − 4)(x + 3)']], (r) => { const a = r(-9, 9) || 2, b = r(-9, 9) || -3, s = a + b, p = a * b; return ['حلّل: ' + M('x²' + (s ? (s === 1 ? ' + x' : s === -1 ? ' − x' : pm(s) + 'x') : '') + pm(p)), M('(x' + pm(a) + ')(x' + pm(b) + ')')]; }),
+    SK('quad', 'math', [3], [], 'حل المعادلة التربيعية', 'يأخذ جذرًا واحدًا، أو يخطئ في إشارة b.', ['ضع المعادلة على الصورة العامة وتساوي صفرًا.', 'حلّل إن أمكن، وإلا فالقانون العام: x = (−b ± √(b² − 4ac)) / 2a.', 'المميز يحدد عدد الحلول الحقيقية.'], ['زمن وصول كرة مقذوفة إلى الأرض.'], [['x² − 5x + 6 = 0', '(x−2)(x−3)=0 ومنها x = 2 أو 3.']], (r) => { const a = r(-8, 8) || 3, b = r(-8, 8) || -5, s = -(a + b), p = a * b; return ['حل: ' + M('x²' + (s ? (s === 1 ? ' + x' : s === -1 ? ' − x' : pm(s) + 'x') : '') + pm(p) + ' = 0'), M(a === b ? 'x = ' + nm(a) : 'x = ' + nm(a) + ' , x = ' + nm(b))]; }),
+    SK('trig', 'math', [3], [], 'قيم النسب المثلثية للزوايا الخاصة وزاوية المرجع', 'يحفظ القيمة ويخطئ في إشارتها حسب الربع.', ['حدد الربع الذي تقع فيه الزاوية.', 'أوجد زاوية المرجع (بين ضلع الانتهاء ومحور السينات).', 'خذ القيمة من المثلث 30-60-90 أو 45-45-90 ثم ضع إشارة الربع.'], ['ارتفاع مقعد في العجلة الدوارة بعد دوران زاوية معينة.'], [['sin 150°', 'الربع الثاني، المرجع 30°، الجيب موجب: ' + fr(1, 2)], ['cos 225°', 'الربع الثالث، المرجع 45°، سالب: −' + fr('√2', 2)]], (r) => { const ref = [30, 45, 60][r(0, 2)], qd = r(1, 4), ang = [ref, 180 - ref, 180 + ref, 360 - ref][qd - 1], f = ['sin', 'cos', 'tan'][r(0, 2)]; const v = { sin: { 30: fr(1, 2), 45: fr('√2', 2), 60: fr('√3', 2) }, cos: { 30: fr('√3', 2), 45: fr('√2', 2), 60: fr(1, 2) }, tan: { 30: fr('√3', 3), 45: '1', 60: '√3' } }[f][ref]; const neg = (f === 'sin' && qd > 2) || (f === 'cos' && (qd === 2 || qd === 3)) || (f === 'tan' && (qd === 2 || qd === 4)); return [M(f + ' ' + ang + '°'), M((neg ? '−' : '') + v)]; }),
+    SK('logs', 'math', [3], [], 'اللوغاريتمات وخصائصها', 'يظن أن لو(س + ص) = لو س + لو ص.', ['log_b(x) = y تعني b^y = x.', 'لوغاريتم الضرب مجموع، والقسمة طرح، والقوة تنزل معاملًا.', 'لا خاصية للوغاريتم المجموع.'], ['مقياس ريختر ومقياس الديسبل لوغاريتميان.'], [['log₂ 32', 'لأن 2⁵ = 32 فالقيمة 5.']], (r) => { const b = r(2, 5), y = r(2, 4); return [M('log<sub>' + b + '</sub> ' + Math.pow(b, y)), M(y)]; }),
+    SK('derive', 'math', [3], [], 'اشتقاق كثيرات الحدود', 'ينسى إنقاص الأس أو يُبقي مشتقة الثابت.', ['مشتقة xⁿ هي n·xⁿ⁻¹.', 'مشتقة الثابت صفر.', 'اشتق كل حد على حدة.'], ['السرعة مشتقة الموقع بالنسبة للزمن.'], [['x³ + 4x − 7', '3x² + 4']], (r) => { const a = r(2, 9), n = r(2, 6), b = r(2, 9), c = r(1, 20); return ['اشتق: ' + M(a + 'x<sup>' + n + '</sup> + ' + b + 'x − ' + c), M(a * n + 'x' + (n - 1 > 1 ? '<sup>' + (n - 1) + '</sup>' : '') + ' + ' + b)]; }),
+    SK('mubtada', 'arabic', [1, 2], [], 'المبتدأ والخبر', 'يظن أن كل اسم في أول الجملة مبتدأ وما بعده خبر.', ['المبتدأ اسم مرفوع نتحدث عنه.', 'الخبر ما يتم معنى الجملة مع المبتدأ، وهو مرفوع.', 'اسأل: عمّن نتحدث؟ (المبتدأ) وماذا قلنا عنه؟ (الخبر).'], ['لوحات المدرسة: «النظافةُ مسؤوليتُنا».'], [['العلمُ نورٌ', 'العلمُ: مبتدأ مرفوع، نورٌ: خبر مرفوع.']], [['حدّد الخبر: السماءُ صافيةٌ', 'صافيةٌ'], ['حدّد المبتدأ: الطالبُ مجتهدٌ', 'الطالبُ'], ['أكمل بخبر مناسب: الصدقُ ...', 'منجاةٌ (أو ما يناسب)'], ['اضبط آخر الكلمتين: البحر هادئ', 'البحرُ هادئٌ'], ['ثنِّ: المعلمُ مخلصٌ', 'المعلمانِ مخلصانِ'], ['اجمع: المهندسُ ماهرٌ', 'المهندسونَ ماهرونَ']]),
+    SK('inna', 'arabic', [1, 2], [], 'إنّ وأخواتها', 'يرفع اسمها وينصب خبرها كأنها كان.', ['تدخل على المبتدأ والخبر فتنصب الأول ويسمى اسمها، وترفع الثاني ويسمى خبرها.', 'أخواتها: أنّ، كأنّ، لكنّ، ليت، لعلّ.'], ['«إنّ الوقتَ ثمينٌ».'], [['الجوُّ لطيفٌ ← إنّ', 'إنّ الجوَّ لطيفٌ.']], [['أدخل إنّ: العلمُ نافعٌ', 'إنّ العلمَ نافعٌ'], ['أدخل لعلّ: الفرجُ قريبٌ', 'لعلّ الفرجَ قريبٌ'], ['أدخل كأنّ: القمرُ مصباحٌ', 'كأنّ القمرَ مصباحٌ'], ['أدخل إنّ: المؤمنونَ متعاونونَ', 'إنّ المؤمنينَ متعاونونَ'], ['ما معنى ليت؟', 'التمني'], ['أدخل ليت: الشبابُ دائمٌ', 'ليت الشبابَ دائمٌ']]),
+    SK('kana', 'arabic', [1, 2], [], 'كان وأخواتها', 'ينصب الاسم ويرفع الخبر.', ['ترفع المبتدأ ويسمى اسمها، وتنصب الخبر ويسمى خبرها.', 'من أخواتها: أصبح، أمسى، صار، ليس، ما زال.'], ['«أصبح الجوُّ معتدلًا».'], [['البابُ مفتوحٌ ← كان', 'كان البابُ مفتوحًا.']], [['أدخل كان: المطرُ غزيرٌ', 'كان المطرُ غزيرًا'], ['أدخل أصبح: الطريقُ آمنٌ', 'أصبح الطريقُ آمنًا'], ['أدخل ليس: الكسلُ محمودٌ', 'ليس الكسلُ محمودًا'], ['أدخل صار: العجينُ خبزٌ', 'صار العجينُ خبزًا'], ['أدخل ما زال: الحارسُ يقظٌ', 'ما زال الحارسُ يقظًا'], ['أدخل أمسى: العاملُ متعبٌ', 'أمسى العاملُ متعبًا']]),
+    SK('taa', 'arabic', [1, 2], [], 'التاء المربوطة والتاء المفتوحة والهاء', 'لا يميز بينها عند الإملاء.', ['قف على الكلمة: إن نطقت هاءً وعند الوصل تاءً فهي مربوطة (ة).', 'إن بقيت تاءً في الوقف والوصل فهي مفتوحة (ت).', 'إن بقيت هاءً في الحالين فهي هاء (ه).'], ['لافتات الشوارع: «مكتبة»، «بيت»، «مياه».'], [['مدرسه / مدرسة', 'الصواب مدرسة لأنها تنطق تاء عند الوصل.']], [['أكمل: زهر..', 'زهرة'], ['أكمل: بن.. (مؤنث ابن)', 'بنت'], ['أكمل: وج..', 'وجه'], ['أكمل: صو..', 'صوت'], ['أكمل: حديق..', 'حديقة'], ['أكمل: الفتيا.. مجتهدا..', 'الفتيات مجتهدات']]),
+    SK('main', 'reading', [1, 2], [3, 6, 9], 'تحديد الفكرة الرئيسة', 'يختار تفصيلًا جزئيًا على أنه الفكرة الرئيسة.', ['اقرأ العنوان والجملة الأولى والأخيرة.', 'اسأل: عمّ يتحدث النص كله؟', 'الفكرة الرئيسة تشمل التفاصيل ولا تكون واحدة منها.'], ['اختصار خبر في عنوان.'], [['النخلة نطعم من تمرها، ونستظل بها، ونصنع من سعفها السلال.', 'الفكرة: فوائد النخلة.']], [['«يحفظ الماء أجسامنا، ويسقي زرعنا، ونتنظف به». ما الفكرة الرئيسة؟', 'أهمية الماء'], ['«ينظم النوم المبكر الذاكرة، ويزيد النشاط، ويقوي المناعة». ما الفكرة؟', 'فوائد النوم المبكر'], ['«يجمع النحل الرحيق، ويبني الخلايا، ويدافع عن بيته متعاونًا». ما الفكرة؟', 'تعاون النحل'], ['«أعاد سعيد استعمال العلب، وفرز الورق، وقلل البلاستيك». ما الفكرة؟', 'حماية البيئة بالتدوير'], ['«تنقل الإبل المسافر، وتحتمل العطش، ويُشرب لبنها». اقترح عنوانًا.', 'منافع الإبل'], ['«قرأ فهد كل يوم صفحتين فزادت مفرداته وتحسن تعبيره». ما الفكرة؟', 'أثر القراءة اليومية']]),
+    SK('infer', 'reading', [1, 2, 3], [3, 6, 9], 'الاستنتاج من النص', 'يبحث عن الإجابة منصوصًا عليها ولا يربط القرائن.', ['ضع خطًا تحت القرائن.', 'اربطها بما تعرف.', 'تأكد أن استنتاجك لا يخالف النص.'], ['نعرف حال الطقس من ملابس الناس.'], [['دخل ماجد يحمل مظلة مبللة.', 'نستنتج أن المطر ينزل.']], [['«أطفأت أمي الأنوار وقدمت الكعكة وعليها سبع شموع». ما المناسبة؟', 'يوم ميلاد طفل عمره سبع سنوات'], ['«ظل ينظر إلى ساعته ويمشي ذهابًا وإيابًا». ما شعوره؟', 'القلق أو الاستعجال'], ['«امتلأت المكتبة بالطلاب يحملون دفاتر المراجعة». متى هذا؟', 'قرب الاختبارات'], ['«لبس معطفه الثقيل وأوقد المدفأة». ما الفصل؟', 'الشتاء'], ['«صفق الجمهور ورُفع العلم وتسلم الكأس». ماذا حدث؟', 'فوز بمسابقة'], ['«ذبلت النباتات وتشققت الأرض». ما السبب المرجح؟', 'قلة الماء']]),
+    SK('vocab', 'reading', [1, 2, 3], [3, 6, 9], 'معنى الكلمة من السياق', 'يتوقف عند الكلمة الجديدة ولا يستعين بما حولها.', ['اقرأ الجملة كاملة.', 'ابحث عن مرادف أو ضد أو مثال قريب.', 'عوّض بالمعنى المقترح وتأكد من استقامة الجملة.'], ['فهم تعليمات جهاز جديد.'], [['كان الطريق وعرًا، تعثر فيه المشاة.', 'وعرًا: صعبًا.']], [['«السماء صافية لا غيم يعكرها». ما معنى يعكرها؟', 'يكدرها'], ['«حاتم جواد لا يرد سائلًا». ما معنى جواد؟', 'كريم'], ['«أسرع الغيث فارتوت الأرض». ما الغيث؟', 'المطر'], ['«لا تتوان؛ أنجز عملك الآن». ما معنى تتوان؟', 'تتأخر وتتكاسل'], ['«بلغ القمة بعد جهد مضنٍ». ما معنى مضنٍ؟', 'متعب شديد'], ['«آثر صديقه على نفسه فأعطاه طعامه». ما معنى آثر؟', 'قدّم وفضّل']]),
+    SK('matter', 'science', [1, 2], [6], 'حالات المادة وتحولاتها', 'يظن أن الغاز بلا كتلة، أو يخلط بين التبخر والتكاثف.', ['الصلب له شكل وحجم ثابتان، والسائل حجمه ثابت، والغاز لا ثبات لشكله ولا حجمه.', 'الانصهار والتجمد، والتبخر والتكاثف عمليات متعاكسة.'], ['قطرات على كأس ماء بارد.'], [['ما الذي يحدث للثلج في الشمس؟', 'ينصهر.']], [['تحول السائل إلى غاز يسمى', 'التبخر'], ['تحول البخار إلى ماء يسمى', 'التكاثف'], ['مادة تأخذ شكل الإناء وحجمها ثابت', 'السائل'], ['تحول الماء إلى جليد', 'التجمد'], ['هل للهواء كتلة؟', 'نعم'], ['ماذا يحدث لحركة الجسيمات عند التسخين؟', 'تزداد']]),
+    SK('chain', 'science', [1, 2], [6], 'السلسلة الغذائية', 'يعكس اتجاه السهم.', ['السهم يشير إلى اتجاه انتقال الطاقة: من المأكول إلى الآكل.', 'تبدأ بمنتج (نبات) ثم مستهلكات ثم محللات.'], ['عشب ← أرنب ← ثعلب.'], [['عشب، صقر، أفعى، فأر', 'عشب ← فأر ← أفعى ← صقر.']], [['من المنتج: قمح، فأر، بومة؟', 'القمح'], ['رتّب: ضفدع، جرادة، عشب', 'عشب ← جرادة ← ضفدع'], ['ماذا تسمى آكلات النبات؟', 'مستهلكات أولية'], ['ما دور الفطريات؟', 'تحليل البقايا'], ['ما مصدر طاقة السلسلة؟', 'الشمس'], ['إن اختفت الأفاعي ماذا يحدث للفئران؟', 'يزداد عددها']]),
+    SK('density', 'science', [2, 3], [9], 'الكثافة', 'يخلط بين الكتلة والكثافة.', ['الكثافة = الكتلة ÷ الحجم.', 'الجسم الأقل كثافة من السائل يطفو فيه.'], ['طفو الزيت فوق الماء.'], [['كتلة 20 جم وحجم 4 سم³', 'الكثافة 5 جم/سم³.']], (r) => { const v = r(2, 25), d = r(2, 12); return ['جسم كتلته ' + v * d + ' جم وحجمه ' + v + ' سم³. ما كثافته؟', d + ' جم/سم³']; }),
+    SK('speed', 'science', [2, 3], [9], 'السرعة المتوسطة', 'يضرب المسافة في الزمن أو يهمل الوحدات.', ['السرعة = المسافة ÷ الزمن.', 'المسافة = السرعة × الزمن.', 'وحّد الوحدات أولًا.'], ['الزمن المتوقع لرحلة بين مدينتين.'], [['120 كم في ساعتين', '60 كم/ساعة.']], (r) => { const t = r(2, 8), v = r(4, 12) * 10; return r(0, 1) ? ['قطعت سيارة ' + v * t + ' كم في ' + t + ' ساعات. ما سرعتها المتوسطة؟', v + ' كم/ساعة'] : ['سيارة سرعتها ' + v + ' كم/ساعة سارت ' + t + ' ساعات. ما المسافة؟', v * t + ' كم']; }),
+    SK('past', 'english', [1, 2, 3], [], 'Past Simple', 'يضيف ed للأفعال الشاذة، أو يبقي الماضي بعد did.', ['للأفعال المنتظمة نضيف ed، والشاذة تُحفظ.', 'في النفي والسؤال: did + المصدر.'], ['حكاية ما فعلته أمس.'], [['I (go) to school yesterday.', 'I went to school yesterday.']], [['She (visit) Taif last week.', 'visited'], ['They (not / play) yesterday.', "didn't play"], ['(you / see) the match?', 'Did you see'], ['He (buy) a new book.', 'bought'], ['We (eat) kabsa.', 'ate'], ['I (study) last night.', 'studied']]),
+    SK('present', 'english', [1, 2, 3], [], 'Present Simple (he / she / it)', 'ينسى s مع المفرد الغائب.', ['مع he, she, it نضيف s أو es للفعل.', 'في النفي: does not + المصدر.'], ['وصف روتينك اليومي.'], [['Ali (play) football.', 'Ali plays football.']], [['Sara (watch) TV.', 'watches'], ['He (not / like) coffee.', "doesn't like"], ['My father (work) in a school.', 'works'], ['It (rain) in winter.', 'rains'], ['(she / speak) English?', 'Does she speak'], ['The bus (go) at 7.', 'goes']])
+  ];
+  const SUBJ = [['math', 'الرياضيات'], ['arabic', 'لغتي / اللغة العربية'], ['science', 'العلوم'], ['english', 'اللغة الإنجليزية'], ['reading', 'القراءة']];
+  // تمارين بلا تكرار
+  const exercises = (sk, n, seed) => {
+    if (Array.isArray(sk.q)) return sk.q.slice(0, n);
+    const r = rnd(seed), out = [], seen = new Set();
+    for (let i = 0; out.length < n && i < n * 30; i++) { const x = sk.q(r); if (!seen.has(x[0])) { seen.add(x[0]); out.push(x); } }
+    return out;
+  };
+  // ---------- v14: الخطط العلاجية وملف نافس ----------
+  const skState = {};
+  const subjKey = () => { const n = subjectName(); return /رياضيات/.test(n) ? 'math' : /لغتي|عربي|كفايات/.test(n) ? 'arabic' : /انجليزي|إنجليزي|English/i.test(n) ? 'english' : /علوم|فيزياء|كيمياء|أحياء/.test(n) ? 'science' : 'math'; };
+  const skCfg = (kind) => {
+    if (!skState[kind]) {
+      const stage = stageName() === 'الثانوية' ? 3 : stageName() === 'الابتدائية' ? 1 : 2;
+      skState[kind] = { s: subjKey(), st: stage, g: stage === 1 ? 6 : 9, plan: 'day', seed: 7, pick: new Set(safeParse(getState(K_PROF), {})['sk_' + kind] || []), show: false };
+      if (kind === 'nafs' && !['math', 'science', 'reading'].includes(skState[kind].s)) skState[kind].s = 'reading';
+    }
+    return skState[kind];
+  };
+  const skList = (kind) => { const c = skCfg(kind); return BANK.filter(k => k.s === c.s && (kind === 'nafs' ? k.nafs.includes(c.g) : k.st.includes(c.st))); };
+  const DAY_PLAN = ['تشخيص قبلي، ثم شرح المفهوم بمحسوسات أو رسم', 'أمثلة من الواقع، ومناقشة الخطأ الشائع', 'أمثلة محلولة، ثم تدريب موجّه مع المعلم', 'تدريب مستقل وتعليم الأقران', 'اختبار بعدي، وتغذية راجعة، وتحديد من يحتاج إعادة'];
+  const WEEK_PLAN = ['تشخيص، وشرح المفهوم، وأمثلة من الواقع', 'أمثلة محلولة وتدريب موجّه', 'تدريب مستقل وتعليم الأقران وألعاب تعليمية', 'اختبار بعدي، ومقارنة بالقبلي، وخطة للمتعثرين'];
+  function skDoc(kind) {
+    const c = skCfg(kind), chosen = BANK.filter(k => c.pick.has(k.id) && skList(kind).includes(k));
+    const custom = String(prof()['skx_' + kind] || '').split('\n').map(s => s.trim()).filter(Boolean);
+    const h = (t) => '<h3 style="margin:12px 0 4px;font-size:14px;">' + t + '</h3>';
+    const ul = (a) => '<ul style="margin:4px 0;padding-inline-start:20px;line-height:2;">' + a.map(x => '<li>' + x + '</li>').join('') + '</ul>';
+    const qs = (l) => '<ol style="margin:4px 0;padding-inline-start:22px;line-height:2.8;">' + l.map(x => '<li>' + x[0] + ' <span style="color:#94a3b8;">..................</span></li>').join('') + '</ol>';
+    const plan = () => { const l = c.plan === 'day' ? DAY_PLAN : WEEK_PLAN; return tblRaw([c.plan === 'day' ? 'الحصة' : 'الأسبوع', 'الإجراء', 'تم'], l.map((x, i) => [String(i + 1), x, '☐'])); };
+    const keys = [];
+    const body = chosen.map((k, i) => {
+      const n = Array.isArray(k.q) ? 6 : 16, all = exercises(k, n, c.seed * 97 + i + 1);
+      const cut = Array.isArray(k.q) ? [2, 2, 2] : [4, 8, 4], pre = all.slice(0, cut[0]), train = all.slice(cut[0], cut[0] + cut[1]), post = all.slice(cut[0] + cut[1]);
+      keys.push([k.n, pre, train, post]);
+      return '<section style="margin-bottom:18px;"><h2>' + (i + 1) + '. ' + k.n + '</h2>' +
+        '<div class="box"><b>الخطأ الشائع:</b> ' + k.why + '</div>' + h('الشرح') + ul(k.x) + h(kind === 'nafs' ? 'مواقف من الواقع' : 'من الواقع') + ul(k.real) +
+        h('أمثلة محلولة') + tblRaw(['المثال', 'الحل'], k.ex) + h('اختبار قبلي') + qs(pre) + h('تدريب') + qs(train) + h('اختبار بعدي') + qs(post) +
+        (kind === 'nafs' ? h('تحدٍّ') + '<div class="box">في مجموعات: اكتبوا سؤالًا من حياتكم على مهارة «' + k.n + '» مع حلّه، ثم تبادلوه مع مجموعة أخرى.</div>' : '') +
+        h(c.plan === 'day' ? 'خطة يومية (5 حصص)' : 'خطة أسبوعية (4 أسابيع)') + plan() + '</section>';
+    }).join('');
+    const mine = custom.map(n => '<section><h2>' + escHtml(n) + '</h2><div class="box" style="min-height:70px;">الخطأ الشائع والأمثلة:</div>' + plan() + '</section>').join('');
+    const answers = keys.length ? '<section style="break-before:page;"><h2>مفتاح الإجابة (للمعلم)</h2>' + keys.map(k => h(k[0]) + [['قبلي', k[1]], ['تدريب', k[2]], ['بعدي', k[3]]].map(p => '<div style="line-height:2.4;"><b>' + p[0] + ':</b> ' + p[1].map((x, j) => (j + 1) + ') ' + x[1]).join(' &nbsp; ') + '</div>').join('')).join('') + '</section>' : '';
+    return chosen.length || custom.length ? body + mine + answers : '';
+  }
+  const tblRaw = (head, rows) => '<table style="width:100%;border-collapse:collapse;font-size:12.5px;"><tr>' + head.map(x => '<th style="border:1px solid #94a3b8;padding:4px 6px;text-align:right;">' + x + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + r.map(x => '<td style="border:1px solid #94a3b8;padding:4px 6px;">' + x + '</td>').join('') + '</tr>').join('') + '</table>';
+  function renderSkills(body, kind) {
+    if (typing(body)) return;
+    const s = ui(), c = skCfg(kind), list = skList(kind);
+    const sel = (k, opts, v) => '<select data-v="sk-' + k + '" data-kind="' + kind + '" style="' + s.inp + '">' + opts.map(o => '<option value="' + o[0] + '"' + (String(o[0]) === String(v) ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>';
+    const doc = c.show ? skDoc(kind) : '';
+    const n = list.filter(k => c.pick.has(k.id)).length;
+    body.innerHTML = '<div style="max-width:860px;margin:0 auto;">' + back(s, PLANS[kind][0]) +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' +
+        sel('s', kind === 'nafs' ? SUBJ.filter(x => ['math', 'science', 'reading'].includes(x[0])) : SUBJ, c.s) +
+        (kind === 'nafs' ? sel('g', [[3, 'الثالث الابتدائي'], [6, 'السادس الابتدائي'], [9, 'الثالث المتوسط']], c.g) : sel('st', [[1, 'الابتدائية'], [2, 'المتوسطة'], [3, 'الثانوية']], c.st)) +
+        sel('plan', [['day', 'خطة يومية'], ['week', 'خطة أسبوعية']], c.plan) + '</div>' +
+      '<div style="font-size:12px;color:' + s.p.muted + ';margin-bottom:6px;">مهارات يكثر فيها الخطأ (مقترحة). اختر ما يحتاجه طلابك:</div>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;">' + (list.map(k => '<label style="' + s.card + 'display:flex;gap:8px;cursor:pointer;margin:0;' + (c.pick.has(k.id) ? 'border-color:' + s.p.brand + ';' : '') + '"><input type="checkbox" data-v="sk-pick" data-kind="' + kind + '" value="' + k.id + '"' + (c.pick.has(k.id) ? ' checked' : '') + '><span><b style="font-size:13px;">' + k.n + '</b><br><span style="font-size:11px;color:' + s.p.muted + ';">' + k.why + '</span></span></label>').join('') || '<div style="font-size:12.5px;">لا توجد مهارات جاهزة لهذا الاختيار. أضف مهارتك أدناه.</div>') + '</div>' +
+      '<details style="' + s.card + 'margin-top:8px;"><summary style="cursor:pointer;font-weight:800;font-size:13px;">مهارة غير موجودة؟</summary><textarea data-d="prof" data-k="skx_' + kind + '" rows="2" placeholder="اسم مهارة في كل سطر" style="' + s.inp + 'width:100%;box-sizing:border-box;margin-top:8px;">' + escHtml(prof()['skx_' + kind] || '') + '</textarea>' +
+        '<button type="button" data-v="sk-prompt" data-kind="' + kind + '" style="' + s.btn + '">نسخ طلب جاهز لمساعد ذكي (مثل Copilot)</button></details>' +
+      actbar(s, '<button type="button" data-v="sk-show" data-kind="' + kind + '" style="' + s.main + '">عرض الملف (' + n + ')</button><button type="button" data-v="sk-new" data-kind="' + kind + '" style="' + s.btn + '">تمارين جديدة</button><button type="button" data-v="sk-print" data-kind="' + kind + '" style="' + s.btn + '">تحميل PDF</button>') +
+      (c.show ? '<div data-sk-doc style="background:#fff;color:#111827;border:1px solid #cbd5e1;border-radius:12px;padding:14px;margin-top:10px;">' + (doc || 'اختر مهارة أولًا.') + '</div>' : '') +
+      block(s, 'جدول المتابعة (اختياري)', '<div style="font-size:12px;margin-bottom:6px;">كل سطر: المهارة | الإجراء | المدة | قياس الأثر</div><textarea data-d="prof" data-k="plan_' + kind + '" rows="5" style="' + s.inp + 'width:100%;box-sizing:border-box;line-height:1.9;">' + escHtml(prof()['plan_' + kind] === undefined ? PLANS[kind][1] : prof()['plan_' + kind]) + '</textarea>' + planTable(kind)) + '</div>';
+  }
+  function skAct(el) {
+    const v = el.dataset.v, kind = el.dataset.kind, c = skCfg(kind), body = document.getElementById('td-body-pane');
+    const save = () => { const p = prof(); p['sk_' + kind] = Array.from(c.pick); setState(K_PROF, JSON.stringify(p)); };
+    if (v === 'sk-s') c.s = el.value;
+    else if (v === 'sk-st') c.st = Number(el.value);
+    else if (v === 'sk-g') c.g = Number(el.value);
+    else if (v === 'sk-plan') c.plan = el.value;
+    else if (v === 'sk-pick') { el.checked ? c.pick.add(el.value) : c.pick.delete(el.value); save(); }
+    else if (v === 'sk-show') c.show = true;
+    else if (v === 'sk-new') { c.seed++; c.show = true; }
+    else if (v === 'sk-print') { const d = skDoc(kind); if (!d) return showToast('اختر مهارة أولًا', 'warn'); return printDoc(PLANS[kind][0], d); }
+    else if (v === 'sk-prompt') {
+      const names = String(prof()['skx_' + kind] || '').split('\n').map(x => x.trim()).filter(Boolean).concat(BANK.filter(k => c.pick.has(k.id)).map(k => k.n));
+      const t = 'أنا معلم ' + (SUBJ.find(x => x[0] === c.s) || [0, ''])[1] + '. أعدّ ' + (kind === 'nafs' ? 'أنشطة إثرائية لاختبارات نافس' : 'خطة علاجية') + ' لمهارة: ' + (names.join('، ') || '...') + '. اذكر الخطأ الشائع، وشرحًا مبسطًا، وأمثلة من الواقع، وأمثلة محلولة، واختبارًا قبليًا، وتدريبًا، واختبارًا بعديًا، ومفتاح الإجابة.';
+      return navigator.clipboard.writeText(t).then(() => showToast('نُسخ الطلب، ألصقه في المساعد الذكي', 'success'), () => window.prompt('انسخ الطلب:', t));
+    }
+    if (document.activeElement) document.activeElement.blur();
+    renderSkills(body, kind);
+    if (v === 'sk-show' || v === 'sk-new') { const d = body.querySelector('[data-sk-doc]'); if (d) d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  }
+
+  // ---------- v14: سجل الطلاب والحضور (محفوظ في هذا الجهاز) ----------
+  const K_REG = 'td_v5_register';
+  const REG_KINDS = [['att', 'الحضور والغياب', ['✓', '✗', 'م']], ['part', 'المشاركة', ['★', '★★', '★★★']], ['hw', 'الواجبات', ['✓', '✗']], ['beh', 'السلوك', ['+', '−']], ['grade', 'الدرجات', null]];
+  const reg = { cls: '', kind: 'att', view: 'week', off: 0 };
+  const regData = () => safeParse(getState(K_REG), {});
+  const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const sunday = (off) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - d.getDay() + off * 7); return d; };
+  const regClasses = () => { const roster = safeParse(getState(K_ROSTER), {}), imported = safeParse(getState('td_v5_classes'), {}); const own = Object.keys(imported); return (own.length ? own.concat(Object.keys(roster)) : Object.keys(roster).concat(liveSlots.map(secKey))).filter((v, i, a) => v && a.indexOf(v) === i); };
+  function regColumns(cls, classes) {
+    const days = [];
+    if (reg.view === 'day') { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + reg.off); days.push(d); }
+    else for (let w = reg.view === 'month' ? -3 : 0; w <= 0; w++) { const s = sunday(reg.off * (reg.view === 'month' ? 4 : 1) + w); for (let i = 0; i < 5; i++) { const d = new Date(s); d.setDate(s.getDate() + i); days.push(d); } }
+    const slots = liveSlots.filter(s => classFor(classes, s) === cls);
+    const saved = (regData()[cls] || {})[reg.kind] || {};
+    return days.reduce((out, d) => {
+      const name = DAY_NAMES[d.getDay()] || '';
+      const periods = slots.filter(s => String(s.dayName).replace(/[أإ]/g, 'ا') === name.replace(/[أإ]/g, 'ا')).map(s => String(s.periodNum || s.periodOrder));
+      const keys = Array.from(new Set(periods.map(p => iso(d) + '#' + p).concat(Object.keys(saved).filter(k => k.startsWith(iso(d) + '#')))));
+      // بلا حصص في الجدول لهذا الفصل: عمود لكل يوم
+      if (!keys.length && (!slots.length || reg.view === 'day')) keys.push(iso(d) + '#');
+      return out.concat(keys.sort().map(k => ({ k, d, name, p: k.split('#')[1] })));
+    }, []);
+  }
+  function absences(cls, student) {
+    const att = (regData()[cls] || {}).att || {}, week = iso(sunday(0)), today = iso(new Date()), month = hijri(new Date(), { month: 'numeric', year: 'numeric' });
+    const out = { today: 0, week: 0, month: 0, all: 0 };
+    Object.entries(att).forEach(([k, v]) => {
+      if (v[student] !== '✗') return;
+      const day = k.split('#')[0], d = new Date(day + 'T12:00:00'), h = hijri(d, { month: 'numeric', year: 'numeric' });
+      out.all++; if (day === today) out.today++; if (iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay())) === week) out.week++; if (h.month === month.month && h.year === month.year) out.month++;
+    });
+    return out;
+  }
+  function regTable(cls, classes, print) {
+    const names = safeParse(getState(K_ROSTER), {})[cls] || [], cols = regColumns(cls, classes), data = (regData()[cls] || {})[reg.kind] || {}, att = reg.kind === 'att';
+    const line = print ? '#475569' : '#cbd5e1', td = 'border:1px solid ' + line + ';padding:2px 4px;text-align:center;font-size:12px;';
+    const head = cols.map(c => { const h = hijri(c.d, { day: 'numeric', month: 'numeric' }); return '<th style="' + td + 'min-width:34px;">' + c.name + '<br><span style="font-weight:400;font-size:10px;">' + h.day + '/' + h.month + (c.p ? ' · ح' + c.p : '') + '</span></th>'; }).join('');
+    const sums = att ? ['غياب اليوم', 'الأسبوع', 'الشهر', 'الكل'] : reg.kind === 'grade' ? ['المجموع'] : ['العدد'];
+    const rows = names.map((n, i) => {
+      const a = att ? absences(cls, n) : null;
+      const vals = cols.map(c => (data[c.k] || {})[n] || '');
+      const total = att ? [a.today, a.week, a.month, a.all] : reg.kind === 'grade' ? [vals.reduce((s, v) => s + (Number(v) || 0), 0)] : [vals.filter(Boolean).length];
+      const cells = cols.map((c, j) => { const v = vals[j], color = v === '✗' || v === '−' ? '#d92d20' : v === 'م' ? '#b45309' : '#15803d';
+        if (print) return '<td style="' + td + 'color:' + color + ';font-weight:800;">' + escHtml(v) + '</td>';
+        return reg.kind === 'grade' ? '<td style="' + td + '"><input data-v="rg-grade" data-k="' + c.k + '" data-i="' + i + '" value="' + escHtml(v) + '" inputmode="decimal" style="width:38px;border:0;text-align:center;font-family:inherit;background:transparent;color:inherit;"></td>'
+          : '<td style="' + td + 'padding:0;"><button type="button" data-v="rg-cell" data-k="' + c.k + '" data-i="' + i + '" style="width:100%;min-width:34px;height:30px;border:0;cursor:pointer;background:' + (v === '✗' ? '#fee2e2' : 'transparent') + ';color:' + color + ';font-weight:800;font-size:14px;">' + escHtml(v) + '</button></td>'; }).join('');
+      const many = att && a.month >= 4;
+      return '<tr' + (many ? ' style="background:#fff1f2;"' : '') + '><td style="' + td + '">' + (i + 1) + '</td><td style="' + td + 'text-align:right;white-space:nowrap;font-weight:700;' + (many ? 'color:#b91c1c;' : '') + '">' + escHtml(n) + '</td>' + cells + total.map(t => '<td style="' + td + 'font-weight:800;">' + t + '</td>').join('') + '</tr>';
+    }).join('');
+    return '<table style="border-collapse:collapse;width:100%;"><tr><th style="' + td + '">م</th><th style="' + td + '">الطالب</th>' + head + sums.map(x => '<th style="' + td + '">' + x + '</th>').join('') + '</tr>' + rows + '</table>';
+  }
+  function openRegister() {
+    let d = document.getElementById('td-reg');
+    if (!d) {
+      d = document.createElement('div'); d.id = 'td-reg'; d.dir = 'rtl';
+      d.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:8px;font-family:Tajawal,Segoe UI,sans-serif;';
+      mountOverlay(d);
+      d.addEventListener('click', regClick);
+      d.addEventListener('change', (e) => {
+        const t = e.target;
+        if (t.dataset.v === 'rg-cls') { reg.cls = t.value; return openRegister(); }
+        if (t.dataset.v === 'rg-grade') regSet(t.dataset.k, Number(t.dataset.i), t.value.trim(), true);
+      });
+    }
+    const p = palette(), classes = regClasses();
+    if (!classes.includes(reg.cls)) reg.cls = classes[0] || '';
+    const names = safeParse(getState(K_ROSTER), {})[reg.cls] || [];
+    const b = (v, t, on, extra) => '<button type="button" data-v="' + v + '" ' + (extra || '') + ' style="border:1px solid ' + p.brand + ';background:' + (on ? p.brand : p.surface) + ';color:' + (on ? '#fff' : p.brandDark) + ';border-radius:8px;padding:6px 10px;font-weight:700;font-size:12px;cursor:pointer;font-family:inherit;">' + t + '</button>';
+    d.innerHTML = '<div style="background:' + p.surface + ';color:' + p.text + ';border-radius:14px;width:100%;max-width:1200px;height:96dvh;display:flex;flex-direction:column;">' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:10px 12px;border-bottom:1px solid ' + p.borderSoft + ';"><b style="color:' + p.brandDark + ';margin-inline-end:auto;">سجل الطلاب والحضور</b>' +
+        '<select data-v="rg-cls" style="padding:6px;border-radius:8px;font-family:inherit;font-weight:700;">' + classes.map(c => '<option' + (c === reg.cls ? ' selected' : '') + '>' + escHtml(c) + '</option>').join('') + '</select>' +
+        b('rg-close', '✕ إغلاق') + '</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 12px;">' + REG_KINDS.map(k => b('rg-kind', k[1], reg.kind === k[0], 'data-x="' + k[0] + '"')).join('') + '<span style="width:10px;"></span>' +
+        [['day', 'يومي'], ['week', 'أسبوعي'], ['month', 'شهري']].map(v => b('rg-view', v[1], reg.view === v[0], 'data-x="' + v[0] + '"')).join('') + b('rg-nav', '→ السابق', false, 'data-x="-1"') + b('rg-nav', 'التالي ←', false, 'data-x="1"') + '</div>' +
+      '<div style="font-size:11.5px;color:' + p.muted + ';padding:0 12px 6px;">' + (reg.kind === 'att' ? 'اضغط الخانة: ✓ حاضر، ✗ غائب، م متأخر. من غاب 4 مرات فأكثر هذا الشهر يظهر بالأحمر.' : reg.kind === 'grade' ? 'اكتب الدرجة في الخانة.' : 'اضغط الخانة للتبديل.') + ' السجل خاص بك في هذا الجهاز ولا يُرسل إلى مدرستي.</div>' +
+      '<div data-scroll style="overflow:auto;flex:1;padding:0 12px;">' + (names.length ? regTable(reg.cls, classes) : '<div style="text-align:center;padding:26px;font-size:13px;">لا توجد أسماء لهذا الفصل بعد.<br><br>' + b('rg-import', '⤓ استيراد الأسماء من مدرستي', true) + '<br><br><textarea data-names rows="6" placeholder="أو الصق الأسماء، اسم في كل سطر" style="width:100%;max-width:420px;font-family:inherit;border:1px solid ' + p.border + ';border-radius:8px;padding:8px;"></textarea><br>' + b('rg-save', 'حفظ الأسماء') + '</div>') + '</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;padding:10px 12px;border-top:1px solid ' + p.borderSoft + ';">' + b('rg-print', 'طباعة / PDF', true) + b('rg-csv', 'Excel') + b('rg-import', '⤓ تحديث الأسماء') + '<span style="margin-inline-end:auto;"></span>' + b('rg-att', 'تقارير الحضور المرصود') + b('rg-platform', 'سجلات مدرستي') + b('rg-book', 'دفتر الدرجات في مدرستي') + '</div></div>';
+  }
+  function regSet(key, i, val, quiet) {
+    const names = safeParse(getState(K_ROSTER), {})[reg.cls] || [], n = names[i]; if (!n) return;
+    const all = regData(), c = all[reg.cls] = all[reg.cls] || {}, k = c[reg.kind] = c[reg.kind] || {}, cell = k[key] = k[key] || {};
+    if (val) cell[n] = val; else delete cell[n];
+    if (!Object.keys(cell).length) delete k[key];
+    setState(K_REG, JSON.stringify(all));
+    const sc = document.querySelector('#td-reg [data-scroll]'), at = sc && [sc.scrollTop, sc.scrollLeft];
+    openRegister();
+    if (at) { const s2 = document.querySelector('#td-reg [data-scroll]'); s2.scrollTop = at[0]; s2.scrollLeft = at[1]; }
+  }
+  async function regClick(e) {
+    const d = document.getElementById('td-reg'), el = e.target.closest('button[data-v]');
+    if (e.target === d) return d.remove();
+    if (!el) return;
+    const v = el.dataset.v, x = el.dataset.x;
+    if (v === 'rg-close') return d.remove();
+    if (v === 'rg-kind') reg.kind = x;
+    else if (v === 'rg-view') { reg.view = x; reg.off = 0; }
+    else if (v === 'rg-nav') reg.off += Number(x);
+    else if (v === 'rg-cell') {
+      const marks = REG_KINDS.find(k => k[0] === reg.kind)[2], n = (safeParse(getState(K_ROSTER), {})[reg.cls] || [])[Number(el.dataset.i)];
+      const cur = ((((regData()[reg.cls] || {})[reg.kind] || {})[el.dataset.k]) || {})[n] || '';
+      return regSet(el.dataset.k, Number(el.dataset.i), marks[marks.indexOf(cur) + 1] || '');
+    }
+    else if (v === 'rg-save') { const list = d.querySelector('[data-names]').value.split('\n').map(s => s.trim()).filter(Boolean); const roster = safeParse(getState(K_ROSTER), {}); roster[reg.cls || 'فصلي'] = list; reg.cls = reg.cls || 'فصلي'; setState(K_ROSTER, JSON.stringify(roster)); }
+    else if (v === 'rg-import') { showToast('أقرأ طلابك من مدرستي…'); const r = await importStudents(); showToast(Object.keys(r.byClass).length ? 'تم استيراد الأسماء' : (r.why || 'افتح «قائمة الطلاب» مرة واحدة'), Object.keys(r.byClass).length ? 'success' : 'warn'); }
+    else if (v === 'rg-att') { d.remove(); return attReports(); }
+    else if (v === 'rg-platform') { d.remove(); return studentReports(); }
+    else if (v === 'rg-book') { location.href = '/Gradebook'; return; }
+    else {
+      const title = 'سجل ' + REG_KINDS.find(k => k[0] === reg.kind)[1] + ' - ' + reg.cls.replace(' / ', ' ');
+      const classes = regClasses();
+      if (v === 'rg-print') return printDoc(title, regTable(reg.cls, classes, true), { landscape: reg.view !== 'day' });
+      const t = document.createElement('div'); t.innerHTML = regTable(reg.cls, classes, true);
+      const cell = (s) => '"' + String(s).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""') + '"';
+      const csv = Array.from(t.querySelectorAll('tr')).map(tr => Array.from(tr.children).map(c => cell(c.innerHTML.replace(/<br>/g, ' ').replace(/<[^>]+>/g, ''))).join(',')).join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' })); a.download = title + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+      return;
+    }
+    if (document.getElementById('td-reg')) openRegister();
+  }
+  document.addEventListener('change', (e) => { const el = e.target.closest && e.target.closest('#td-app [data-v^="sk-"]'); if (el) skAct(el); });
+  document.addEventListener('click', (e) => { const el = e.target.closest && e.target.closest('#td-app button[data-v^="sk-"]'); if (el) skAct(el); });
 
   // ---------- خدمات أخرى ----------
   const SERVICES = [
     ['dist', '🗓️', 'توزيع المنهج', '#dbeafe'], ['port', '🏅', 'ملف الإنجاز', '#fef3c7'], ['exam', '📝', 'الاختبارات', '#fce7f3'],
     ['sheet', '📄', 'أوراق العمل', '#fef9c3'], ['perf', '⭐', 'الأداء الوظيفي', '#fee2e2'],
-    ['remedial', '🩺', 'الخطط العلاجية', '#dcfce7'], ['nafs', '🎯', 'ملف نافس', '#e0e7ff'], ['rep-att', '✅', 'الحضور والغياب', '#ccfbf1'], ['board', '✏️', 'السبورة الذكية', '#e0f2fe'],
-    ['rep-grade', '📊', 'درجات الطلاب', '#ffedd5'], ['rep-all', '👥', 'سجلات الطلاب', '#f3e8ff']
+    ['remedial', '🩺', 'الخطط العلاجية', '#dcfce7'], ['nafs', '🎯', 'ملف نافس', '#e0e7ff'], ['reg', '✅', 'سجلات الطلاب والحضور', '#ccfbf1'], ['board', '✏️', 'السبورة الذكية', '#e0f2fe']
   ];
   function renderHub(body) {
     body.innerHTML = '<div style="max-width:860px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;">' +
       SERVICES.map(x => '<button data-d="go" data-to="' + x[0] + '" type="button" style="aspect-ratio:1;border:0;border-radius:18px;background:' + x[3] + ';color:#0f2f38;cursor:pointer;font-family:inherit;font-size:14px;font-weight:800;"><div style="font-size:38px;margin-bottom:6px;">' + x[1] + '</div>' + x[2] + '</button>').join('') + '</div>';
   }
   function goService(to) {
-    if (to === 'rep-all') return studentReports();
-    if (to === 'rep-grade') { location.href = '/Gradebook'; return; }
-    if (to === 'rep-att') return attReports();
+    if (to === 'reg') return openRegister();
     if (to === 'board') return openBoard();
     if (to === 'sheet' || (to === 'exam' && examType() === 'ورقة عمل')) { const v = prof(); v.ex_type = to === 'sheet' ? 'ورقة عمل' : 'اختبار فتري'; setState(K_PROF, JSON.stringify(v)); to = 'exam'; }
     activeTab = to; setState(K_TAB, to); redraw();
@@ -4227,10 +4539,18 @@
     const old = root.querySelector('[data-win="' + id + '"]'); if (old) { old.remove(); return null; }
     const w = document.createElement('div'); w.dataset.win = id;
     const wd = Math.min(opt.w || 720, root.clientWidth - 12), ht = Math.min(opt.h || 500, (root.querySelector('[data-stage]').offsetTop + root.querySelector('[data-stage]').offsetHeight) - (root.clientHeight < 760 || opt.h > 650 ? 54 : 62) - 4);
-    w.style.cssText = 'position:absolute;left:' + Math.max(6, (root.clientWidth - wd) / 2 + (opt.dx || 0)) + 'px;top:' + (root.clientHeight < 760 || opt.h > 650 ? 54 : 62) + 'px;width:' + wd + 'px;height:' + ht + 'px;display:flex;flex-direction:column;background:#fff;border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 18px 50px rgba(15,23,42,.3);overflow:hidden;resize:both;min-width:240px;min-height:160px;z-index:' + (++zTop) + ';';
+    w.style.cssText = 'position:absolute;left:' + Math.max(6, (root.clientWidth - wd) / 2 + (opt.dx || 0)) + 'px;top:' + (opt.center ? Math.max(48, (root.clientHeight - ht) / 2) : root.clientHeight < 760 || opt.h > 650 ? 54 : 62) + 'px;width:' + wd + 'px;height:' + ht + 'px;display:flex;flex-direction:column;background:#fff;border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 18px 50px rgba(15,23,42,.3);overflow:hidden;resize:both;min-width:240px;min-height:160px;z-index:' + (++zTop) + ';';
     const hb = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:8px;min-width:30px;height:28px;cursor:pointer;font-family:inherit;font-weight:700;font-size:12px;';
     w.innerHTML = '<div data-grip style="display:flex;gap:6px;align-items:center;padding:6px 10px;background:#f0f9ff;border-bottom:1px solid #e2e8f0;cursor:move;touch-action:none;"><b style="color:#0369a1;margin-inline-end:auto;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escHtml(title) + '</b>' + (opt.link ? '<a href="' + escHtml(opt.link) + '" target="_blank" rel="noopener" style="font-size:11.5px;color:#0369a1;white-space:nowrap;">فتح في نافذة</a>' : '') + '<button type="button" data-max title="تكبير" style="' + hb + '">⛶</button><button type="button" data-x title="إغلاق" style="' + hb + '">✕</button></div><div data-body style="flex:1;overflow:auto;position:relative;"></div>';
     const bd = w.querySelector('[data-body]'); bd.appendChild(body); root.appendChild(w);
+    if (opt.scale) {
+      // المحتوى يكبر ويصغر مع النافذة: من الزاوية أو بزرَي − و ＋
+      const fit = () => { if (w.isConnected) body.style.zoom = Math.max(.4, Math.min(2, Math.min((w.offsetWidth - 4) / (opt.w - 16), (w.offsetHeight - 42) / (opt.h - 50)))); };
+      const step = (k) => { const nw = Math.max(240, Math.min(root.clientWidth - 8, w.offsetWidth * k)), r = nw / w.offsetWidth; w.style.width = nw + 'px'; w.style.height = Math.min(root.clientHeight - 52, w.offsetHeight * r) + 'px'; keep(); fit(); };
+      w.querySelector('[data-max]').insertAdjacentHTML('beforebegin', '<button type="button" data-z="0.83" title="تصغير" style="' + hb + '">−</button><button type="button" data-z="1.2" title="تكبير" style="' + hb + '">＋</button>');
+      w.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => step(Number(b.dataset.z))));
+      new ResizeObserver(fit).observe(w);
+    }
     const keep = () => { if (!w.isConnected) return window.removeEventListener('resize', keep); if (w.offsetWidth > root.clientWidth - 8) w.style.width = (root.clientWidth - 8) + 'px'; w.style.left = Math.max(4, Math.min(w.offsetLeft, root.clientWidth - w.offsetWidth - 4)) + 'px'; };
     window.addEventListener('resize', keep);
     let d = null, saved = null;
@@ -5275,31 +5595,86 @@
     return map;
   }
   setInterval(() => { try { learnStudentPages(); } catch (e) {} }, 3000);
-  const getDoc = async (url) => new DOMParser().parseFromString(await (await fetch(url, { credentials: 'include' })).text(), 'text/html');
-  async function fetchClasses() {
-    const map = Object.assign({}, learnStudentPages());
-    safeParse(getState(K_SCHOOLS), []).forEach(s => { const k = schoolKey(s.u); if (k && !map[k.toLowerCase()]) map[k.toLowerCase()] = location.origin + '/SchoolManagment/Actions/MyStudents?SchoolId=' + k; });
-    const out = {};
-    for (const url of Object.values(map)) {
-      try {
-        const doc = await getDoc(url);
-        doc.querySelectorAll('#SearchClassRoom option').forEach(o => { const name = o.textContent.replace(/\s+/g, ' ').trim(); if (o.value && name) out[name] = url + (url.includes('?') ? '&' : '?') + 'SearchClassRoom=' + encodeURIComponent(o.value); });
-      } catch (e) {}
-    }
-    return out;
+  // يقرأ بطاقات الطلاب في كل الصفحات ويجمعها حسب «اسم الفصل» المكتوب في كل بطاقة
+  function cardsOf(doc) {
+    return Array.from(doc.querySelectorAll('.card')).map(c => {
+      const h = c.querySelector('h5.card-title, h5'), line = Array.from(c.querySelectorAll('h6, li, p, div')).filter(e => /اسم\s*الفصل/.test(e.textContent)).pop();
+      const name = h ? h.textContent.replace(/\s+/g, ' ').trim() : '';
+      const cls = line ? line.textContent.replace(/\s+/g, ' ').replace(/^.*?اسم\s*الفصل\s*:?\s*/, '').replace(/\s*(الايميل|الإيميل|البريد|حالة).*$/, '').trim() : '';
+      return name && cls ? { name, cls } : null;
+    }).filter(Boolean);
   }
-  async function fetchNames(url) {
-    const names = [];
-    for (let page = 1; page <= 15; page++) {
-      const doc = await getDoc(url + '&pageNumber=' + page);
-      const found = Array.from(doc.querySelectorAll('.card h5.card-title')).map(h => h.textContent.replace(/\s+/g, ' ').trim()).filter(n => n && !names.includes(n));
-      if (!found.length) break;
-      names.push(...found);
+  async function readStudents(url) {
+    const byClass = {}, seen = new Set();
+    let why = '';
+    for (let page = 1; page <= 60; page++) {
+      const u = new URL(url, location.href); u.searchParams.delete('SearchClassRoom'); u.searchParams.set('pageNumber', page);
+      const res = await fetch(u.href, { credentials: 'include' });
+      const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+      let added = 0;
+      if (page === 1 && !cardsOf(doc).length && doc.querySelector('select#SearchClassRoom')) return readByFilter(url, doc);
+      cardsOf(doc).forEach(x => { const k = x.cls + '|' + x.name; if (seen.has(k)) return; seen.add(k); added++; (byClass[x.cls] = byClass[x.cls] || []).push(x.name); });
+      if (!added) {
+        if (page === 1) why = /NotPermitted/i.test(res.url) ? 'مدرستي رفضت الطلب: ليس لحسابك الحالي صلاحية على هذه المدرسة' : /login|Auth/i.test(res.url) ? 'انتهت جلسة الدخول' : !res.ok ? 'رد مدرستي ' + res.status : 'فُتحت «' + (doc.title || 'الصفحة').replace('مدرستي | ', '') + '» ولم أجد فيها طلابًا';
+        break;
+      }
       const pages = Array.from(doc.querySelectorAll('.pagination li')).map(l => parseInt(l.textContent, 10)).filter(Boolean);
       if (!pages.some(n => n > page)) break;
     }
-    return names;
+    return { byClass, why };
   }
+  async function readByFilter(url, first) {
+    const byClass = {};
+    const options = Array.from(first.querySelectorAll('select#SearchClassRoom option')).filter(o => o.value && o.value !== '0' && !/اختر|الكل|جميع/.test(o.textContent));
+    for (const o of options) {
+      const names = new Set();
+      for (let page = 1; page <= 20; page++) {
+        const u = new URL(url, location.href); u.searchParams.set('SearchClassRoom', o.value); u.searchParams.set('pageNumber', page);
+        const doc = new DOMParser().parseFromString(await (await fetch(u.href, { credentials: 'include' })).text(), 'text/html');
+        const before = names.size;
+        doc.querySelectorAll('.card h5.card-title').forEach(h => { const n = h.textContent.replace(/\s+/g, ' ').trim(); if (n) names.add(n); });
+        if (names.size === before || !Array.from(doc.querySelectorAll('.pagination li')).some(l => parseInt(l.textContent, 10) > page)) break;
+      }
+      if (names.size) byClass[o.textContent.replace(/\s+/g, ' ').trim()] = Array.from(names);
+    }
+    return { byClass, why: Object.keys(byClass).length ? '' : 'لم أجد طلابًا في فصول هذه المدرسة' };
+  }
+  function saveStudents(byClass) {
+    const imported = safeParse(getState('td_v5_classes'), {}), roster = safeParse(getState(K_ROSTER), {});
+    Object.entries(byClass).forEach(([cls, names]) => { imported[cls] = 1; roster[cls] = names; });
+    setState('td_v5_classes', JSON.stringify(imported)); setState(K_ROSTER, JSON.stringify(roster));
+  }
+  function studentSources() {
+    const map = Object.assign({}, learnStudentPages());
+    safeParse(getState(K_SCHOOLS), []).forEach(s => { const k = schoolKey(s.u); if (k && !map[k.toLowerCase()]) map[k.toLowerCase()] = location.origin + '/SchoolManagment/Actions/MyStudents?SchoolId=' + k; });
+    const list = Object.values(map);
+    if (/\/Actions\/MyStudents/i.test(location.pathname)) list.unshift(location.href);
+    if (!list.length) list.push(location.origin + '/SchoolManagment/Actions/MyStudents');
+    return list;
+  }
+  async function importStudents() {
+    const all = {};
+    let why = '';
+    for (const url of studentSources()) {
+      try { const r = await readStudents(url); Object.assign(all, r.byClass); why = why || r.why; } catch (e) { why = why || 'تعذر الاتصال بمدرستي'; }
+    }
+    if (Object.keys(all).length) saveStudents(all);
+    return { byClass: all, why };
+  }
+  // عند فتح «قائمة الطلاب» نفسها تُحفظ الأسماء تلقائيًا (أضمن طريقة)
+  let harvested = '';
+  async function harvestHere() {
+    if (!/\/Actions\/MyStudents/i.test(location.pathname) || harvested === location.href || !document.querySelector('.card h5.card-title')) return;
+    harvested = location.href;
+    try {
+      const r = await readStudents(location.href);
+      const n = Object.values(r.byClass).reduce((s, a) => s + a.length, 0);
+      if (!n) return;
+      saveStudents(r.byClass);
+      showToast('حُفظت أسماء ' + n + ' طالبًا من ' + Object.keys(r.byClass).length + ' فصل لعجلة الاختيار', 'success');
+    } catch (e) { harvested = ''; }
+  }
+  setInterval(harvestHere, 2000);
   // الفصل المطابق لحصة الجدول: المرحلة ورقم الصف والشعبة
   const classFor = (classes, slot) => {
     if (!slot) return null;
@@ -5316,11 +5691,10 @@
     const ph = slotPhase(), now = ph && ph.k !== 'late' && ph.k !== 'next' ? ph.o.x : null;
     let mine = (now && (classFor(classes, now) || secKey(now))) || classes[0];
     const d = document.createElement('div');
-    d.style.cssText = 'position:absolute;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:10px;z-index:9;';
+    d.style.cssText = 'width:640px;box-sizing:border-box;';
     const bt = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:9px;padding:7px 12px;font-family:inherit;font-weight:700;font-size:12.5px;cursor:pointer;';
-    d.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:14px;padding:14px;width:100%;max-width:640px;max-height:96%;overflow:auto;display:flex;flex-wrap:wrap;gap:14px;justify-content:center;">' +
+    d.innerHTML = '<div style="color:#1f2937;padding:14px;display:flex;flex-wrap:wrap;gap:14px;justify-content:center;">' +
       '<div style="flex:1 1 240px;min-width:0;display:flex;flex-direction:column;gap:6px;">' +
-        '<b style="color:#0369a1;">عجلة الاختيار</b>' +
         '<select data-wc style="padding:8px;border-radius:8px;font-family:inherit;font-weight:700;">' + '' + '</select>' +
         '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><button type="button" data-w="import" style="' + bt + 'border-color:#0284c7;color:#0369a1;">⤓ استيراد الأسماء من مدرستي</button><span data-state style="font-size:12px;color:#64748b;"></span></div>' +
         '<div data-list style="overflow:auto;max-height:230px;border:1px solid #e2e8f0;border-radius:8px;padding:4px 8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 10px;"></div>' +
@@ -5329,10 +5703,11 @@
         '<label style="font-size:12.5px;"><input type="checkbox" data-once> استبعاد الفائز من الدورة التالية</label>' +
       '</div>' +
       '<div style="flex:none;text-align:center;"><div style="position:relative;width:270px;margin:auto;"><div style="position:absolute;top:-4px;left:123px;border:12px solid transparent;border-top:18px solid #d92d20;z-index:1;"></div><canvas width="540" height="540" style="width:270px;height:270px;"></canvas></div>' +
-        '<div data-win style="font-size:21px;font-weight:800;color:#0369a1;min-height:34px;"></div>' +
+        '<div data-winner style="font-size:21px;font-weight:800;color:#0369a1;min-height:34px;"></div>' +
         '<button type="button" data-w="spin" style="background:#0284c7;color:#fff;border:0;border-radius:9px;padding:9px 30px;font-family:inherit;font-weight:800;cursor:pointer;">أدِر العجلة</button> <button type="button" data-w="x" style="' + bt + '">إغلاق</button></div></div>';
-    root.appendChild(d);
-    const q = (s) => d.querySelector(s), cv = q('canvas'), g = cv.getContext('2d'), win = q('[data-win]'), sc = q('[data-wc]'), list = q('[data-list]'), ta = q('[data-wn]');
+    const box = panel(root, 'wheel', 'عجلة الاختيار', d, { w: 660, h: 560, center: true, scale: true });
+    if (!box) return;
+    const q = (s) => d.querySelector(s), cv = q('canvas'), g = cv.getContext('2d'), win = q('[data-winner]'), sc = q('[data-wc]'), list = q('[data-list]'), ta = q('[data-wn]');
     let angle = 0, busy = false, names = [], out = new Set(), won = null;
     const inside = () => names.filter(n => !out.has(n));
     const draw = () => {
@@ -5355,40 +5730,34 @@
     };
     const options = () => { sc.innerHTML = (classes.length ? classes : ['فصلي']).map(c => '<option' + (c === mine ? ' selected' : '') + '>' + escHtml(c) + '</option>').join(''); };
     const status = (t) => { q('[data-state]').textContent = t; };
-    // force: تحديث قائمة الفصول والأسماء من مدرستي
-    const importNames = async (force) => {
-      const b = q('[data-w="import"]'); if (b.disabled) return;
-      b.disabled = true;
-      try {
-        if (force || !Object.keys(imported).length) {
-          status('أقرأ فصولك من مدرستي…');
-          const got = await fetchClasses();
-          if (!d.isConnected) return;
-          if (!Object.keys(got).length) { status('لم أصل إلى «قائمة الطلاب». افتح صفحة المدرسة كمعلم مرة واحدة ثم أعد المحاولة.'); return; }
-          Object.assign(imported, got); setState('td_v5_classes', JSON.stringify(imported));
-          classes = listNow(); mine = (now && classFor(classes, now)) || (imported[sc.value] ? sc.value : Object.keys(got)[0]); options();
-        }
-        const cls = sc.value;
-        if (imported[cls] && (force || !roster[cls])) {
-          status('أستورد أسماء «' + cls + '»…');
-          const got = await fetchNames(imported[cls]);
-          if (!d.isConnected) return;
-          if (!got.length) { load(); status('لم تظهر أسماء لهذا الفصل. افتح مدرسته كمعلم ثم أعد المحاولة.'); return; }
-          roster[cls] = got; setState(K_ROSTER, JSON.stringify(roster));
-        }
-        out = new Set(); load();
-      } catch (e) { status('تعذر الاستيراد: تحقق من الاتصال وتسجيل الدخول'); }
-      finally { b.disabled = false; }
+    // قراءة كل الفصول دفعة واحدة من «قائمة الطلاب»
+    const refresh = () => {
+      Object.assign(imported, safeParse(getState('td_v5_classes'), {})); Object.assign(roster, safeParse(getState(K_ROSTER), {}));
+      classes = listNow(); if (!imported[mine] || !imported[sc.value]) mine = (now && classFor(Object.keys(imported), now)) || Object.keys(imported)[0] || classes[0];
+      options(); out = new Set(); load();
     };
+    const importNames = async () => {
+      const b = q('[data-w="import"]'); if (b.disabled) return;
+      b.disabled = true; status('أقرأ طلابك من مدرستي…');
+      const r = await importStudents();
+      b.disabled = false;
+      if (!d.isConnected) return;
+      if (Object.keys(r.byClass).length) { mine = imported[sc.value] ? sc.value : (now && classFor(Object.keys(r.byClass), now)) || Object.keys(r.byClass)[0]; return refresh(); }
+      const link = Object.values(learnStudentPages())[0] || location.origin + '/SchoolManagment/Actions/MyStudents';
+      q('[data-state]').innerHTML = '<span style="color:#b45309;">' + escHtml(r.why || 'لم أجد طلابًا') + '.</span><br><a href="' + escHtml(link) + '" target="_blank" rel="noopener" style="font-weight:800;color:#0369a1;">افتح «قائمة الطلاب» ↗</a> (أو من قائمة مدرستي الجانبية) وستُحفظ الأسماء تلقائيًا، ثم ارجع إلى هنا.';
+    };
+    // عند العودة من تبويب «قائمة الطلاب»
+    const back = () => { if (!d.isConnected) return window.removeEventListener('focus', back); if (Object.keys(safeParse(getState('td_v5_classes'), {})).length && !inside().length && !busy) refresh(); };
+    window.addEventListener('focus', back);
     options();
-    sc.addEventListener('change', () => { out = new Set(); load(); if (!roster[sc.value] && imported[sc.value]) importNames(false); });
+    sc.addEventListener('change', () => { out = new Set(); load(); });
     d.addEventListener('change', (e) => { const n = e.target.dataset.n; if (n === undefined) return; e.target.checked ? out.delete(names[n]) : out.add(names[n]); draw(); q('[data-state]').textContent = 'في العجلة ' + inside().length + ' من ' + names.length; });
     d.addEventListener('click', (e) => {
       const b = e.target.closest('[data-w]'); if (!b) return;
       const w = b.dataset.w;
-      if (w === 'x') return d.remove();
+      if (w === 'x') return box.remove();
       if (busy) return;
-      if (w === 'import') return importNames(true);
+      if (w === 'import') return importNames();
       if (w === 'all') { out = new Set(); return paint(); }
       if (w === 'none') { out = new Set(names); return paint(); }
       if (w === 'edit') return load(true);
@@ -5402,7 +5771,7 @@
       requestAnimationFrame(spin);
     });
     load();
-    if (!Object.keys(imported).length || (imported[sc.value] && !roster[sc.value])) importNames(false);
+    if (!Object.keys(imported).length) importNames();
   }
 
   // ---------- تقارير الحضور ----------
@@ -6224,7 +6593,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '13.2', source: scanSource, url: location.pathname,
+      version: '14.0', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -6234,7 +6603,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 13.2'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 14.0'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -6322,11 +6691,10 @@
         '</div>' +
         '<div style="font-size:12px;color:' + p.muted + ';text-align:center;">المنجز: <strong style="color:' + p.text + ';">' + prepared + ' / ' + total + '</strong><div style="font-size:11px;margin-top:2px;"><span style="color:' + p.ok + ';">محضّرة ' + prepared + '</span> · <span style="color:' + p.brandDark + ';">قابلة للتحضير ' + liveSlots.filter(x => x.status === 'pending').length + '</span> · <span style="color:#c2410c;">غير قابلة ' + liveSlots.filter(x => x.status === 'missed').length + '</span></div></div>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-          (Object.values(getDists()).some(d => d.approved) ? '' : '<select id="td-per" title="عدد الحصص لكل درس" style="padding:7px;border-radius:8px;">' +
-          [1, 2, 3].map(n => '<option value="' + n + '"' + (perLesson() === n ? ' selected' : '') + '>' + ['حصة', 'حصتان', '3 حصص'][n - 1] + ' لكل درس</option>').join('') +
-        '</select>') +
         '<button data-action="auto-toggle" type="button" role="switch" aria-checked="' + autoOn() + '" style="' + smallBtn + 'display:flex;align-items:center;gap:6px;">' +
           '<span>التحضير التلقائي</span><span dir="ltr" style="width:34px;height:18px;border-radius:99px;position:relative;background:' + (autoOn() ? p.ok : '#cbd5e1') + ';"><span style="position:absolute;top:2px;left:' + (autoOn() ? '18px' : '2px') + ';width:14px;height:14px;border-radius:50%;background:#fff;"></span></span></button>' +
+        (!autoOn() || Object.values(getDists()).some(d => d.approved) ? '' : '<select id="td-per" title="عدد الحصص لكل درس" style="padding:7px;border-radius:8px;border:1px solid ' + p.ok + ';font-family:inherit;font-weight:700;">' +
+          [1, 2, 3, 4].map(n => '<option value="' + n + '"' + (perLesson() === n ? ' selected' : '') + '>' + ['حصة', 'حصتان', '3 حصص', '4 حصص'][n - 1] + ' لكل درس</option>').join('') + '</select>') +
         '<button data-action="ics" type="button" style="' + smallBtn + '">' + (getState('td_v5_ics_sig') && getState('td_v5_ics_sig') !== slotsSig() ? 'تنبيهات الحصص ●' : 'تنبيهات الحصص') + '</button>' +
         '<button data-action="prepare-all" type="button" style="background:' + p.ok + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">تحضير كل القابلة (' + liveSlots.filter(x => x.status === 'pending').length + ')</button>' +
           (!selected.size ? '' : '<button data-action="batch-run" type="button" style="background:' + (selected.size ? p.brand : p.border) + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">تحضير المحدد (' + selected.size + ')</button>') +
@@ -6360,13 +6728,13 @@
 
     bodyEl.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">' +
-        '<div style="font-weight:700;font-size:14px;color:' + p.text + ';">مكتبة القوالب المحفوظة (' + list.length + ')</div>' +
+        '<div style="font-weight:700;font-size:14px;color:' + p.text + ';">الدروس المحفوظة لإعادة استخدامها (' + list.length + ')</div>' +
         '<div style="display:flex;gap:6px;">' +
           '<button data-action="export-tpl" type="button" style="border:1px solid ' + p.brand + ';background:' + p.surfaceSoft + ';color:' + p.brandDark + ';border-radius:7px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">تصدير JSON</button>' +
           '<label style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:7px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;">استيراد JSON<input id="td-import-tpl" type="file" accept="application/json" style="display:none;" /></label>' +
         '</div>' +
       '</div>' +
-      '<div style="display:flex;flex-direction:column;gap:8px;">' + (rows || '<div style="font-size:12.5px;color:' + p.muted + ';padding:24px;text-align:center;">لا توجد قوالب محفوظة بعد.</div>') + '</div>';
+      '<div style="display:flex;flex-direction:column;gap:8px;">' + (rows || '<div style="font-size:12.5px;color:' + p.muted + ';padding:24px;text-align:center;">لا توجد دروس محفوظة بعد.</div>') + '</div>';
   }
 
   function renderSettingsTab(bodyEl) {
@@ -6413,18 +6781,20 @@
           '</select></div>' +
         '<div><label style="display:block;font-size:12px;font-weight:700;color:' + p.text + ';margin-bottom:4px;">موضع الزر المصغر</label>' +
           '<select id="td-cfg-pos" style="' + inpCss + '">' +
-            '<option value="right" ' + (c.miniPosition === 'right' ? 'selected' : '') + '>اليمين</option>' +
-            '<option value="left" ' + (c.miniPosition === 'left' ? 'selected' : '') + '>اليسار</option>' +
+            [['br', 'أسفل اليمين'], ['bl', 'أسفل اليسار'], ['bc', 'أسفل الوسط'], ['tr', 'أعلى اليمين'], ['tl', 'أعلى اليسار'], ['tc', 'أعلى الوسط'], ['mr', 'وسط اليمين'], ['ml', 'وسط اليسار'], ['mc', 'منتصف الشاشة']].map(o => '<option value="' + o[0] + '"' + (({ right: 'br', left: 'bl' }[c.miniPosition] || c.miniPosition) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') +
+          '</select>' +
+          '<label style="display:block;font-size:12px;font-weight:700;margin:8px 0 4px;">حجم زر الأداة</label><select id="td-cfg-size" style="' + inpCss + '">' +
+            [['s', 'صغير'], ['m', 'متوسط'], ['l', 'كبير']].map(o => '<option value="' + o[0] + '"' + ((c.miniSize || 'm') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') +
           '</select></div>' +
       '</div>' +
       '<div style="display:flex;gap:18px;flex-wrap:wrap;margin:14px 0;font-size:12.5px;color:' + p.text + ';">' +
         '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input id="td-cfg-preview" type="checkbox" ' + (c.previewBeforeSave ? 'checked' : '') + ' /> اسألني عن الاعتماد النهائي قبل حفظ كل تحضير (الافتراضي: حفظ تلقائي مباشر)</label>' +
-        '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input id="td-cfg-autosave" type="checkbox" ' + (c.autoSaveTemplate ? 'checked' : '') + ' /> حفظ كل تحضير جديد كقالب تلقائياً</label>' +
+        '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input id="td-cfg-autosave" type="checkbox" ' + (c.autoSaveTemplate ? 'checked' : '') + ' /> حفظ آخر الدروس المحضّرة لإعادة استخدامها (10 كحد أقصى)</label>' +
         '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input id="td-cfg-autoopen" type="checkbox" ' + (c.autoOpenSchedule !== false ? 'checked' : '') + ' /> فتح الجدول الأسبوعي في مدرستي تلقائياً</label>' +
       '</div>' +
       '<div style="display:flex;gap:8px;">' +
         '<button data-action="save-cfg" type="button" style="background:' + p.brand + ';color:#fff;border:none;border-radius:8px;padding:8px 18px;font-weight:700;font-size:13px;cursor:pointer;">حفظ الإعدادات</button>' +
-        '<button data-action="reset-progress" type="button" style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:8px 14px;font-weight:700;font-size:12.5px;cursor:pointer;">تصفير سجل الدروس المتسلسلة</button>' +
+        '<button data-action="reset-progress" type="button" style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:8px 14px;font-weight:700;font-size:12.5px;cursor:pointer;">مسح سجل الدروس المتسلسلة</button>' +
       '</div>';
   }
 
@@ -6470,7 +6840,7 @@
     else if (activeTab === 'hub') { renderHub(body); body.insertAdjacentHTML('afterbegin', schoolBar()); }
     else if (activeTab === 'exam') renderExam(body);
     else if (activeTab === 'perf') renderPerf(body);
-    else if (activeTab === 'remedial' || activeTab === 'nafs') renderPlanTab(body, activeTab);
+    else if (activeTab === 'remedial' || activeTab === 'nafs') renderSkills(body, activeTab);
     else if (activeTab === 'dist') renderDistTab(body);
     else if (activeTab === 'port') renderPortTab(body);
     else if (activeTab === 'templates') renderTemplatesTab(body);
@@ -6478,7 +6848,7 @@
     else {
       renderSettingsTab(body);
 
-      if (!body.querySelector('[data-tab]')) body.insertAdjacentHTML('afterbegin', '<div style="display:flex;gap:8px;margin-bottom:10px;"><button data-tab="templates" type="button" style="' + ui().btn + '">القوالب</button><button data-tab="log" type="button" style="' + ui().btn + '">السجل</button></div>');
+      if (!body.querySelector('[data-tab]')) body.insertAdjacentHTML('afterbegin', '<div style="display:flex;gap:8px;margin-bottom:10px;"><button data-tab="templates" type="button" style="' + ui().btn + '">الدروس المحفوظة</button><button data-tab="log" type="button" style="' + ui().btn + '">السجل</button></div>');
     }
     renderRunBanner();
   }
@@ -6489,14 +6859,18 @@
     const full = document.getElementById('td-full-wrap');
     if (!app || !mini || !full) return;
     ssSet(K_UI_MODE, mode === 'minimized' ? 'minimized' : 'full');
-    const pos = getCfg().miniPosition === 'left' ? 'left:14px;right:auto;' : 'right:14px;left:auto;';
+    const cf = getCfg(), at = { right: 'br', left: 'bl' }[cf.miniPosition] || cf.miniPosition || 'br';
+    const vert = at[0] === 't' ? 'top:14px;' : at[0] === 'm' ? 'top:50%;' : 'bottom:14px;';
+    const horiz = at[1] === 'l' ? 'left:14px;' : at[1] === 'c' ? 'left:50%;' : 'right:14px;';
+    const shift = 'transform:translate(' + (at[1] === 'c' ? '-50%' : '0') + ',' + (at[0] === 'm' ? '-50%' : '0') + ');';
+    const size = { s: .8, l: 1.3 }[cf.miniSize] || 1;
     const fab = document.getElementById('td-fab-min');
     if (fab) fab.style.display = mode === 'minimized' ? 'none' : 'block';
     app.classList.toggle('td-full', mode !== 'minimized');
     if (mode === 'minimized') {
       full.style.display = 'none';
       mini.style.display = 'flex';
-      app.style.cssText = 'position:fixed;bottom:14px;' + pos + 'z-index:2147483647;border-radius:12px;background:#0369a1;color:#fff;box-shadow:0 10px 26px rgba(3,105,161,0.35);font-family:Tajawal,Segoe UI,sans-serif;direction:rtl;overflow:hidden;';
+      app.style.cssText = 'position:fixed;' + vert + horiz + shift + 'zoom:' + size + ';z-index:2147483647;border-radius:12px;background:#0369a1;color:#fff;box-shadow:0 10px 26px rgba(3,105,161,0.35);font-family:Tajawal,Segoe UI,sans-serif;direction:rtl;overflow:hidden;';
     } else {
       mini.style.display = 'none';
       full.style.display = 'flex';
@@ -6515,15 +6889,14 @@
     app.innerHTML =
       '<div id="td-mini-card" data-action="expand-app" style="display:none;align-items:center;gap:8px;padding:6px 8px 6px 10px;cursor:pointer;">' +
         '<div style="display:flex;flex-direction:column;line-height:1.25;">' +
-          '<span style="font-weight:800;font-size:12.5px;">تحضير الدروس</span>' +
-          '<span style="font-size:8.5px;opacity:.85;">تصميم عبد الرحمن الثقفي</span>' +
+          '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:19px;line-height:1.5;white-space:nowrap;">التحضير الذكي</span>' +
         '</div>' +
         '<span id="td-mini-chip" style="display:none;color:#fff;border-radius:99px;padding:3px 9px;font-weight:800;font-size:11px;white-space:nowrap;"></span>' +
         '<button data-action="expand-app" type="button" title="فتح الأداة" style="background:#fff;color:#0369a1;border:none;border-radius:50%;width:26px;height:26px;font-weight:800;font-size:17px;line-height:1;cursor:pointer;">+</button>' +
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-weight:800;font-size:15px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 13.2</div>' +
+          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 14.0</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
@@ -6543,7 +6916,7 @@
     if (!document.getElementById('td-style')) {
       const st = document.createElement('style');
       st.id = 'td-style';
-      st.textContent = '#td-full-wrap .td-hdr{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"ttl tabs end";}#td-full-wrap .td-ttl{grid-area:ttl;justify-self:start;}#td-full-wrap .td-tabs{grid-area:tabs;}#td-full-wrap .td-end{grid-area:end;display:flex;align-items:center;gap:14px;min-width:0;}#td-full-wrap .td-acts{display:flex;align-items:center;gap:10px;margin-inline-start:auto;}@media (max-width:1180px){#td-full-wrap .td-hdr{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"ttl end" "tabs tabs";}#td-full-wrap .td-tabs{justify-self:center;}#td-full-wrap .td-end{justify-content:flex-end;flex-wrap:wrap;gap:8px;}}#td-now{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:center;}#td-now .td-now-c{text-align:center;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;}#td-now .td-now-a{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;}@media (max-width:820px){#td-now{grid-template-columns:minmax(0,1fr) auto;}#td-now .td-now-a{grid-column:1/-1;justify-content:center;}}@keyframes td-pulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 var(--pc)}50%{transform:scale(1.05);box-shadow:0 0 0 5px transparent}}#td-app .td-pulse{animation:td-pulse 1.6s ease-in-out infinite}@media (prefers-reduced-motion:reduce){#td-app .td-pulse{animation:none}}#td-app .td-card{transition:transform .15s,box-shadow .15s}#td-app .td-card:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(15,23,42,.12)}@media (prefers-reduced-motion:reduce){#td-app .td-card{transition:none}}@media (max-width:720px){#td-app.td-full{inset:calc(env(safe-area-inset-top,0px) + 8dvh) 6px 6px 6px !important;}#td-full-wrap .td-tabs{justify-self:stretch;overflow-x:auto;justify-content:space-between;}#td-full-wrap .td-acts{gap:6px;}#td-full-wrap #td-hello{order:2;flex:1 1 100%;}#td-full-wrap .td-hdr{grid-template-columns:minmax(0,1fr);grid-template-areas:"ttl" "end" "tabs";}#td-full-wrap .td-ttl{flex-wrap:wrap;justify-self:stretch;}#td-full-wrap .td-end{justify-content:flex-start;}#td-full-wrap .td-tabs button{flex:1;white-space:nowrap;}}#td-fab-min{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);left:8px;z-index:2147483647;width:38px;height:38px;border-radius:50%;border:none;background:#0369a1;color:#fff;font-size:20px;font-weight:800;line-height:1;box-shadow:0 6px 16px rgba(3,105,161,.4);cursor:pointer;display:none;}';
+      st.textContent = '@font-face{font-family:TdSh;font-weight:700;src:url(data:font/woff2;base64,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) format("woff2");}#td-full-wrap .td-hdr{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);grid-template-areas:"ttl tabs end";}#td-full-wrap .td-ttl{grid-area:ttl;justify-self:start;}#td-full-wrap .td-tabs{grid-area:tabs;}#td-full-wrap .td-end{grid-area:end;display:flex;align-items:center;gap:14px;min-width:0;}#td-full-wrap .td-acts{display:flex;align-items:center;gap:10px;margin-inline-start:auto;}@media (max-width:1180px){#td-full-wrap .td-hdr{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"ttl end" "tabs tabs";}#td-full-wrap .td-tabs{justify-self:center;}#td-full-wrap .td-end{justify-content:flex-end;flex-wrap:wrap;gap:8px;}}#td-now{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:center;}#td-now .td-now-c{text-align:center;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;}#td-now .td-now-a{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;}@media (max-width:820px){#td-now{grid-template-columns:minmax(0,1fr) auto;}#td-now .td-now-a{grid-column:1/-1;justify-content:center;}}@keyframes td-pulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 var(--pc)}50%{transform:scale(1.05);box-shadow:0 0 0 5px transparent}}#td-app .td-pulse{animation:td-pulse 1.6s ease-in-out infinite}@media (prefers-reduced-motion:reduce){#td-app .td-pulse{animation:none}}#td-app .td-card{transition:transform .15s,box-shadow .15s}#td-app .td-card:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(15,23,42,.12)}@media (prefers-reduced-motion:reduce){#td-app .td-card{transition:none}}@media (max-width:720px){#td-app.td-full{inset:calc(env(safe-area-inset-top,0px) + 8dvh) 6px 6px 6px !important;}#td-full-wrap .td-tabs{justify-self:stretch;overflow-x:auto;justify-content:space-between;}#td-full-wrap .td-acts{gap:6px;}#td-full-wrap #td-hello{order:2;flex:1 1 100%;}#td-full-wrap .td-hdr{grid-template-columns:minmax(0,1fr);grid-template-areas:"ttl" "end" "tabs";}#td-full-wrap .td-ttl{flex-wrap:wrap;justify-self:stretch;}#td-full-wrap .td-end{justify-content:flex-start;}#td-full-wrap .td-tabs button{flex:1;white-space:nowrap;}}#td-fab-min{position:fixed;top:calc(env(safe-area-inset-top,0px) + 6px);left:8px;z-index:2147483647;width:38px;height:38px;border-radius:50%;border:none;background:#0369a1;color:#fff;font-size:20px;font-weight:800;line-height:1;box-shadow:0 6px 16px rgba(3,105,161,.4);cursor:pointer;display:none;}';
       document.head.appendChild(st);
     }
     { const oldFab = document.getElementById('td-fab-min'); if (oldFab) oldFab.remove(); }
@@ -6570,9 +6943,9 @@
           const parsed = safeParse(String(reader.result || ''), null);
           if (Array.isArray(parsed)) {
             saveTemplates(parsed.concat(getTemplates()));
-            showToast('تم استيراد ' + parsed.length + ' قالب بنجاح');
+            showToast('تم استيراد ' + parsed.length + ' درس محفوظ');
             renderDashboard();
-          } else showToast('ملف القوالب غير صالح', 'error');
+          } else showToast('ملف الدروس المحفوظة غير صالح', 'error');
         };
         reader.readAsText(t.files[0]);
       }
@@ -6642,14 +7015,14 @@
         if (found) {
           list.unshift(Object.assign({}, found, { id: 'tpl-' + Date.now(), name: found.name + ' (نسخة)', updatedAt: new Date().toISOString().slice(0, 10) }));
           saveTemplates(list);
-          showToast('تم نسخ القالب');
+          showToast('تم نسخ الدرس المحفوظ');
           renderDashboard();
         }
       }
       else if (act === 'del-tpl') {
         const id = el.getAttribute('data-tpl-id');
         saveTemplates(getTemplates().filter(x => x.id !== id));
-        showToast('تم حذف القالب');
+        showToast('تم حذف الدرس المحفوظ');
         renderDashboard();
       }
       else if (act === 'export-tpl') {
@@ -6669,6 +7042,7 @@
           calendarRegion: document.getElementById('td-cfg-region').value,
           theme: document.getElementById('td-cfg-theme').value,
           miniPosition: document.getElementById('td-cfg-pos').value,
+          miniSize: document.getElementById('td-cfg-size').value,
           previewBeforeSave: document.getElementById('td-cfg-preview').checked,
           autoSaveTemplate: document.getElementById('td-cfg-autosave').checked,
           objectivesCount: Number(document.getElementById('td-cfg-objn').value) || 0,
@@ -6683,7 +7057,7 @@
         const oldFab = document.getElementById('td-fab-min'); if (oldFab) oldFab.remove();
         buildUI();
       }
-      else if (act === 'reset-progress') { setState(K_HIST, null); showToast('تم تصفير سجل الدروس المتسلسلة'); }
+      else if (act === 'reset-progress') { setState(K_HIST, null); showToast('مُسح سجل الدروس المتسلسلة'); }
       else if (act === 'clear-log') { setState(K_LOG, '[]'); renderDashboard(); }
     });
   }
