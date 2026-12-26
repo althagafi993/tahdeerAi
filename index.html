@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>التحضير الذكي</title>
+<meta name="theme-color" content="#0b5563">
+<meta name="description" content="أداة تساعد المعلم في تحضير دروس منصة مدرستي">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+@font-face{font-family:TdSh;font-weight:700;src:url(data:font/woff2;base64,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) format("woff2")}
+:root{--bg:#f3f8f9;--ink:#0f2a31;--mute:#54707a;--card:#fff;--line:#d7e6e9;--teal:#0b5563;--teal2:#14b8a6;--blue:#0369a1;--soft:#e8f5f4;--ok:#15803d}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1a1e;--ink:#e7f3f4;--mute:#9bb8bf;--card:#12272d;--line:#24434b;--soft:#163339;--blue:#38bdf8;--ok:#4ade80;color-scheme:dark}}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.9 Tahoma,"Segoe UI",Arial,sans-serif}
+.hero{background:linear-gradient(135deg,#0b5563,#0369a1 55%,#0d9488);color:#fff;text-align:center;padding:28px 16px 86px}
+.hero img{width:76px;height:76px;border-radius:20px;box-shadow:0 10px 26px rgba(0,0,0,.25)}
+h1{font:700 2.6rem/1.5 TdSh,Tahoma,serif;margin:6px 0 0}.hero p{margin:0;opacity:.92}
+main{max-width:680px;margin:-62px auto 0;padding:0 14px 40px}
+.go{display:flex;align-items:center;gap:14px;background:var(--card);color:var(--ink);text-decoration:none;border-radius:20px;padding:16px;border:2px solid var(--teal2);box-shadow:0 16px 40px rgba(3,60,80,.22);transition:transform .15s}
+.go:hover,.go:focus-visible{transform:translateY(-3px)}
+.go .ico{flex:none;width:68px;height:68px;border-radius:18px;background:linear-gradient(135deg,#0369a1,#14b8a6);display:flex;align-items:center;justify-content:center}
+.go b{display:block;font-size:1.2rem;line-height:1.6}.go small{color:var(--mute)}.go .arr{margin-inline-start:auto;font-size:1.8rem;color:var(--blue)}
+.ready{display:none;margin-top:10px;background:var(--soft);border-radius:12px;padding:8px 14px;color:var(--ok);font-weight:700;text-align:center}
+h2{font-size:1.15rem;margin:28px 0 4px}.sub{color:var(--mute);font-size:.9rem;margin:0 0 10px}
+.dev{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}.chip{background:var(--card);border:1px solid var(--line);border-radius:99px;padding:2px 12px;font-size:.85rem}
+.bar{height:9px;background:var(--line);border-radius:99px;overflow:hidden;margin-bottom:12px}.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#14b8a6,#0369a1);transition:width .35s}
+ol{list-style:none;margin:0;padding:0}
+li{position:relative;padding-inline-start:56px;margin-bottom:12px}
+li::before{content:"";position:absolute;inset-inline-start:21px;top:46px;bottom:-12px;width:2px;background:var(--line)}li:last-child::before{display:none}
+.num{position:absolute;inset-inline-start:0;top:6px;width:44px;height:44px;border-radius:50%;background:var(--card);border:2px solid var(--teal2);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:1.1rem}
+li.done .num{background:var(--ok);border-color:var(--ok);color:#fff}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:10px 14px}
+li.now .card{border-color:var(--teal2);box-shadow:0 8px 24px rgba(13,148,136,.18)}
+.card h3{margin:0;font-size:1rem;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
+.body{display:none;padding-top:6px}li.open .body{display:block}
+.body p{margin:4px 0}
+.btn{display:inline-block;margin:6px 0 0 6px;padding:9px 18px;border-radius:12px;border:2px solid var(--blue);background:#0369a1;color:#fff;font:700 .95rem Tahoma,Arial;text-decoration:none;cursor:pointer}
+.alt{background:transparent;color:var(--blue)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.f{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}.f span{font-size:1.9rem}.f b{display:block}.f small{color:var(--mute);line-height:1.7;display:block}
+footer{margin-top:28px;font-size:.8rem;color:var(--mute);text-align:center}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="hero"><img src="icon-192.png" alt=""><h1>التحضير الذكي</h1><p>حضّر دروسك في مدرستي بخطوات أقل، ووقتك لطلابك</p></header>
+<main>
+<a class="go" id="go" href="https://schools.madrasati.sa/">
+  <span class="ico" aria-hidden="true"><svg width="42" height="42" viewBox="0 0 48 48" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"><path d="M4 20 24 8l20 12"/><path d="M9 18v22h30V18"/><path d="M19 40V29h10v11"/><circle cx="24" cy="20" r="3"/><path d="M24 8V3h8v4h-8"/></svg></span>
+  <span><b>منصة مدرستي</b><small>أداتك مثبّتة؟ ادخل من هنا مباشرة</small></span><span class="arr" aria-hidden="true">←</span>
+</a>
+<div class="ready" id="ready">✓ الأداة مثبّتة وتعمل على هذا المتصفح. ادخل إلى مدرستي</div>
+
+<section id="setup">
+<h2>أول مرة؟ اتبع الخطوات بالترتيب</h2>
+<p class="sub">علّم على كل خطوة بعد إنجازها، وتُحفظ لك.</p>
+<div class="dev" id="dev"></div>
+<div class="bar" aria-hidden="true"><i id="prog"></i></div>
+<ol id="steps"></ol>
+</section>
+
+<h2>ماذا تقدم لك الأداة؟</h2>
+<div class="grid">
+<div class="f"><span aria-hidden="true">⚡</span><b>تحضير الدروس</b><small>حصة واحدة أو الأسبوع كله، مع الإثراء والواجب.</small></div>
+<div class="f"><span aria-hidden="true">✏️</span><b>سبورة ذكية</b><small>أدوات هندسية وآلة حاسبة وعجلة اختيار وملفات.</small></div>
+<div class="f"><span aria-hidden="true">🏅</span><b>ملف الإنجاز</b><small>مؤشرات وشواهد ومرفقات، جاهز للطباعة.</small></div>
+<div class="f"><span aria-hidden="true">🎯</span><b>الخطط العلاجية ونافس</b><small>شرح وتدريب واختبار قبلي وبعدي.</small></div>
+<div class="f"><span aria-hidden="true">✅</span><b>سجلات الطلاب</b><small>حضور ومشاركة وواجبات ودرجات.</small></div>
+</div>
+<footer>أداة مستقلة وليست تابعة لوزارة التعليم.</footer>
+</main>
+<script>
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+const $=id=>document.getElementById(id), ua=navigator.userAgent;
+const ios=/iPhone|iPad|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1), android=/Android/.test(ua);
+const os=ios?'ios':android?'android':'desktop';
+const inApp=/WhatsApp|Instagram|FBAN|FBAV|Snapchat|Telegram|Twitter|; wv\)/.test(ua);
+const browser=/Edg(A|iOS)?\//.test(ua)?'Edge':/Firefox|FxiOS/.test(ua)?'Firefox':/CriOS/.test(ua)?'Chrome':/OPR|SamsungBrowser/.test(ua)?'آخر':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'آخر';
+const ver=ios?(ua.match(/OS (\d+)_/)||[])[1]:null;
+const good=!inApp&&(os==='ios'?browser==='Safari':os==='android'?browser==='Firefox':['Chrome','Edge','Firefox'].includes(browser));
+const best={ios:'Safari',android:'Firefox',desktop:'Chrome أو Edge'}[os], osName={ios:'iPhone / iPad',android:'Android',desktop:'كمبيوتر'}[os];
+$('dev').innerHTML=`<span class="chip">جهازك: ${osName}</span><span class="chip">متصفحك: ${inApp?'داخل تطبيق':browser}</span>${good?'<span class="chip">✓ مناسب</span>':`<span class="chip">الأنسب: ${best}</span>`}`;
+const link=(t,h,c='')=>`<a class="btn ${c}" href="${h}" target="_blank" rel="noopener">${t}</a>`;
+const S=[];
+if(!good){
+  const get=os==='android'?link('تنزيل Firefox','https://play.google.com/store/apps/details?id=org.mozilla.firefox'):os==='desktop'?link('تنزيل Chrome','https://www.google.com/chrome/'):'';
+  S.push(['browser',`افتح الصفحة في ${best}`,`<p>انسخ الرابط وافتحه في <b>${best}</b> ثم أكمل هناك.</p>${get}<button class="btn alt" type="button" data-copy>نسخ الرابط</button>`]);
+}
+if(os==='ios'){
+  S.push(['ext','ثبّت تطبيق Userscripts المجاني',`${ver&&ver<15?'<p>حدّث جهازك أولًا إلى iOS 15.1 أو أحدث.</p>':''}${link('فتح App Store','https://apps.apple.com/app/id1463298887')}<p>ثم افتح التطبيق مرة واحدة.</p>`]);
+  S.push(['allow','فعّل الملحق في Safari','<p>الإعدادات ← Safari ← الملحقات ← Userscripts، ثم فعّله واسمح له بالعمل على المواقع.</p>']);
+  S.push(['tool','ثبّت الأداة','<a class="btn" href="tahdeer-ai.user.js">تثبيت أداة التحضير</a><p>اضغط أيقونة الملحقات في شريط العنوان ← Userscripts ← وافق على التثبيت.</p>']);
+}else{
+  const store=os==='android'||browser==='Firefox'?'https://addons.mozilla.org/firefox/addon/tampermonkey/':browser==='Edge'?'https://microsoftedge.microsoft.com/addons/search/tampermonkey':'https://chromewebstore.google.com/detail/dhdgffkkebhmkfjojejmpbldmpobfkfo';
+  S.push(['ext','ثبّت إضافة Tampermonkey',`${link('فتح صفحة الإضافة',store)}<p>اضغط «إضافة» ووافق.</p>`]);
+  if(os==='desktop'&&browser!=='Firefox')S.push(['allow','اسمح بسكربتات المستخدم','<p>اضغط بالزر الأيمن على أيقونة Tampermonkey ← إدارة الإضافة، ثم فعّل <b>Allow User Scripts</b>.</p>']);
+  S.push(['tool','ثبّت الأداة','<a class="btn" href="tahdeer-ai.user.js">تثبيت أداة التحضير</a><p>في صفحة Tampermonkey اضغط «تثبيت»، ثم أعد تحميل هذه الصفحة للتأكد.</p>']);
+}
+S.push(['open','ادخل إلى منصة مدرستي','<p>سجّل الدخول، وسيظهر زر «التحضير الذكي» داخل الصفحة.</p><a class="btn" href="https://schools.madrasati.sa/">الدخول إلى مدرستي</a>']);
+S.push(['icon','(اختياري) أيقونة على جهازك',`<p>${{ios:'في Safari: زر المشاركة ← «إضافة إلى الشاشة الرئيسية».',android:'قائمة Firefox (⋮) ← «إضافة إلى الشاشة الرئيسية».',desktop:'احفظ هذه الصفحة في المفضلة (Ctrl + D)، أو اسحب رمز القفل بجانب العنوان إلى سطح المكتب.'}[os]}</p>`]);
+
+let done={};try{done=JSON.parse(localStorage.getItem('td_setup_done'))||{}}catch(e){}
+let open=null, installed=false;
+const save=()=>{try{localStorage.setItem('td_setup_done',JSON.stringify(done))}catch(e){}};
+function draw(){
+  const now=S.findIndex(s=>!done[s[0]]);
+  $('steps').innerHTML=S.map((s,i)=>`<li class="${done[s[0]]?'done':''} ${i===now?'now':''} ${(open===null?i===now:open===i)?'open':''}"><span class="num">${done[s[0]]?'✓':i+1}</span><div class="card"><h3 data-i="${i}" tabindex="0" role="button">${s[1]}<span aria-hidden="true">▾</span></h3><div class="body">${s[2]}<div><button class="btn alt" type="button" data-done="${s[0]}">${done[s[0]]?'إلغاء العلامة':'✓ تم'}</button><button class="btn alt" type="button" data-help="${i}">واجهتني مشكلة</button></div></div></div></li>`).join('');
+  $('prog').style.width=Math.round(100*S.filter(s=>done[s[0]]).length/S.length)+'%';
+}
+document.addEventListener('click',e=>{
+  const h=e.target.closest('h3[data-i]'), d=e.target.closest('[data-done]'), q=e.target.closest('[data-help]'), c=e.target.closest('[data-copy]');
+  if(h){const i=+h.dataset.i, now=S.findIndex(s=>!done[s[0]]);open=(open===null?now:open)===i?-1:i;draw()}
+  if(d){done[d.dataset.done]=!done[d.dataset.done];open=null;save();draw()}
+  if(q)window.open('https://wa.me/966502001993?text='+encodeURIComponent(`مشكلة في تثبيت الأداة: ${S[+q.dataset.help][1]} | ${osName} ${ver||''} | ${browser}`));
+  if(c)navigator.clipboard.writeText(location.href).then(()=>c.textContent='تم نسخ الرابط');
+});
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('h3[data-i]')){e.preventDefault();e.target.click()}});
+draw();
+// الأداة تضع علامة على هذه الصفحة عند تشغيلها
+function check(){
+  if(installed||!document.documentElement.hasAttribute('data-td-installed'))return;
+  installed=true;$('ready').style.display='block';
+  S.forEach(s=>{if(s[0]!=='icon'&&s[0]!=='open')done[s[0]]=true});save();draw();
+}
+new MutationObserver(check).observe(document.documentElement,{attributes:true});
+[0,800,2500].forEach(t=>setTimeout(check,t));
+</script>
+</body>
+</html>
