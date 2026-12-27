@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      15.1
+// @version      15.2
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://althagafi993.github.io/tahdeerAi/*
@@ -22,7 +22,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '15.1'); return; }
+  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '15.2'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -1443,7 +1443,7 @@
     bar.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">' +
         '<div>' +
-          '<div style="font-weight:800;font-size:15.1px;color:' + p.brandDark + ';">معاينة قبل الحفظ — ' + escHtml(lessonTxt) + '</div>' +
+          '<div style="font-weight:800;font-size:15.2px;color:' + p.brandDark + ';">معاينة قبل الحفظ — ' + escHtml(lessonTxt) + '</div>' +
           '<div style="font-size:12px;color:' + p.muted + ';">تم تعبئة الحقول تلقائياً. راجع الصفحة ثم اضغط «اعتماد وحفظ الآن» أو احفظ الإعداد كقالب.</div>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
@@ -4495,7 +4495,22 @@
     slotCache = { t: Date.now(), sig: liveSlots, v };
     return v;
   }
-  const attDone = (x) => { const k = currentWeekKey() + '|' + x.id; return !!(x.attendanceDone || attLog()[k] || safeParse(getState('td_v5_att_sent'), {})[k]); };
+  // «تم الرصد» يُحفظ بتاريخ الحصة، فلا يتأثر باختلاف الأسبوع المعروض أو الصفحة المفتوحة
+  const K_DONE = 'td_v5_att_done';
+  const doneKey = (x, date) => dateKey(date || formatHijriDate(new Date())) + '|' + x.id;
+  function markAttSent(x, date) { const m = safeParse(getState(K_DONE), {}); m[doneKey(x, date)] = Date.now(); setState(K_DONE, JSON.stringify(m)); nowSig = ''; const r = document.getElementById('td-remind'); if (r) r.remove(); }
+  const attDone = (x) => { const k = currentWeekKey() + '|' + x.id; return !!(x.attendanceDone || safeParse(getState(K_DONE), {})[doneKey(x)] || attLog()[k] || safeParse(getState('td_v5_att_sent'), {})[k]); };
+  // إرسال المعلم الرصد بنفسه من صفحة مدرستي يُخفي تنبيه الحصة المتأخرة
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('button,a,input[type="submit"],[role="button"]');
+    if (!b || inApp(b) || getState(K_PREP_BUSY) === '1' || isLessonPrepPage() || getAtt()) return;
+    if (nrm(b.innerText || b.value || '') !== nrm('إرسال للموافقة')) return;
+    const ph = slotPhase(), late = ph ? ph.late : [];
+    if (late.length !== 1) return;
+    markAttSent(late[0].x);
+    showToast('أُرسل الرصد، وأخفيتُ تنبيه ' + late[0].x.periodNum, 'success');
+    setTimeout(renderNow, 100);
+  }, true);
   function slotPhase() {
     const now = Date.now(), list = todaySlots(), M = 60000;
     const running = list.filter(o => o.t <= now && now < o.t + 60 * M && !(now >= o.t + 45 * M && attDone(o.x))).pop();
@@ -4576,6 +4591,7 @@
       if (i.x && !i.x.lessonPrepared && i.x.status !== 'missed' && i.k !== 'late') acts += btn('prepare-slot', 'تحضير الدرس', false, ' data-slot-id="' + escHtml(i.x.id) + '"' + off);
       if (ph && !ph.demo && ph.late.length && i.k !== 'late') acts += btn('slot-pop', 'متأخرة (' + ph.late.length + ')', false);
       if (i.k === 'late' && ph.late.length > 1) acts += btn('slot-pop', 'عرض الكل', false, off);
+      if (i.k === 'late' && !demo) acts += btn('att-done', '✓ رصدتها', false, ' data-slot-id="' + escHtml(i.x.id) + '"');
       acts += btn('board', '✏️ السبورة', false) + btn('att-reports', 'التقارير', false) + btn('now-demo', demo ? '✕ إنهاء المعاينة' : '▶ معاينة', false);
       el.innerHTML =
         '<div class="td-now-t"><div style="font-weight:800;font-size:13px;color:' + p.text + ';">' + escHtml(i.title) + (demo ? ' <span style="font-size:10px;color:' + PHASE_COLOR.grace + ';">(معاينة)</span>' : '') + '</div><div style="font-size:11.5px;color:' + p.muted + ';">' + escHtml(i.sub) + '</div></div>' +
@@ -4593,15 +4609,16 @@
   function remindLate(ph) {
     if (!ph.late.length || !alertsOn() || getAtt() || getState(K_PREP_BUSY) === '1' || document.getElementById('td-remind') || !document.body) return;
     const o = ph.late[0], key = 'td_late_' + dateKey(formatHijriDate(new Date())) + o.x.id;
-    if (ssGet(key)) return;
-    ssSet(key, '1');
+    if (getState(key)) return;
+    setState(key, '1');
     const d = document.createElement('div');
     d.id = 'td-remind'; d.dir = 'rtl';
     d.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#fff;color:#1f2937;border:2px solid #d92d20;border-radius:12px;padding:12px 16px;box-shadow:0 8px 30px rgba(0,0,0,.25);font:700 14px/1.8 Tahoma,sans-serif;width:min(92vw,430px);';
     d.innerHTML = '<div>لديك حصة متأخرة لم يُحضَّر طلابها: ' + escHtml(o.x.periodNum + ' · ' + o.x.gradeName + ' ' + o.x.sectionCode) + '</div>' +
       '<button type="button" data-go="1" style="background:#0284c7;color:#fff;border:0;border-radius:8px;padding:8px 18px;font-weight:800;cursor:pointer;margin-inline-end:8px;">تحضير الطلاب</button>' +
-      '<button type="button" data-go="0" style="background:none;border:1px solid #cbd5e1;border-radius:8px;padding:7px 14px;cursor:pointer;">لاحقًا</button>';
-    d.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; d.remove(); if (b.dataset.go === '1') startAttendance(o.x.id); });
+      '<button type="button" data-go="0" style="background:none;border:1px solid #cbd5e1;border-radius:8px;padding:7px 14px;cursor:pointer;">لاحقًا</button>' +
+      '<button type="button" data-go="2" style="background:none;border:0;color:#1d8354;font-weight:800;cursor:pointer;margin-inline-start:8px;">✓ رصدتها بنفسي</button>';
+    d.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; d.remove(); if (b.dataset.go === '1') startAttendance(o.x.id); if (b.dataset.go === '2') { markAttSent(o.x); renderNow(); } });
     document.body.appendChild(d);
   }
   function slotPopup() {
@@ -5002,8 +5019,8 @@
     if (!panel(root, 'graph', 'رسم بياني وهندسة', box, { w: 800, h: 600 })) return;
     const host = box.querySelector('#td-jxg'), hint = box.querySelector('[data-hint]');
     try {
-      await lib(CDN + 'jsxgraph@1.15.1/distrib/jsxgraphcore.js');
-      if (!document.getElementById('td-jxg-css')) { const st = document.createElement('style'); st.id = 'td-jxg-css'; st.textContent = await (await fetch(CDN + 'jsxgraph@1.15.1/distrib/jsxgraph.css')).text(); document.head.appendChild(st); }
+      await lib(CDN + 'jsxgraph@1.15.2/distrib/jsxgraphcore.js');
+      if (!document.getElementById('td-jxg-css')) { const st = document.createElement('style'); st.id = 'td-jxg-css'; st.textContent = await (await fetch(CDN + 'jsxgraph@1.15.2/distrib/jsxgraph.css')).text(); document.head.appendChild(st); }
     } catch (e) { hint.textContent = 'تعذر تحميل أداة الرسم، تحقق من الإنترنت'; return; }
     const J = window.JXG; J.Options.text.display = 'internal';
     let gb, mode = 'move', picks = [], funcs = 0;
@@ -6917,6 +6934,7 @@
   // بعد الإرسال لا يُطلب أي إجراء آخر: نُنهي العملية بنجاح حتى لو غادرت مدرستي صفحة الكشف
   function finalizeAttendance(a, kind) {
     const wk = a.weekStart || currentWeekKey();
+    if (a.slotId) markAttSent({ id: a.slotId }, a.date);
     if (kind === 'approval') {
       const sent = safeParse(getState('td_v5_att_sent'), {});
       sent[wk + '|' + a.slotId] = Date.now();
@@ -7077,7 +7095,7 @@
         let ok = null, er = null;
         for (let i = 0; i < 20 && !ok && !er; i++) { await sleep(400); ok = findOkToast(); er = findErrorToast(); }
         if (er && !ok) { a.submitted = null; a.phase = 'edit'; setAtt(a); renderAttPanel(); showToast('رسالة مدرستي: ' + er.text, 'error'); return; }
-        if (ok) finalizeAttendance(a, dlg ? 'approval' : a.submitted); else unconfirmed();
+        if (ok || dlg) finalizeAttendance(a, dlg ? 'approval' : a.submitted); else unconfirmed(); // إغلاق نافذة السبب بعد الإرسال يعني أنه وصل للقائد
       }
     } catch (e) { try { console.error('[TD5][att]', e); } catch (x) {} }
     finally { attBusy = false; }
@@ -7161,7 +7179,7 @@
     setState('td_v5_pct', JSON.stringify({ total, at, pct }));
     const from = el.dataset.pct === undefined ? Math.max(0, pct - 6) : Number(el.dataset.pct);
     el.dataset.pct = pct;
-    if (!document.getElementById('td-pct-css')) { const st = document.createElement('style'); st.id = 'td-pct-css'; st.textContent = '@keyframes tdFlow{to{background-position:-48px 0}}@keyframes tdGlow{0%,100%{text-shadow:0 0 4px rgba(14,165,233,.5)}50%{text-shadow:0 0 16px rgba(14,165,233,1)}}@media(prefers-reduced-motion:reduce){#td-run-banner *{animation:none!important}}'; document.head.appendChild(st); }
+    if (!document.getElementById('td-pct-css')) { const st = document.createElement('style'); st.id = 'td-pct-css'; st.textContent = '@keyframes tdFlow{to{background-position:-48px 0}}@keyframes tdRing{0%,100%{box-shadow:0 0 6px 1px rgba(14,165,233,.45)}50%{box-shadow:0 0 18px 6px rgba(14,165,233,.85)}}@media(prefers-reduced-motion:reduce){#td-run-banner *{animation:none!important}}'; document.head.appendChild(st); }
     el.style.display = 'block';
     el.style.background = p.surfaceSoft;
     el.style.border = '1px solid ' + p.brand;
@@ -7175,16 +7193,18 @@
         '</div>' +
         '<button data-action="stop-run" type="button" style="background:' + p.red + ';color:#fff;border:none;border-radius:7px;padding:4px 12px;font-weight:700;font-size:12px;cursor:pointer;">إيقاف</button>' +
       '</div>' +
-      '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">' +
-        '<div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" style="flex:1;height:14px;background:' + p.borderSoft + ';border-radius:99px;overflow:hidden;">' +
-          '<div data-bar style="width:' + from + '%;height:100%;border-radius:99px;background:repeating-linear-gradient(115deg,#0284c7 0 12px,#38bdf8 12px 24px);background-size:48px 100%;animation:tdFlow .7s linear infinite;box-shadow:0 0 10px #38bdf8;transition:width .8s ease;"></div>' +
+      '<div style="padding:0 28px;margin:2px 0;">' +
+        '<div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" style="position:relative;height:56px;">' +
+          '<div style="position:absolute;top:20px;left:0;right:0;height:16px;border-radius:99px;background:' + p.borderSoft + ';"></div>' +
+          '<div data-bar style="position:absolute;top:20px;inset-inline-start:0;width:' + from + '%;height:16px;border-radius:99px;background:repeating-linear-gradient(115deg,#0284c7 0 12px,#38bdf8 12px 24px);background-size:48px 100%;animation:tdFlow .7s linear infinite;box-shadow:0 0 12px #38bdf8;transition:width .8s ease;"></div>' +
+          '<div data-knob style="position:absolute;top:0;inset-inline-start:' + from + '%;margin-inline-start:-28px;width:56px;height:56px;box-sizing:border-box;border-radius:50%;background:#fff;border:4px solid #0284c7;display:flex;align-items:center;justify-content:center;animation:tdRing 1.2s ease-in-out infinite;transition:inset-inline-start .8s ease;"><b data-pct dir="ltr" style="font-size:16px;font-weight:900;color:#0369a1;">' + from + '%</b></div>' +
         '</div>' +
-        '<b data-pct style="font-size:24px;color:#0284c7;min-width:64px;text-align:center;animation:tdGlow 1.2s ease-in-out infinite;">' + from + '%</b>' +
       '</div>' +
       (total > 1 ? '<div style="font-size:12px;font-weight:800;color:' + p.text + ';">الحصة ' + (at + 1) + ' من ' + total + '</div>' : '') +
       '<div style="font-size:12px;color:' + p.muted + ';">الخطوة ' + (activeStep || 1) + ' من 5 · ' + escHtml(runMsg || STEP_LABELS[activeStep] || 'جاري التنفيذ') + '</div>';
     const bar = el.querySelector('[data-bar]'), num = el.querySelector('[data-pct]'), t0 = Date.now();
-    setTimeout(() => { bar.style.width = pct + '%'; }, 30);
+    const knob = el.querySelector('[data-knob]');
+    setTimeout(() => { bar.style.width = pct + '%'; knob.style.insetInlineStart = pct + '%'; }, 30);
     const tick = setInterval(() => { const k = Math.min(1, (Date.now() - t0) / 800); num.textContent = Math.round(from + (pct - from) * k) + '%'; if (k === 1 || !num.isConnected) clearInterval(tick); }, 60);
   }
 
@@ -7217,7 +7237,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '15.1', source: scanSource, url: location.pathname,
+      version: '15.2', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -7227,7 +7247,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 15.1'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 15.2'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -7520,7 +7540,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 15.1</div>' +
+          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 15.2</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
@@ -7602,6 +7622,7 @@
       }
       else if (act === 'attendance') { startAttendance(el.getAttribute('data-slot-id')); }
       else if (act === 'slot-pop') { slotPopup(); }
+      else if (act === 'att-done') { markAttSent({ id: el.getAttribute('data-slot-id') }); renderNow(); }
       else if (act === 'board') { openBoard(); }
       else if (act === 'now-demo') { toggleDemo(); }
       else if (act === 'edit-lesson') { lessonAction(el.getAttribute('data-slot-id'), 'edit'); }
