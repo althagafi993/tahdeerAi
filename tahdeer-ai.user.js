@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      15.3
+// @version      15.4
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://althagafi993.github.io/tahdeerAi/*
@@ -22,7 +22,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '15.3'); return; }
+  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '15.4'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -1429,7 +1429,8 @@
       // المطلوب كله أولًا؛ والبدائل لا تُجرَّب إلا إذا لم يُضف شيء
       if (!extra && !want.includes(type) && doneNow().length) break;
       if (tried.includes(type) || doneNow().includes(type)) continue;
-      const btn = findBtn(ASSIGN_BTN[type]) || (type === 'enrichment' ? byEnrichXPath('إضافة إثراء') : null);
+      const addBtn = () => findBtn(ASSIGN_BTN[type]) || (type === 'enrichment' ? byEnrichXPath('إضافة إثراء') : null);
+      const btn = addBtn() || (want.includes(type) ? await waitFor(addBtn, 6000, 200) : null);
       patchRun({ tried: tried.concat([type]) });
       if (!btn || btn.disabled) continue;
       engineSay('إضافة ' + (ADDON_LABEL[type] || type) + '…');
@@ -1473,7 +1474,7 @@
     bar.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">' +
         '<div>' +
-          '<div style="font-weight:800;font-size:15.3px;color:' + p.brandDark + ';">معاينة قبل الحفظ — ' + escHtml(lessonTxt) + '</div>' +
+          '<div style="font-weight:800;font-size:15.4px;color:' + p.brandDark + ';">معاينة قبل الحفظ — ' + escHtml(lessonTxt) + '</div>' +
           '<div style="font-size:12px;color:' + p.muted + ';">تم تعبئة الحقول تلقائياً. راجع الصفحة ثم اضغط «اعتماد وحفظ الآن» أو احفظ الإعداد كقالب.</div>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
@@ -1728,10 +1729,13 @@
       if (!currentBank() && isLessonPrepStep2()) return true;
       const m = !confirmed && findTopModal();
       // اختيار الواجب يفتح نافذة تواريخ تنتهي بزر «حفظ»
-      const yes = m && (findBtn(['نعم', 'موافق', 'تأكيد'], { root: m }) || (txt(m).includes('بداية الواجب') ? findBtn(['حفظ'], { root: m, exact: true }) : null));
+      // نافذة مواعيد الواجب أو النشاط أو الاختبار: نكمل مدة الاختبار ثم «حفظ»
+      const dated = m && /(بداية|نهاية)\s*(الواجب|النشاط|الاختبار|الإختبار)/.test(txt(m));
+      if (dated) { const d = m.querySelector('input[name="eduration"]'); if (d && !d.value) setNativeValue(d, String(getCfg().examMinutes || 10)); }
+      const yes = m && (findBtn(['نعم', 'موافق', 'تأكيد'], { root: m }) || (dated ? Array.from(m.querySelectorAll('button,a,input[type="submit"]')).find(b => isVisible(b) && nrm(getControlLabel(b)) === nrm('حفظ')) : null));
       if (yes) { confirmed = true; hardClick(yes); }
       return null;
-    }, 25000, 250);
+    }, 40000, 250);
     if (left) {
       const now = getRun() || run;
       // أنشأنا إثراءً لأن الدرس بلا محتوى: نضيف معه الواجب
@@ -1741,8 +1745,10 @@
       return;
     }
     // لم تنتقل الصفحة: الاختيار لم يتم
-    const tries = (getRun() || run).pickTries || 0;
-    patchRun({ assignDone: false, done: ((getRun() || run).done || []).filter(t => t !== kind), pickTries: tries + 1, tried: tries < 1 ? [] : (getRun() || run).tried });
+    const all = Object.assign({}, (getRun() || run).pickTries), tries = all[kind] || 0; all[kind] = tries + 1;
+    const open = findTopModal();
+    if (open) { const x = open.querySelector('.close,.btn-close,[data-dismiss="modal"],[data-bs-dismiss="modal"]'); if (x) { hardClick(x); await sleep(600); } }
+    patchRun({ assignDone: false, done: ((getRun() || run).done || []).filter(t => t !== kind), pickTries: all, tried: ((getRun() || run).tried || []).filter(t => tries > 0 || t !== kind) });
     await goBack();
   }
 
@@ -3509,7 +3515,7 @@
   const schoolColor = (sid) => SCHOOL_COLORS[Math.max(0, schoolList().findIndex(x => sidOf(x.u) === sid)) % SCHOOL_COLORS.length];
   const shortSchool = (n) => String(n || '').replace(/^(مدرسة)\s+/, '').slice(0, 28);
   function cacheSchool() {
-    const sid = sidNow(); if (!sid) return;
+    const sid = sidNow(); if (!sid || document.visibilityState === 'hidden') return;
     const sc = schoolList().find(x => sidOf(x.u) === sid); if (!sc) return;
     const moved = getState(K_SCHOOL) !== sc.n;
     const g = gridScan(true), real = syncRealWeekDateFromMadrasati(); if (!g || !g.length || !real) return;
@@ -3549,22 +3555,69 @@
     if (q.week && real && normHijri(real.rawStart) !== normHijri(q.week)) return showToast('فُتحت المدرسة على أسبوع آخر. انتقل إلى الأسبوع المطلوب ثم اضغط مرة أخرى.', 'warn');
     if (q.act === 'att') startAttendance(q.id); else prepareOne(q.id);
   }
+  const periodNo = (s) => String(s.periodNum || '').replace(/^الحصة\s*/, '');
+  const cardShell = (p, border, color, op) => '<div class="td-card" style="background:' + p.surface + ';border:1px solid ' + border + ';border-inline-start:4px solid ' + color + ';border-radius:8px;padding:4px 6px;display:flex;flex-direction:column;gap:3px;opacity:' + op + ';">';
+  const cardHead = (p, lead, s, state, c) => '<div style="display:flex;align-items:center;gap:4px;font-size:11px;min-width:0;">' + lead + '<b style="flex:1;font-size:12px;color:' + p.text + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escHtml(s.subjectName) + '</b><b style="color:' + c + ';white-space:nowrap;">' + state + '</b></div>';
+  const cardSub = (p, s, color, school) => '<div style="font-size:11px;color:' + p.muted + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escHtml([s.gradeName, s.sectionCode].filter(v => v && v !== '—').join(' · ')) + (school ? ' · <b style="color:' + color + ';">' + escHtml((String(school).match(/الابتدائية|المتوسطة|الثانوية/) || [shortSchool(school)])[0]) + '</b>' : '') + '</div>';
   function otherCard(s, sc, p) {
     const done = s.lessonPrepared, missed = !done && (s.status === 'missed' || isOut(s) || isHolidaySlot(s)), color = schoolColor(sc.sid);
-    const b = (act, label, solid) => '<button type="button" data-action="other" data-sid="' + escHtml(sc.sid) + '" data-act="' + act + '" data-slot-id="' + escHtml(s.id) + '" style="border:1px solid ' + color + ';background:' + (solid ? color : p.surface) + ';color:' + (solid ? '#fff' : color) + ';border-radius:7px;padding:6px;font-family:inherit;font-size:11.5px;font-weight:800;cursor:pointer;">' + label + '</button>';
-    return '<div class="td-card" style="background:' + p.surface + ';border:1px solid ' + (done ? p.ok : missed ? p.red : p.borderSoft) + ';border-inline-start:5px solid ' + color + ';border-radius:9px;padding:8px;display:flex;flex-direction:column;gap:5px;">' +
-      '<div style="display:flex;justify-content:space-between;gap:4px;font-size:11px;"><span style="color:' + p.muted + ';">' + escHtml(s.periodNum) + '</span><b style="color:' + (done ? p.ok : missed ? '#c2410c' : p.brandDark) + ';">' + (done ? 'محضّرة' : missed ? 'غير قابلة للتحضير' : 'قابلة للتحضير') + '</b></div>' +
-      '<div style="font-size:12.5px;font-weight:800;color:' + p.text + ';">' + escHtml(s.subjectName) + '</div><div style="font-size:11px;color:' + p.muted + ';">' + escHtml(s.gradeName + ' · ' + s.sectionCode) + '</div>' +
-      '<div style="font-size:10.5px;font-weight:800;color:' + color + ';">🏫 ' + escHtml(shortSchool(sc.n)) + '</div>' +
-      (!done && !missed ? b('prep', 'تحضير', true) : '') + (s.attendanceDone ? '<div style="font-size:11px;font-weight:800;color:' + p.ok + ';">✔ تم تحضير الطلاب</div>' : b('att', 'تحضير الطلاب', false)) + '</div>';
+    const b = (act, label, solid) => '<button type="button" data-action="other" data-sid="' + escHtml(sc.sid) + '" data-act="' + act + '" data-slot-id="' + escHtml(s.id) + '" style="border:1px solid ' + color + ';background:' + (solid ? color : p.surface) + ';color:' + (solid ? '#fff' : color) + ';border-radius:6px;padding:3px;flex:1;font-family:inherit;font-size:11px;font-weight:800;cursor:pointer;">' + label + '</button>';
+    return cardShell(p, done ? p.ok : missed ? p.red : p.borderSoft, color, 1) +
+      cardHead(p, '<span style="color:' + p.muted + ';">' + escHtml(periodNo(s)) + '</span>', s, done ? 'محضّرة' : missed ? 'غير قابلة' : 'قابلة', done ? p.ok : missed ? '#c2410c' : p.brandDark) +
+      cardSub(p, s, color, sc.n) +
+      '<div style="display:flex;gap:4px;">' + (!done && !missed ? b('prep', 'تحضير', true) : '') + (s.attendanceDone ? '<span style="flex:1;font-size:11px;font-weight:800;text-align:center;color:' + p.ok + ';">✔ الطلاب</span>' : b('att', 'الطلاب', false)) + '</div></div>';
   }
+  const viewFilter = () => getState('td_v5_filter') || 'all';
+  function inView(slot, sid) {
+    const f = viewFilter();
+    return f === 'all' || (f.indexOf('st:') === 0 ? stageOf(slot.gradeName) === f.slice(3) : f === sid);
+  }
+  function filterSelect(other, p) {
+    const list = schoolList(); if (!list.length) return '';
+    const stages = Array.from(new Set(liveSlots.concat(...other.list.map(x => x.data ? x.data.slots : [])).map(x => stageOf(x.gradeName)).filter(Boolean)));
+    const opt = (v, t) => '<option value="' + escHtml(v) + '"' + (viewFilter() === v ? ' selected' : '') + '>' + escHtml(t) + '</option>';
+    const NAMES = { 'ابتدا': 'المرحلة الابتدائية', 'متوسط': 'المرحلة المتوسطة', 'ثانوي': 'المرحلة الثانوية' };
+    return '<select id="td-filter" aria-label="المدرسة" style="border:1.5px solid ' + p.brand + ';background:' + p.surface + ';color:' + p.brandDark + ';border-radius:8px;padding:5px 8px;font-family:inherit;font-size:12px;font-weight:800;max-width:220px;">' +
+      opt('all', '🏫 كل المدارس') + list.map(x => opt(sidOf(x.u), '🏫 ' + shortSchool(x.n))).join('') +
+      (stages.length > list.length ? stages.map(k => opt('st:' + k, NAMES[k] || k)).join('') : '') + '</select>';
+  }
+  document.addEventListener('change', (e) => { if (e.target && e.target.id === 'td-filter') { setState('td_v5_filter', e.target.value); renderDashboard(); } });
+  // الهاتف: يوم واحد في الشاشة
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('#td-app button[data-day-tab]'); if (!b) return;
+    ssSet('td_day', b.dataset.dayTab); renderDashboard();
+  });
+  function weekCss() {
+    if (document.getElementById('td-week-css')) return;
+    const st = document.createElement('style'); st.id = 'td-week-css';
+    st.textContent = '#td-app .td-week{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:6px}' +
+      '#td-app .td-days{display:none}#td-app .td-card button,#td-app .td-card summary{line-height:1.5}' +
+      '#td-app .td-card summary{list-style:none;cursor:pointer}#td-app .td-card summary::-webkit-details-marker{display:none}' +
+      '@media (max-width:760px){#td-app .td-week{grid-template-columns:1fr}#td-app .td-week>div:not(.td-on){display:none!important}' +
+      '#td-app .td-days{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:5px}#td-app .td-card button{min-height:28px}' +
+      // الهاتف: رأس مختصر، وأدوات في سطر واحد يُسحب أفقيًا
+      '#td-app #td-hello{display:none!important}#td-app .td-hdr{padding:5px 8px!important;gap:5px!important}' +
+      '#td-app .td-tools,#td-app .td-adds{flex-wrap:nowrap!important;overflow-x:auto;max-width:100%}#td-app .td-tools>*,#td-app .td-adds>*{flex:none;white-space:nowrap}#td-app .td-count{display:none}}';
+    (document.head || document.documentElement).appendChild(st);
+  }
+  // نصغّر الأسبوع قليلاً حين يزيد أطول يوم على ارتفاع الشاشة (حتى 84%)
+  function fitWeek(root) {
+    const g = root && root.querySelector('.td-week'); if (!g || window.innerWidth <= 760) return;
+    const z = Number(g.style.zoom) || 1, r = g.getBoundingClientRect(); if (!r.height) return;
+    const cards = Array.from(g.querySelectorAll('.td-card')); if (!cards.length) return;
+    const h = (Math.max.apply(null, cards.map(c => c.getBoundingClientRect().bottom)) - r.top) / z + 8, room = window.innerHeight - r.top - 14;
+    const next = room > 200 && h > room ? Math.max(0.84, room / h) : 1;
+    if (Math.abs(next - z) > 0.01) g.style.zoom = next === 1 ? '' : String(next);
+  }
+  setInterval(() => { try { fitWeek(document.getElementById('td-app')); } catch (e) {} }, 700);
+
   function allSummary(other, mine, p) {
     if (!other.list.length) return '';
     const slots = mine.concat(...other.list.map(x => x.data ? x.data.slots : []));
     const done = slots.filter(x => x.lessonPrepared).length, open = slots.filter(x => !x.lessonPrepared && x.status !== 'missed' && !isOut(x) && !isHolidaySlot(x)).length;
     const unread = other.list.filter(x => !x.data).map(x => '<button type="button" data-action="other" data-sid="' + escHtml(x.sid) + '" style="border:1.5px dashed ' + schoolColor(x.sid) + ';background:' + p.surface + ';color:' + schoolColor(x.sid) + ';border-radius:99px;padding:5px 12px;font-family:inherit;font-size:11.5px;font-weight:800;cursor:pointer;">↻ اقرأ جدول ' + escHtml(shortSchool(x.n)) + ' لهذا الأسبوع</button>').join('');
     const read = other.list.filter(x => x.data).map(x => { const d = new Date(x.data.t); return shortSchool(x.n) + ': آخر قراءة ' + d.getDate() + '/' + (d.getMonth() + 1) + ' ' + d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }).join(' · ');
-    return '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:12px;font-weight:800;color:' + p.text + ';"><span>📅 جدولك في كل مدارسك · قابلة للتحضير الآن ' + open + '</span>' + unread + (read ? '<span style="font-weight:600;font-size:11px;color:' + p.muted + ';">' + escHtml(read) + '</span>' : '') + '</div>';
+    return unread ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;" title="' + escHtml(read) + '">' + unread + '</div>' : '';
   }
 
   // مؤشر متوهج على صفحة المدارس حتى يختار المعلم مدرسته ويظهر الجدول
@@ -5125,8 +5178,8 @@
     if (!panel(root, 'graph', 'رسم بياني وهندسة', box, { w: 800, h: 600 })) return;
     const host = box.querySelector('#td-jxg'), hint = box.querySelector('[data-hint]');
     try {
-      await lib(CDN + 'jsxgraph@1.15.3/distrib/jsxgraphcore.js');
-      if (!document.getElementById('td-jxg-css')) { const st = document.createElement('style'); st.id = 'td-jxg-css'; st.textContent = await (await fetch(CDN + 'jsxgraph@1.15.3/distrib/jsxgraph.css')).text(); document.head.appendChild(st); }
+      await lib(CDN + 'jsxgraph@1.15.4/distrib/jsxgraphcore.js');
+      if (!document.getElementById('td-jxg-css')) { const st = document.createElement('style'); st.id = 'td-jxg-css'; st.textContent = await (await fetch(CDN + 'jsxgraph@1.15.4/distrib/jsxgraph.css')).text(); document.head.appendChild(st); }
     } catch (e) { hint.textContent = 'تعذر تحميل أداة الرسم، تحقق من الإنترنت'; return; }
     const J = window.JXG; J.Options.text.display = 'internal';
     let gb, mode = 'move', picks = [], funcs = 0;
@@ -7343,7 +7396,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '15.3', source: scanSource, url: location.pathname,
+      version: '15.4', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -7353,7 +7406,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 15.3'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 15.4'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -7372,7 +7425,8 @@
     const pmFar = safeParse(getState(K_PREPMAP), {});
     liveSlots.forEach(s => { const k = wkNow + '|' + s.id; if (pmFar[k] && isTooFar(s)) { delete pmFar[k]; s.lessonPrepared = false; s.status = 'pending'; } });
     setState(K_PREPMAP, JSON.stringify(pmFar));
-    const everySlot = liveSlots.concat(...otherSchools(dates).list.map(x => x.data ? x.data.slots : []));
+    const oth = otherSchools(dates), mineView = liveSlots.filter(x => inView(x, oth.curSid));
+    const everySlot = mineView.concat(...oth.list.map(x => x.data ? x.data.slots.filter(v => inView(v, x.sid)) : []));
     const total = everySlot.length;
     const prepared = everySlot.filter(s => s.lessonPrepared).length;
     const pct = total ? Math.round((prepared / total) * 100) : 0;
@@ -7385,14 +7439,16 @@
     };
     const smallBtn = 'border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer;';
     const openSlots = liveSlots.filter(s => !s.lessonPrepared && s.status !== 'missed');
-    const addBar = openSlots.length ? '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 10px;"><span style="font-size:12px;font-weight:800;color:' + p.text + ';">يُرفق مع كل الحصص:</span>' + ADD_KINDS.map(k => {
+    const addBar = openSlots.length ? '<div class="td-adds" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0 0;"><span style="font-size:12px;font-weight:800;color:' + p.text + ';">يُرفق مع كل الحصص:</span>' + ADD_KINDS.map(k => {
       const n = openSlots.filter(s => addsFor(s.id, cfg).includes(k[0])).length, all = n === openSlots.length;
-      return '<button type="button" data-action="addon-all" data-k="' + k[0] + '" style="display:flex;gap:6px;align-items:center;border:1.5px ' + (n && !all ? 'dashed' : 'solid') + ' ' + k[2] + ';background:' + (all ? k[2] : 'transparent') + ';color:' + (all ? '#fff' : k[2]) + ';border-radius:99px;padding:6px 14px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit;"><span style="display:inline-block;width:14px;height:14px;line-height:13px;border:1.5px solid currentColor;border-radius:4px;text-align:center;font-size:11px;">' + (all ? '✓' : n ? '−' : '') + '</span>' + k[1] + (n && !all ? ' (' + n + ')' : '') + '</button>';
+      return '<button type="button" data-action="addon-all" data-k="' + k[0] + '" style="display:flex;gap:6px;align-items:center;border:1.5px ' + (n && !all ? 'dashed' : 'solid') + ' ' + k[2] + ';background:' + (all ? k[2] : 'transparent') + ';color:' + (all ? '#fff' : k[2]) + ';border-radius:99px;padding:2px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;"><span style="display:inline-block;width:14px;height:14px;line-height:13px;border:1.5px solid currentColor;border-radius:4px;text-align:center;font-size:11px;">' + (all ? '✓' : n ? '−' : '') + '</span>' + k[1] + (n && !all ? ' (' + n + ')' : '') + '</button>';
     }).join('') + '</div>' : '';
     const other = otherSchools(dates), miss = safeParse(getState(K_MISS), {});
-    const colsHtml = WEEK_DAYS.map(d => {
-      const daySlots = liveSlots.filter(s => s.dayName === d.key).sort((a, b) => a.periodOrder - b.periodOrder);
-      const extra = [].concat(...other.list.map(sc => sc.data ? sc.data.slots.filter(s => s.dayName === d.key).map(s => ({ order: s.periodOrder, html: otherCard(s, sc, p) })) : []));
+    const dayTabs = [];
+    weekCss();
+    let colsHtml = WEEK_DAYS.map(d => {
+      const daySlots = liveSlots.filter(s => s.dayName === d.key && inView(s, other.curSid)).sort((a, b) => a.periodOrder - b.periodOrder);
+      const extra = [].concat(...other.list.map(sc => sc.data ? sc.data.slots.filter(s => s.dayName === d.key && inView(s, sc.sid)).map(s => ({ order: s.periodOrder, html: otherCard(s, sc, p) })) : []));
       const mineCards = daySlots.map(s => {
         const isSel = selected.has(s.id);
         const cm = resolveCurriculumMatch(s, dates[d.key], cfg);
@@ -7401,71 +7457,67 @@
         const stKey = s.status || (s.lessonPrepared ? 'prepared' : 'pending');
         const st = ST[stKey] || ST.pending;
         const border = isHol ? p.warn : isSel ? p.brand : (stKey === 'prepared' ? p.ok : stKey === 'missed' ? p.red : p.borderSoft);
-        return '<div class="td-card" style="background:' + p.surface + ';border:1px solid ' + border + ';border-radius:9px;padding:8px;display:flex;flex-direction:column;gap:5px;opacity:' + (isHol ? '0.8' : '1') + ';">' +
-          (other.list.length ? '<div style="font-size:10.5px;font-weight:800;color:' + schoolColor(other.curSid) + ';">🏫 ' + escHtml(shortSchool(getState(K_SCHOOL))) + '</div>' : '') +
-          (s.lessonPrepared && miss[wkNow + '|' + s.id] ? '<div style="font-size:11px;font-weight:800;color:#b91c1c;background:#fef2f2;border-radius:6px;padding:3px 6px;">⚠ لم يُرفق: ' + escHtml(miss[wkNow + '|' + s.id].join('، ')) + '</div>' : '') +
-          '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:4px;">' +
-            '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:11.5px;color:' + p.muted + ';">' +
-              '<input type="checkbox" data-select-slot="' + escHtml(s.id) + '" ' + (isSel ? 'checked' : '') + (noPrep ? ' disabled' : '') + ' />' +
-              '<span>' + escHtml(s.periodNum) + '</span>' +
-            '</label>' +
-            '<span style="font-size:11px;font-weight:800;color:' + (isHol ? p.warn : st.c) + ';">' + (isHol ? 'إجازة' : st.t) + '</span>' +
-          '</div>' +
-          '<div style="font-weight:700;font-size:12.5px;color:' + p.text + ';">' + escHtml(s.subjectName) + '</div>' +
-          '<div style="font-size:11px;color:' + p.muted + ';">' + escHtml(s.gradeName) + ' · ' + escHtml(s.sectionCode) + '</div>' +
-          (sentMap[wkNow + '|' + s.id] && !s.attendanceDone ? '<div style="font-size:10.5px;font-weight:700;color:' + p.ok + ';">تم الإرسال إلى قائد المدرسة للموافقة</div>' : '') +
-          '<div style="font-size:10.5px;color:' + (isHol ? p.warn : p.brandDark) + ';">' + escHtml(isHol ? cm.label : (cm.rule ? ('الدرس: ' + cm.rule.lessonName) : 'وضع تسلسلي')) + '</div>' +
-          (s.lessonPrepared || noPrep ? '' : '<div style="display:flex;gap:4px;margin-top:2px;">' +
-            '<button data-action="prepare-slot" data-slot-id="' + escHtml(s.id) + '" type="button"' + (noPrep ? ' disabled' : '') + ' style="' + (noPrep ? 'opacity:.55;cursor:not-allowed;' : '') + 'flex:1;background:' + (s.lessonPrepared ? p.surfaceSoft : p.brand) + ';color:' + (s.lessonPrepared ? p.brandDark : '#fff') + ';border:' + (s.lessonPrepared ? '1px solid ' + p.border : 'none') + ';border-radius:7px;padding:6px 4px;font-size:11px;font-weight:700;cursor:pointer;">' + (isHol ? 'إجازة' : s.status === 'missed' ? 'غير قابلة' : s.lessonPrepared ? 'تعديل' : 'تحضير') + '</button>' +
-            (templates.length ? '<select data-apply-tpl="' + escHtml(s.id) + '" title="تحضير هذه الحصة بنفس درس محفوظ" style="max-width:130px;font-size:10.5px;border:1px solid ' + p.border + ';border-radius:7px;background:' + p.surface + ';color:' + p.text + ';padding:0 4px;">' +
-              '<option value="">تكرار درس محفوظ…</option>' +
-              templates.map(t => '<option value="' + escHtml(t.id) + '">' + escHtml(t.name) + '</option>').join('') +
-            '</select>' : '') +
-          '</div>') +
-          (s.lessonPrepared ? '<div style="display:flex;gap:4px;">' +
-            [['edit-lesson', 'تعديل', p.brandDark], ['delete-lesson', 'حذف الدرس', '#d92d20']].map(a => '<button data-action="' + a[0] + '" data-slot-id="' + escHtml(s.id) + '" type="button" style="flex:1;border:1px solid ' + a[2] + ';background:transparent;color:' + a[2] + ';border-radius:7px;padding:5px 4px;font-size:11px;font-weight:700;cursor:pointer;">' + a[1] + '</button>').join('') +
-          '</div>' : '') +
-          (s.lessonPrepared || noPrep ? '' : '<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">' + ADD_KINDS.map(k => { const on = addsFor(s.id, cfg).includes(k[0]); return '<button type="button" data-action="addon" data-slot-id="' + escHtml(s.id) + '" data-k="' + k[0] + '" aria-pressed="' + on + '" style="border:1.5px solid ' + k[2] + ';background:' + (on ? k[2] : 'transparent') + ';color:' + (on ? '#fff' : k[2]) + ';border-radius:8px;padding:4px 2px;font-size:10.5px;font-weight:800;cursor:pointer;font-family:inherit;">' + (on ? '✓ ' : '+ ') + k[1] + '</button>'; }).join('') + '</div>') +
-          '<button data-action="attendance" data-slot-id="' + escHtml(s.id) + '" type="button" style="border:1px solid ' + p.ok + ';background:' + (s.attendanceDone ? p.ok : p.okSoft) + ';color:' + (s.attendanceDone ? '#fff' : p.ok) + ';border-radius:7px;padding:5px 4px;font-size:11px;font-weight:700;cursor:pointer;">' + (s.attendanceDone ? '✔ تم تحضير الطلاب في مدرستي' : 'تحضير الطلاب في مدرستي') + '</button>' +
-        '</div>';
+        const color = other.list.length ? schoolColor(other.curSid) : p.brand, done = s.lessonPrepared, lost = done && miss[wkNow + '|' + s.id];
+        const mini = 'border-radius:6px;padding:3px 2px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;';
+        const act = (a, label, c, solid) => '<button data-action="' + a + '" data-slot-id="' + escHtml(s.id) + '" type="button" style="' + mini + 'flex:1;border:1px solid ' + c + ';background:' + (solid ? c : 'transparent') + ';color:' + (solid ? '#fff' : c) + ';">' + label + '</button>';
+        const lesson = isHol ? cm.label : (cm.rule ? cm.rule.lessonName : '');
+        return cardShell(p, border, color, isHol ? 0.8 : 1) +
+          cardHead(p, '<label style="display:flex;align-items:center;gap:3px;cursor:pointer;color:' + p.muted + ';"><input type="checkbox" style="margin:0;width:13px;height:13px;" data-select-slot="' + escHtml(s.id) + '" ' + (isSel ? 'checked' : '') + (noPrep ? ' disabled' : '') + ' />' + escHtml(periodNo(s)) + '</label>', s, isHol ? 'إجازة' : done ? 'محضّرة' : s.status === 'missed' ? 'غير قابلة' : stKey === 'active' ? 'نشطة' : 'قابلة', isHol ? p.warn : st.c) +
+          cardSub(p, s, color, other.list.length ? getState(K_SCHOOL) : '') +
+          (lesson ? '<div title="' + escHtml(lesson) + '" style="font-size:11px;color:' + (isHol ? p.warn : p.brandDark) + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escHtml(lesson) + '</div>' : '') +
+          (lost ? '<button type="button" data-action="miss-ok" data-slot-id="' + escHtml(s.id) + '" title="اضغط لإخفاء التنبيه بعد التأكد" style="' + mini + 'border:0;background:#fef2f2;color:#b91c1c;">⚠ لم يُرفق: ' + escHtml(lost.join('، ')) + ' ✕</button>' : '') +
+          (sentMap[wkNow + '|' + s.id] && !s.attendanceDone ? '<div style="font-size:10.5px;color:' + p.ok + ';">أُرسل لقائد المدرسة</div>' : '') +
+          (done || noPrep ? '' : '<div style="display:flex;gap:2px;">' + ADD_KINDS.map(k => { const on = addsFor(s.id, cfg).includes(k[0]); return '<button type="button" data-action="addon" data-slot-id="' + escHtml(s.id) + '" data-k="' + k[0] + '" aria-pressed="' + on + '" style="' + mini + 'flex:1;min-width:0;border:1px solid ' + k[2] + ';background:' + (on ? k[2] : 'transparent') + ';color:' + (on ? '#fff' : k[2]) + ';">' + k[1] + '</button>'; }).join('') + '</div>') +
+          '<div style="display:flex;gap:4px;align-items:stretch;">' +
+            (done ? act('edit-lesson', 'تعديل', p.brandDark) + act('delete-lesson', 'حذف', '#d92d20') : noPrep ? '' : act('prepare-slot', 'تحضير', p.brand, true)) +
+            act('attendance', s.attendanceDone ? '✔ الطلاب' : 'الطلاب', p.ok, s.attendanceDone) +
+            (!done && !noPrep && templates.length ? '<details style="position:relative;"><summary title="تكرار درس محفوظ" style="' + mini + 'border:1px solid ' + p.border + ';padding:3px 7px;">⋯</summary><select data-apply-tpl="' + escHtml(s.id) + '" style="position:absolute;inset-inline-end:0;z-index:5;width:170px;font-size:11px;border:1px solid ' + p.border + ';border-radius:7px;background:' + p.surface + ';color:' + p.text + ';padding:4px;"><option value="">تكرار درس محفوظ…</option>' + templates.map(t => '<option value="' + escHtml(t.id) + '">' + escHtml(t.name) + '</option>').join('') + '</select></details>' : '') +
+          '</div></div>';
       });
       const merged = mineCards.map((html, i) => ({ order: daySlots[i].periodOrder, html })).concat(extra).sort((a, b) => a.order - b.order);
       const cards = merged.length ? merged.map(x => x.html).join('') : '<div style="font-size:11.5px;color:' + p.muted + ';text-align:center;padding:12px 4px;">' + (total ? 'لا توجد حصص' : 'جاري قراءة الجدول من مدرستي…') + '</div>';
 
       const isToday = normHijri(dates[d.key] || '') === normHijri(formatHijriDate(new Date()));
-      return '<div style="background:' + p.bg + ';border:' + (isToday ? '2px solid ' + p.brand : '1px solid ' + p.borderSoft) + ';border-radius:11px;padding:8px;display:flex;flex-direction:column;gap:7px;">' +
-        '<div style="font-weight:700;font-size:12px;color:' + p.brandDark + ';text-align:center;border-bottom:1px solid ' + p.borderSoft + ';padding-bottom:6px;">' +
+      dayTabs.push({ k: d.key, n: merged.length, today: isToday });
+      return '<div data-col="' + d.key + '" style="background:' + p.bg + ';border:' + (isToday ? '2px solid ' + p.brand : '1px solid ' + p.borderSoft) + ';border-radius:9px;padding:4px;display:flex;flex-direction:column;gap:4px;min-width:0;">' +
+        '<div style="font-weight:700;font-size:11.5px;color:' + p.brandDark + ';text-align:center;white-space:nowrap;overflow:hidden;border-bottom:1px solid ' + p.borderSoft + ';padding-bottom:2px;">' +
           (isToday ? '<span style="background:' + p.brand + ';color:#fff;border-radius:99px;padding:1px 8px;font-size:10px;margin-inline-end:6px;">اليوم</span>' : '') + d.key + ' <span style="font-weight:400;color:' + p.muted + ';font-size:11px;">' + dates[d.key] + '</span>' +
         '</div>' + cards + '</div>';
     }).join('');
+    const saved = ssGet('td_day');
+    const onDay = dayTabs.some(t => t.k === saved) ? saved : (dayTabs.find(t => t.today) || dayTabs.find(t => t.n) || dayTabs[0]).k;
+    colsHtml = colsHtml.replace('data-col="' + onDay + '"', 'class="td-on" data-col="' + onDay + '"');
+    const tabsHtml = '<div class="td-days">' + dayTabs.map(t => '<button type="button" data-day-tab="' + t.k + '" style="border:1px solid ' + p.brand + ';background:' + (t.k === onDay ? p.brand : p.surface) + ';color:' + (t.k === onDay ? '#fff' : p.brandDark) + ';border-radius:8px;padding:6px 2px;font-family:inherit;font-size:12px;font-weight:800;">' + t.k + '<br><small>' + t.n + '</small></button>').join('') + '</div>';
+    const showMine = !liveSlots.length || viewFilter() === 'all' || mineView.length > 0;
 
     bodyEl.innerHTML =
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid ' + p.borderSoft + ';">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding-bottom:5px;border-bottom:1px solid ' + p.borderSoft + ';">' +
         '<div style="display:flex;align-items:center;gap:8px;">' +
           '<button data-action="nav-prev" type="button" title="الأسبوع السابق" style="' + smallBtn + 'width:30px;height:30px;padding:0;">→</button>' +
           '<span style="font-weight:700;font-size:13px;color:' + p.text + ';">' + escHtml(rangeLabel) + '</span>' +
           '<button data-action="nav-next" type="button" title="الأسبوع التالي" style="' + smallBtn + 'width:30px;height:30px;padding:0;">←</button>' +
+          filterSelect(oth, p) +
         '</div>' +
-        '<div style="font-size:12px;color:' + p.muted + ';text-align:center;">المنجز: <strong style="color:' + p.text + ';">' + prepared + ' / ' + total + '</strong><div style="font-size:11px;margin-top:2px;"><span style="color:' + p.ok + ';">محضّرة ' + prepared + '</span> · <span style="color:' + p.brandDark + ';">قابلة للتحضير ' + everySlot.filter(x => !x.lessonPrepared && x.status !== 'missed' && !isOut(x)).length + '</span> · <span style="color:#c2410c;">غير قابلة ' + everySlot.filter(x => !x.lessonPrepared && (x.status === 'missed' || isOut(x))).length + '</span></div></div>' +
-        '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+        '<div class="td-count" style="font-size:12px;color:' + p.muted + ';text-align:center;">المنجز: <strong style="color:' + p.text + ';">' + prepared + ' / ' + total + '</strong><div style="font-size:11px;"><span style="color:' + p.ok + ';">محضّرة ' + prepared + '</span> · <span style="color:' + p.brandDark + ';">قابلة للتحضير ' + everySlot.filter(x => !x.lessonPrepared && x.status !== 'missed' && !isOut(x)).length + '</span> · <span style="color:#c2410c;">غير قابلة ' + everySlot.filter(x => !x.lessonPrepared && (x.status === 'missed' || isOut(x))).length + '</span></div></div>' +
+        '<div class="td-tools" style="display:flex;gap:6px;flex-wrap:wrap;">' +
         '<button data-action="auto-toggle" type="button" role="switch" aria-checked="' + autoOn() + '" style="' + smallBtn + 'display:flex;align-items:center;gap:6px;">' +
           '<span>التحضير التلقائي</span><span dir="ltr" style="width:34px;height:18px;border-radius:99px;position:relative;background:' + (autoOn() ? p.ok : '#cbd5e1') + ';"><span style="position:absolute;top:2px;left:' + (autoOn() ? '18px' : '2px') + ';width:14px;height:14px;border-radius:50%;background:#fff;"></span></span></button>' +
         (!autoOn() || Object.values(getDists()).some(d => d.approved) ? '' : '<select id="td-per" title="عدد الحصص لكل درس" style="padding:7px;border-radius:8px;border:1px solid ' + p.ok + ';font-family:inherit;font-weight:700;">' +
           [1, 2, 3, 4].map(n => '<option value="' + n + '"' + (perLesson() === n ? ' selected' : '') + '>' + ['حصة', 'حصتان', '3 حصص', '4 حصص'][n - 1] + ' لكل درس</option>').join('') + '</select>') +
         '<button data-action="ics" type="button" style="' + smallBtn + '">' + (getState('td_v5_ics_sig') && getState('td_v5_ics_sig') !== slotsSig() ? 'تنبيهات الحصص ●' : 'تنبيهات الحصص') + '</button>' +
-        '<button data-action="prepare-all" type="button" style="background:' + p.ok + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">' + (otherSchools(dates).list.length ? 'تحضير حصص هذه المدرسة' : 'تحضير كل الحصص القابلة للتحضير') + ' (' + liveSlots.filter(x => x.status === 'pending').length + ')</button>' +
+        (!showMine ? '' : '<button data-action="prepare-all" type="button" style="background:' + p.ok + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">' + (oth.list.length ? 'تحضير حصص ' + escHtml((String(getState(K_SCHOOL)).match(/الابتدائية|المتوسطة|الثانوية/) || ['هذه المدرسة'])[0]) : 'تحضير كل الحصص القابلة للتحضير') + ' (' + liveSlots.filter(x => x.status === 'pending').length + ')</button>') +
           (!selected.size ? '' : '<button data-action="batch-run" type="button" style="background:' + (selected.size ? p.brand : p.border) + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">تحضير المحدد (' + selected.size + ')</button>') +
           '<button data-action="sync-schedule" type="button" style="border:1px solid ' + p.brand + ';background:' + p.surfaceSoft + ';color:' + p.brandDark + ';border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">تحديث الجدول</button>' +
         '</div>' +
       '</div>' +
       (() => {
-        const pct = liveSlots.length ? Math.round(liveSlots.filter(x => x.lessonPrepared).length * 100 / liveSlots.length) : 0;
-        return '<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-top:10px;color:' + p.text + ';"><span>نسبة الحصص المحضّرة</span><span style="color:' + p.ok + ';font-size:14px;">' + pct + '%</span></div>' +
-          '<div role="progressbar" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100" style="height:10px;border-radius:99px;background:' + p.borderSoft + ';margin-top:4px;overflow:hidden;"><div style="height:100%;border-radius:99px;background:' + p.ok + ';width:' + pct + '%;transition:width .4s;"></div></div>';
+        const pct = everySlot.length ? Math.round(everySlot.filter(x => x.lessonPrepared).length * 100 / everySlot.length) : 0;
+        return '<div role="progressbar" aria-label="نسبة الحصص المحضّرة" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100" style="display:flex;align-items:center;gap:6px;margin-top:5px;"><div style="flex:1;height:6px;border-radius:99px;background:' + p.borderSoft + ';overflow:hidden;"><div style="height:100%;background:' + p.ok + ';width:' + pct + '%;"></div></div><b style="font-size:12px;color:' + p.ok + ';">' + pct + '%</b></div>';
       })() +
       allSummary(other, liveSlots, p) +
-      addBar +
-      '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-top:12px;">' + colsHtml + '</div>';
+      (showMine ? addBar : '') + tabsHtml +
+      '<div class="td-week">' + colsHtml + '</div>';
+   
   }
 
   function renderTemplatesTab(bodyEl) {
@@ -7594,7 +7646,7 @@
       btn.style.background = act ? p.brand : 'transparent';
       btn.style.color = act ? '#fff' : p.muted;
     });
-    if (activeTab === 'schedule') { renderScheduleTab(body); body.insertAdjacentHTML('afterbegin', schoolBar()); }
+    if (activeTab === 'schedule') { renderScheduleTab(body); if (!safeParse(getState(K_SCHOOLS), []).length || /^\/Dashboards\/Schools\/?$/i.test(location.pathname)) body.insertAdjacentHTML('afterbegin', schoolBar()); }
     else if (activeTab === 'hub') { renderHub(body); body.insertAdjacentHTML('afterbegin', schoolBar()); }
     else if (activeTab === 'exam') renderExam(body);
     else if (activeTab === 'perf') renderPerf(body);
@@ -7654,7 +7706,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 15.3</div>' +
+          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 15.4</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
@@ -7735,6 +7787,7 @@
         setState(K_SLOTADD, JSON.stringify(map)); lastSig = ''; renderDashboard();
       }
       else if (act === 'attendance') { startAttendance(el.getAttribute('data-slot-id')); }
+      else if (act === 'miss-ok') { const m = safeParse(getState(K_MISS), {}); delete m[currentWeekKey() + '|' + el.getAttribute('data-slot-id')]; setState(K_MISS, JSON.stringify(m)); renderDashboard(); }
       else if (act === 'other') { goSchool(el.getAttribute('data-sid'), el.getAttribute('data-slot-id'), el.getAttribute('data-act')); }
       else if (act === 'slot-pop') { slotPopup(); }
       else if (act === 'att-done') { markAttSent({ id: el.getAttribute('data-slot-id') }); renderNow(); }
