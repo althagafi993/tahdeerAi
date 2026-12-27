@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      15.0
+// @version      15.1
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://althagafi993.github.io/tahdeerAi/*
@@ -22,7 +22,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '15.0'); return; }
+  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '15.1'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -1443,7 +1443,7 @@
     bar.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">' +
         '<div>' +
-          '<div style="font-weight:800;font-size:15.0px;color:' + p.brandDark + ';">معاينة قبل الحفظ — ' + escHtml(lessonTxt) + '</div>' +
+          '<div style="font-weight:800;font-size:15.1px;color:' + p.brandDark + ';">معاينة قبل الحفظ — ' + escHtml(lessonTxt) + '</div>' +
           '<div style="font-size:12px;color:' + p.muted + ';">تم تعبئة الحقول تلقائياً. راجع الصفحة ثم اضغط «اعتماد وحفظ الآن» أو احفظ الإعداد كقالب.</div>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
@@ -4517,6 +4517,18 @@
     const o = { x, t: Date.now() };
     return { k: s[0], o, left: s[1] - ((Date.now() - demo) % 6000), late: s[0] === 'late' ? [o] : [], demo: true, done: step === 3 };
   }
+  // وقت دوام المعلم: الصباحي 6:30 ولمدة 7 ساعات، والمسائي من أول حصة إلى آخر حصة في جدوله
+  function workingNow() {
+    const day = new Date().getDay(); if (day === 5 || day === 6) return false;
+    const list = todaySlots(), now = Date.now(), M = 60000;
+    if (liveSlots.length && !list.length && liveSlots.some(isHolidaySlot)) return false;
+    const starts = safeParse(getState(K_TIMES), {}), hm = (x) => (starts[x.periodOrder] || PERIOD_STARTS[x.periodOrder - 1] || '07:00').split(':').reduce((h, m) => h * 60 + +m, 0);
+    const at = (min) => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() + min * M; };
+    const evening = liveSlots.length && Math.min(...liveSlots.map(hm)) >= 12 * 60;
+    if (evening) return !!list.length && now >= list[0].t && now < list[list.length - 1].t + 60 * M;
+    const last = list.length ? list[list.length - 1].t + 60 * M : 0;
+    return now >= at(6 * 60 + 30) && now < Math.max(at(13 * 60 + 30), last);
+  }
   function nowInfo(ph) {
     if (!ph) return { k: 'idle', title: 'لا حصة الآن', sub: 'تظهر هنا حصتك وقت بدئها', cap: '', time: '', msg: '' };
     const x = ph.o.x, done = ph.demo ? !!ph.done : attDone(x), k = ph.k;
@@ -4530,7 +4542,8 @@
     return r;
   }
   function renderNow() {
-    const ph = demo ? demoPhase() : slotPhase();
+    const off0 = !demo && !workingNow();
+    const ph = demo ? demoPhase() : off0 ? null : slotPhase();
     const i = nowInfo(ph), color = PHASE_COLOR[i.k], soon = i.k === 'next' || i.k === 'before'; // حصة قادمة: أحمر متوهج
     const mini = document.getElementById('td-mini-chip');
     if (mini) {
@@ -4542,6 +4555,17 @@
     const el = document.getElementById('td-now'); if (!el) return;
     if (activeTab !== 'schedule') { el.style.display = 'none'; return; }
     const p = palette();
+    if (off0) { // خارج الدوام: أزرار صغيرة فقط دون شريط الحصة
+      const sig0 = 'off|' + p.surface;
+      if (sig0 !== nowSig || !el.firstChild) {
+        nowSig = sig0;
+        const b0 = (act, label) => '<button type="button" data-action="' + act + '" style="border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.brandDark + ';border-radius:8px;padding:4px 12px;font-family:inherit;font-size:12px;font-weight:700;cursor:pointer;">' + label + '</button>';
+        el.innerHTML = b0('board', '✏️ السبورة') + b0('att-reports', 'التقارير');
+        el.style.cssText = 'margin:6px 14px 0;display:flex;gap:6px;justify-content:flex-end;flex:none;';
+      }
+      el.style.display = 'flex';
+      return;
+    }
     const sig = [i.k, i.title, i.sub, i.msg, i.done, !!demo, i.x && i.x.lessonPrepared, ph && ph.late.length, p.surface].join('|');
     if (sig !== nowSig || !el.firstChild) {
       nowSig = sig;
@@ -4978,8 +5002,8 @@
     if (!panel(root, 'graph', 'رسم بياني وهندسة', box, { w: 800, h: 600 })) return;
     const host = box.querySelector('#td-jxg'), hint = box.querySelector('[data-hint]');
     try {
-      await lib(CDN + 'jsxgraph@1.15.0/distrib/jsxgraphcore.js');
-      if (!document.getElementById('td-jxg-css')) { const st = document.createElement('style'); st.id = 'td-jxg-css'; st.textContent = await (await fetch(CDN + 'jsxgraph@1.15.0/distrib/jsxgraph.css')).text(); document.head.appendChild(st); }
+      await lib(CDN + 'jsxgraph@1.15.1/distrib/jsxgraphcore.js');
+      if (!document.getElementById('td-jxg-css')) { const st = document.createElement('style'); st.id = 'td-jxg-css'; st.textContent = await (await fetch(CDN + 'jsxgraph@1.15.1/distrib/jsxgraph.css')).text(); document.head.appendChild(st); }
     } catch (e) { hint.textContent = 'تعذر تحميل أداة الرسم، تحقق من الإنترنت'; return; }
     const J = window.JXG; J.Options.text.display = 'internal';
     let gb, mode = 'move', picks = [], funcs = 0;
@@ -5452,6 +5476,41 @@
     else { it.x = fx(it.x); it.y = fy(it.y); if (it.X !== undefined) { it.X = fx(it.X); it.Y = fy(it.Y); } if (it.t === 'text') it.z = (it.z || 1) * k; }
   }
 
+  // تجمع أزرار السبورة في مجموعات تفتح كل منها لوحة عائمة، والأزرار نفسها تبقى كما هي
+  function groupTools(root, p, css) {
+    const GROUPS = {
+      ext: ['🌐', 'خدمات', ['yt', 'labs', 'maps', 'quran', 'english', 'desmos', 'ggb']],
+      write: ['✏️', 'الكتابة', ['t:pen', 't:hl', 't:er', 't:line', 't:text', 'shapes', 'colors', 'sizes']],
+      math: ['📐', 'الهندسة', ['graph', 'fn', 'geo', 'calc']],
+      view: ['🎯', 'الصف', ['wheel', 'spot', 'mag', 'play', 'bgs', 'img', 'zin', 'zfit', 'zout', 't:pan']],
+      file: ['💾', 'الملفات', ['open', 'save', 'pdf', 'rec', 'clear']]
+    };
+    const bars = root.querySelectorAll(':scope > div'), top = bars[0], bottom = bars[bars.length - 1];
+    const find = (k) => root.querySelector(k.startsWith('t:') ? '[data-b="t"][data-t="' + k.slice(2) + '"]' : '[data-b="' + k + '"]');
+    const sheets = [], shut = () => sheets.forEach(x => { x.style.display = 'none'; });
+    Object.entries(GROUPS).forEach(([id, [ico, name, keys]]) => {
+      const sheet = document.createElement('div'); sheet.dataset.sheet = id;
+      sheet.style.cssText = 'display:none;position:absolute;left:8px;right:8px;bottom:64px;z-index:7;background:#fff;border:1px solid ' + p.border + ';border-radius:16px;padding:10px;box-shadow:0 12px 40px rgba(15,23,42,.3);flex-wrap:wrap;gap:8px;justify-content:center;max-height:55%;overflow:auto;';
+      sheet.innerHTML = '<div style="width:100%;font-weight:800;color:' + p.brandDark + ';text-align:center;">' + name + '</div>';
+      keys.forEach(k => { const el = find(k); if (el) { el.style.minWidth = '64px'; el.style.height = '46px'; sheet.appendChild(el); } });
+      root.appendChild(sheet); sheets.push(sheet);
+      const g = document.createElement('button'); g.type = 'button'; g.dataset.group = id; g.setAttribute('aria-label', name); g.style.cssText = css + 'flex-direction:column;gap:0;height:48px;min-width:54px;padding:0 4px;font-size:10.5px;';
+      g.innerHTML = '<span style="font-size:18px;line-height:1.2;">' + ico + '</span>' + name;
+      g.addEventListener('click', () => { const open = sheet.style.display === 'none'; shut(); const m = root.querySelector('[data-menu]'); if (m) m.remove(); sheet.style.display = open ? 'flex' : 'none'; });
+      bottom.appendChild(g);
+    });
+    ['select', 'undo', 'redo'].forEach(k => { const el = find(k === 'select' ? 't:select' : k); if (el) bottom.insertBefore(el, bottom.firstChild); });
+    top.querySelector('b').style.width = '100%';
+    bottom.style.gap = '3px'; bottom.style.padding = '6px 4px';
+    bottom.querySelectorAll(':scope > [data-b]').forEach(el => { el.style.minWidth = '34px'; el.style.padding = '0'; });
+    bottom.querySelectorAll(':scope > [data-group]').forEach(el => { el.style.minWidth = '46px'; });
+    top.style.justifyContent = 'center';
+    // بعد اختيار أداة تُغلق اللوحة، عدا القوائم الفرعية التي تحتاج موضع زرها
+    root.addEventListener('click', (e) => { const el = e.target.closest('[data-sheet] [data-b]'); if (el && !['colors', 'sizes', 'shapes', 'bgs', 'geo', 'zin', 'zout', 'zfit'].includes(el.dataset.b)) setTimeout(shut, 0); });
+    root.addEventListener('click', (e) => { if (e.target.closest('[data-menu] [data-b]')) shut(); });
+    root.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-stage]')) shut(); }, true);
+  }
+
   function openBoard() {
     if (document.getElementById('td-board')) return;
     const p = palette();
@@ -5482,6 +5541,7 @@
         (window.MediaRecorder && HTMLCanvasElement.prototype.captureStream ? ic('rec', 'rec', 'تسجيل فيديو') : '') + ic('clear', 'clear', 'مسح الصفحة') +
         '<input type="file" accept=".pdf,.docx,.xlsx,.xls,.csv,.pptx,.txt,image/*,video/*,audio/*" data-file style="display:none;"></div>';
     document.body.appendChild(root);
+    if (window.matchMedia('(max-width:760px),(max-height:520px)').matches) groupTools(root, p, css);
     const q = (s) => root.querySelector(s), stage = q('[data-stage]'), bgc = q('[data-bgc]'), ink = q('[data-ink]'), top = q('[data-top]'), g = ink.getContext('2d'), tg = top.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1);
     const view = { k: 1, x: 0, y: 0 }, tools = [], fingers = new Map();
     let pinch = null, W = 0, H = 0, cur = null, anim = 0, rec = null, recT = 0, sel = [], drag = null, spot = null, mag = null;
@@ -7087,12 +7147,21 @@
   function renderRunBanner() {
     const el = document.getElementById('td-run-banner');
     if (!el) return;
-    if (getState(K_PREP_BUSY) !== '1') { el.style.display = 'none'; return; }
+    if (getState(K_PREP_BUSY) !== '1') { el.style.display = 'none'; delete el.dataset.pct; return; }
     const p = palette();
     const run = getRun() || {};
     const slot = liveSlots.find(s => s.id === run.slotId);
     const qLeft = getQueue().length;
-    const pct = Math.min(100, Math.round((Math.max(activeStep, 1) / 5) * 100));
+    // النسبة من الحصص المنتهية ومن خطوة الحصة الجارية، ولا ترجع إلى الوراء
+    const batch = getBatch(), total = Math.max(batch ? batch.total : 0, qLeft + 1);
+    const at = total - qLeft - 1, key = 'td_pct_' + (run.started || 0);
+    let pct = Math.round((at + Math.min(Math.max(activeStep, 1), 5) / 5.5) * 100 / total);
+    const prev = batch ? safeParse(getState('td_v5_pct'), null) : null;
+    if (prev && prev.total === total && prev.at === at) pct = Math.max(pct, prev.pct);
+    setState('td_v5_pct', JSON.stringify({ total, at, pct }));
+    const from = el.dataset.pct === undefined ? Math.max(0, pct - 6) : Number(el.dataset.pct);
+    el.dataset.pct = pct;
+    if (!document.getElementById('td-pct-css')) { const st = document.createElement('style'); st.id = 'td-pct-css'; st.textContent = '@keyframes tdFlow{to{background-position:-48px 0}}@keyframes tdGlow{0%,100%{text-shadow:0 0 4px rgba(14,165,233,.5)}50%{text-shadow:0 0 16px rgba(14,165,233,1)}}@media(prefers-reduced-motion:reduce){#td-run-banner *{animation:none!important}}'; document.head.appendChild(st); }
     el.style.display = 'block';
     el.style.background = p.surfaceSoft;
     el.style.border = '1px solid ' + p.brand;
@@ -7106,10 +7175,17 @@
         '</div>' +
         '<button data-action="stop-run" type="button" style="background:' + p.red + ';color:#fff;border:none;border-radius:7px;padding:4px 12px;font-weight:700;font-size:12px;cursor:pointer;">إيقاف</button>' +
       '</div>' +
-      '<div style="width:100%;height:6px;background:' + p.borderSoft + ';border-radius:99px;overflow:hidden;margin-bottom:6px;">' +
-        '<div style="width:' + pct + '%;height:100%;background:' + p.brand + ';transition:width .25s ease;"></div>' +
+      '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">' +
+        '<div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" style="flex:1;height:14px;background:' + p.borderSoft + ';border-radius:99px;overflow:hidden;">' +
+          '<div data-bar style="width:' + from + '%;height:100%;border-radius:99px;background:repeating-linear-gradient(115deg,#0284c7 0 12px,#38bdf8 12px 24px);background-size:48px 100%;animation:tdFlow .7s linear infinite;box-shadow:0 0 10px #38bdf8;transition:width .8s ease;"></div>' +
+        '</div>' +
+        '<b data-pct style="font-size:24px;color:#0284c7;min-width:64px;text-align:center;animation:tdGlow 1.2s ease-in-out infinite;">' + from + '%</b>' +
       '</div>' +
+      (total > 1 ? '<div style="font-size:12px;font-weight:800;color:' + p.text + ';">الحصة ' + (at + 1) + ' من ' + total + '</div>' : '') +
       '<div style="font-size:12px;color:' + p.muted + ';">الخطوة ' + (activeStep || 1) + ' من 5 · ' + escHtml(runMsg || STEP_LABELS[activeStep] || 'جاري التنفيذ') + '</div>';
+    const bar = el.querySelector('[data-bar]'), num = el.querySelector('[data-pct]'), t0 = Date.now();
+    setTimeout(() => { bar.style.width = pct + '%'; }, 30);
+    const tick = setInterval(() => { const k = Math.min(1, (Date.now() - t0) / 800); num.textContent = Math.round(from + (pct - from) * k) + '%'; if (k === 1 || !num.isConnected) clearInterval(tick); }, 60);
   }
 
   const dayIdx = (s) => Math.max(0, WEEK_DAYS.findIndex(d => d.key === s.dayName));
@@ -7141,7 +7217,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '15.0', source: scanSource, url: location.pathname,
+      version: '15.1', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -7151,7 +7227,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 15.0'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 15.1'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -7444,7 +7520,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 15.0</div>' +
+          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 15.1</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
