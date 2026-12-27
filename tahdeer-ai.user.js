@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      14.3
+// @version      14.4
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://althagafi993.github.io/tahdeerAi/*
@@ -22,7 +22,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '14.3'); return; }
+  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '14.4'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -854,6 +854,7 @@
     renderRunBanner();
   }
   function abortRun(msg, type, clearQueue) {
+    if (msg) setState('td_v5_lasterr', msg);
     setState(K_PREP_BUSY, null);
     setState(K_PREVIEW_WAIT, null);
     if (clearQueue) { saveQueue([]); setBatch(null); setState(K_REPORT, null); setState(K_AUTOST, JSON.stringify({ at: Date.now(), stage: 3, stopped: 1 })); }
@@ -4530,7 +4531,7 @@
   }
   function renderNow() {
     const ph = demo ? demoPhase() : slotPhase();
-    const i = nowInfo(ph), color = PHASE_COLOR[i.k];
+    const i = nowInfo(ph), color = PHASE_COLOR[i.k], soon = i.k === 'next' || i.k === 'before'; // حصة قادمة: أحمر متوهج
     const mini = document.getElementById('td-mini-chip');
     if (mini) {
       const on = !!ph && !ph.demo && ph.k !== 'next';
@@ -4554,7 +4555,7 @@
       acts += btn('board', '✏️ السبورة', false) + btn('att-reports', 'التقارير', false) + btn('now-demo', demo ? '✕ إنهاء المعاينة' : '▶ معاينة', false);
       el.innerHTML =
         '<div class="td-now-t"><div style="font-weight:800;font-size:13px;color:' + p.text + ';">' + escHtml(i.title) + (demo ? ' <span style="font-size:10px;color:' + PHASE_COLOR.grace + ';">(معاينة)</span>' : '') + '</div><div style="font-size:11.5px;color:' + p.muted + ';">' + escHtml(i.sub) + '</div></div>' +
-        '<div class="td-now-c">' + (i.cap ? '<div><div style="font-size:10px;font-weight:700;line-height:1.3;color:' + p.muted + ';">' + i.cap + '</div><div data-time style="font-size:28px;font-weight:900;line-height:1.05;color:' + color + ';font-variant-numeric:tabular-nums;direction:ltr;">' + i.time + '</div></div>' : '') +
+        '<div class="td-now-c">' + (soon && !document.getElementById('td-soon-css') ? '<style id="td-soon-css">@keyframes tdSoon{0%,100%{box-shadow:0 0 4px 1px rgba(220,38,38,.35)}50%{box-shadow:0 0 18px 7px rgba(220,38,38,.75)}}.td-soon{display:inline-block;border:2px solid #dc2626;border-radius:14px;padding:3px 22px;background:#fff1f2;animation:tdSoon 1.3s ease-in-out infinite}@media(prefers-reduced-motion:reduce){.td-soon{animation:none;box-shadow:0 0 12px 4px rgba(220,38,38,.6)}}</style>' : '') + (i.cap ? '<div' + (soon ? ' class="td-soon"' : '') + '><div style="font-size:' + (soon ? 12 : 10) + 'px;font-weight:800;line-height:1.3;color:' + (soon ? '#b91c1c' : p.muted) + ';">' + i.cap + '</div><div data-time style="font-size:28px;font-weight:900;line-height:1.05;color:' + (soon ? '#dc2626' : color) + ';font-variant-numeric:tabular-nums;direction:ltr;">' + i.time + '</div></div>' : '') +
         (i.msg ? '<div class="' + (i.done ? '' : 'td-pulse') + '" style="display:inline-block;border-radius:99px;padding:2px 12px;font-size:12px;font-weight:800;color:#fff;background:' + (i.done ? PHASE_COLOR.during : color) + ';--pc:' + color + ';">' + i.msg + '</div>' : '') + '</div>' +
         '<div class="td-now-a">' + acts + '</div>';
       el.style.cssText = 'margin:8px 14px 0;padding:4px 12px;border-radius:12px;border:1px solid ' + p.borderSoft + ';border-inline-start:4px solid ' + color + ';background:' + p.surfaceSoft + ';flex:none;';
@@ -6095,10 +6096,18 @@
       const wk = (syncRealWeekDateFromMadrasati(true) || {}).rawStart || null;
       // لا نعيد محاولة حصة تعذّرت قبل 10 دقائق (يمنع التكرار المستمر)
       const tried = safeParse(getState(K_TRIED), {});
-      const todo = ids.filter(id => Date.now() - (tried[wk + '|' + id] || 0) > 10 * 60000);
+      // ما تعذّر يُعاد حتى ثلاث محاولات (بفاصل 45 ثانية)، ثم يُبلَّغ المعلم باسم الحصة والسبب
+      const tries = (id) => { const x = tried[wk + '|' + id]; return x && Date.now() - x.t < 3 * 3600000 ? x : { t: 0, n: 0 }; };
+      const left = ids.filter(id => tries(id).n < 3);
+      const todo = left.filter(id => Date.now() - tries(id).t > 45000);
+      if (left.length) { st.stage = stage; setState(K_AUTOST, JSON.stringify(st)); } // لا ننتقل للأسبوع التالي قبل إنهاء هذا
+      else if (ids.length) {
+        const names = ids.map(id => { const x = slotOf(id); return x.dayName + ' ' + x.periodNum; }).join('، ');
+        showToast('تعذّر تحضير: ' + names + ' بعد ثلاث محاولات' + (getState('td_v5_lasterr') ? '. السبب: ' + getState('td_v5_lasterr') : ''), 'error');
+      }
       ids.length = 0; ids.push(...todo);
       if (!ids.length) return;
-      ids.forEach(id => { tried[wk + '|' + id] = Date.now(); });
+      ids.forEach(id => { tried[wk + '|' + id] = { t: Date.now(), n: tries(id).n + 1 }; });
       setState(K_TRIED, JSON.stringify(tried));
       saveQueue(ids.slice(1).map(id => ({ slotId: id, templateId: null, weekStart: wk })));
       setBatch({ total: ids.length, done: [], failed: 0 });
@@ -6717,7 +6726,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '14.3', source: scanSource, url: location.pathname,
+      version: '14.4', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -6727,7 +6736,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 14.3'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 14.4'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -6820,7 +6829,7 @@
         (!autoOn() || Object.values(getDists()).some(d => d.approved) ? '' : '<select id="td-per" title="عدد الحصص لكل درس" style="padding:7px;border-radius:8px;border:1px solid ' + p.ok + ';font-family:inherit;font-weight:700;">' +
           [1, 2, 3, 4].map(n => '<option value="' + n + '"' + (perLesson() === n ? ' selected' : '') + '>' + ['حصة', 'حصتان', '3 حصص', '4 حصص'][n - 1] + ' لكل درس</option>').join('') + '</select>') +
         '<button data-action="ics" type="button" style="' + smallBtn + '">' + (getState('td_v5_ics_sig') && getState('td_v5_ics_sig') !== slotsSig() ? 'تنبيهات الحصص ●' : 'تنبيهات الحصص') + '</button>' +
-        '<button data-action="prepare-all" type="button" style="background:' + p.ok + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">تحضير كل القابلة (' + liveSlots.filter(x => x.status === 'pending').length + ')</button>' +
+        '<button data-action="prepare-all" type="button" style="background:' + p.ok + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">تحضير كل الحصص القابلة للتحضير (' + liveSlots.filter(x => x.status === 'pending').length + ')</button>' +
           (!selected.size ? '' : '<button data-action="batch-run" type="button" style="background:' + (selected.size ? p.brand : p.border) + ';color:#fff;border:none;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:700;cursor:pointer;">تحضير المحدد (' + selected.size + ')</button>') +
           '<button data-action="sync-schedule" type="button" style="border:1px solid ' + p.brand + ';background:' + p.surfaceSoft + ';color:' + p.brandDark + ';border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">تحديث الجدول</button>' +
         '</div>' +
@@ -7020,7 +7029,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 14.3</div>' +
+          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 14.4</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
