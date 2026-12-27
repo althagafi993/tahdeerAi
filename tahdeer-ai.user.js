@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      16.1
+// @version      16.2
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://althagafi993.github.io/tahdeerAi/*
@@ -22,7 +22,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '16.1'); return; }
+  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '16.2'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -2882,9 +2882,7 @@
       const x = real && all[sid] && all[sid].weeks && all[sid].weeks[normHijri(real.rawStart)];
       const v = x && x.slots.find(y => y.id === id); if (!v) return;
       if (!(await askDelete(v.subjectName + ' · ' + v.gradeName + ' ' + v.sectionCode + ' · ' + v.dayName + ' · ' + v.periodNum + ' · ' + (sc ? shortSchool(sc.n) : '')))) return;
-      const r = await directDelete(sid, id);
-      if (r !== 'fallback') return sayDelete(r);
-      pinWeek(real.rawStart); ssSet('td_deleting', JSON.stringify({ t: Date.now(), slotId: id, sid, sent: false })); deleteCover();
+      return deleteMany([{ sid, slot: v }]);
     }
     if (act === 'quick' && canDirect()) {
       const all = safeParse(getState(K_ALL), {}), real = syncRealWeekDateFromMadrasati();
@@ -2901,13 +2899,11 @@
     const name = slot.subjectName + ' · ' + slot.gradeName + ' ' + slot.sectionCode + ' · ' + slot.dayName + ' ' + date + ' · ' + slot.periodNum;
     if (kind === 'delete' && !confirmed) {
       if (!(await askDelete(name))) return;
-      const r = await directDelete(sidNow(), slotId);
-      if (r !== 'fallback') return sayDelete(r);
+      return deleteMany([{ sid: sidNow() || (weekCtx() || {}).sid, slot }]);
     }
     const cell = findLiveCellForSlot(slot);
     if (!cell) { showToast('افتح الجدول الدراسي ثم أعد المحاولة', 'warn'); tryOpenSchedule(true); return; }
     if (kind === 'edit') { ssSet(K_MANUAL_LOCK, 'minimized'); applyUiMode('minimized'); }
-    if (kind === 'delete') { const q = weekParams(); ssSet('td_deleting', JSON.stringify({ t: Date.now(), slotId, sid: sidNow(), q, sent: false })); deleteCover(); }
     setAct({ kind, slotId, num: slot.periodNum, order: slot.periodOrder, date, week: currentWeekKey(), ts: Date.now() });
     hardClick(clickTargetOf(cell));
   }
@@ -3001,7 +2997,9 @@
     }
     return null;
   }
-  const isTooFar = (slot) => { const t = slotStart(slot); return t !== null && new Date(t).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0) > 7.5 * 86400000; };
+  const WEEK_MS = 7 * 86400000; // المنصة تحسبها بالساعة: من الآن حتى وقت بدء الحصة
+  const isTooFar = (slot) => { const t = slotStart(slot); return t !== null && t - Date.now() > WEEK_MS; };
+  const nearLimit = (slot) => { const t = slotStart(slot); return t !== null && t - Date.now() > WEEK_MS - 2 * 3600000; };
   // غير قابلة: انتهى وقتها (45 دقيقة) أو موعدها بعد أكثر من 7 أيام
   const isOut = (slot) => { const t = slotStart(slot); return t !== null && (t + 45 * 60000 < Date.now() || isTooFar(slot)); };
   function applyBlocked() {
@@ -3805,6 +3803,7 @@
     const l = safeParse(getState(K_LAST), {}); l[classKey(slot)] = adds; l['*'] = adds; setState(K_LAST, JSON.stringify(l));
   }
   const forgetChoice = (id) => { const m = slotAddMap(); delete m[id]; setState(K_SLOTADD, JSON.stringify(m)); };
+  const WHY = { plan: 'توزيع منهج معتمد', adds: 'إضافة غير الإثراء', 'no-enrichment': 'لا يوجد إثراء في البنك', 'not-saved': 'المنصة لم تقبل الحفظ', error: 'خطأ في الاتصال' };
   async function quickDirect(targets, opts) { // [{sid, slot}]
     const o = Object.assign({ kind: 'التحضير السريع', quick: true }, opts);
     const addsOf = o.addsOf || (o.quick ? quickAddsOf : (x) => addsFor(x.id, getCfg()));
@@ -3812,7 +3811,7 @@
     if (!targets.length) return showToast('لا توجد حصص قابلة للتحضير', 'warn');
     targets = targets.slice().sort((a, b) => timeKey(a) - timeKey(b)); // بالتسلسل الزمني
     const c = weekCtx(), q = c.q, home = c.sid, week = c.week, n = targets.length;
-    const done = [], left = []; let cur = home, unsure = 0;
+    const done = [], left = [], whys = [], early = []; let cur = home, unsure = 0;
     directBusy = true; directStop = false; job = { title: o.kind, pct: 0, stop: n > 1, line: '', note: '' };
     try {
       for (let i = 0; i < n && !directStop; i++) {
@@ -3820,7 +3819,7 @@
         const step = (k, m) => paintJob({ pct: Math.round((i + k / 7) * 100 / n), note: of + m });
         paintJob({ line: slotLine(slot) }); step(0.5, 'قراءة الجدول');
         // التوزيع المعتمد يختار الدرس من صفحة المنصة، وغير الإثراء يحتاجها كذلك
-        if (approvedDist(slot) || addsOf(slot).join() !== 'enrichment') { left.push(t); continue; }
+        if (approvedDist(slot) || addsOf(slot).join() !== 'enrichment') { left.push(t); whys.push(approvedDist(slot) ? 'plan' : 'adds'); continue; }
         let r;
         try { if (sid !== cur) { cur = ''; await useSchool(sid); cur = sid; } r = await directPrepare(sid, slot.id, tq, step); }
         catch (e) { console.warn('[TD5][direct]', e); r = { why: 'error' }; }
@@ -3833,19 +3832,21 @@
           done.push(label);
           pushLog({ id: 'log-' + Date.now(), timestamp: new Date().toLocaleString('en-GB').slice(0, 16), dayName: slot.dayName, periodNum: slot.periodNum, subjectName: slot.subjectName, gradeSection: slot.gradeName + ' / ' + slot.sectionCode, unitName: '—', lessonName: '—', addonType: 'enrichment' });
         } else if (r.why === 'unverified') unsure++;
-        else { console.warn('[TD5][direct]', r.why); left.push(targets[i]); }
+        else if (r.why === 'not-saved' && nearLimit(slot)) early.push(slot); // لم يفتح وقتها: لا فائدة من طريقة أخرى
+        else { console.warn('[TD5][direct]', r.why); left.push(targets[i]); whys.push(r.why); }
       }
     } finally {
       if (cur !== home) await useSchool(home).catch(() => showToast('حدّث الصفحة قبل المتابعة', 'warn'));
       endDirect(); lastSync = 0;
     }
     if (unsure) showToast('أُرسل حفظ ' + unsure + ' حصة ولم أستطع التأكد. راجع الجدول قبل إعادة التحضير.', 'warn');
+    if (early.length) showToast(early.length + ' حصة لم يفتح وقتها بعد: المنصة تقبل ما يبدأ خلال 7 أيام بالساعة', 'info');
     if (o.auto && directStop) setState(K_AUTOST, JSON.stringify({ stopped: Date.now() }));
     if (left.length && !directStop) {
-      if (done.length) showToast('حُضّر ' + done.length + ' مباشرة، وأكمل ' + left.length + ' بالطريقة المعتادة', 'info');
+      showToast((done.length ? 'حُضّر ' + done.length + ' مباشرة، و' : '') + 'أكمل ' + left.length + ' بالطريقة المعتادة (' + Array.from(new Set(whys.map(w => WHY[w] || 'تعذّر فتح الحصة مباشرة'))).join('، ') + ')', 'info');
       return quickFallback(left, home, week, o);
     }
-    if (o.auto) { if (done.length) showToast('التحضير التلقائي: حُضّر ' + done.length, 'success'); }
+    if (o.auto) { autoSay('حضّر ' + done.length); if (done.length) showToast('التحضير التلقائي: حُضّر ' + done.length, 'success'); }
     else if (done.length > 1) showBatchResult({ done, failed: unsure + left.length });
     else if (done.length) showToast('✅ تم تحضير الدرس', 'success');
   }
@@ -3979,56 +3980,69 @@
     const names = items.map(t => '• ' + slotLine(t.slot) + (t.sc ? ' · ' + shortSchool(t.sc) : '')).join('\n');
     if (!(await askDelete('عدد الدروس: ' + items.length + '\n' + names))) return;
     saveSelectedIds([]);
-    const failedOnes = []; let okCount = 0;
-    directBusy = true; directStop = false;
-    try {
-      for (let i = 0; i < items.length && !directStop; i++) {
-        const r = await directDelete(items[i].sid, items[i].slot.id, { i, n: items.length, slot: items[i].slot });
-        if (r === 'ok') okCount++; else failedOnes.push(slotLine(items[i].slot));
-      }
-    } finally { endDirect(); lastSync = 0; }
-    showToast(failedOnes.length ? 'حُذف ' + okCount + '. لم أتأكد من حذف: ' + failedOnes.join('، ') : '✅ تم حذف تحضير ' + okCount + ' حصة', failedOnes.length ? 'warn' : 'success');
+    return deleteMany(items.map(t => ({ sid: t.sid, slot: t.slot })));
   }
-  // حذف مباشر: معرّف الدرس من صفحة إدارة الحصة، ثم رابط الحذف نفسه، ثم التأكد من الجدول
-  async function directDelete(sid, slotId, many) {
-    if ((directBusy && !many) || !canDirect()) return 'fallback';
-    const c = weekCtx(), q = c.q, home = c.sid, week = c.week;
-    const own = many ? many.slot : liveSlots.find(v => v.id === slotId);
-    const at = many ? many.i : 0, n = many ? many.n : 1;
-    const step = (k, m) => paintJob({ pct: Math.round((at + k / 5) * 100 / n), note: (n > 1 ? 'الدرس ' + (at + 1) + ' من ' + n + ' · ' : '') + m });
-    let cur = home, sent = false;
-    directBusy = true; job = { title: 'حذف التحضير', stop: n > 1, line: own ? slotLine(own) : '', pct: 0, note: '' }; step(1, 'قراءة الجدول');
+  // حذف مباشر: مدرسة مدرسة. معرّفات الدروس تُقرأ معًا، ثم أوامر الحذف، ثم تأكيد واحد من الجدول
+  async function deleteMany(items) {
+    const c = canDirect() && weekCtx();
+    if (!c) return showToast('افتح الجدول الدراسي ثم أعد المحاولة', 'warn');
+    if (directBusy || getState(K_PREP_BUSY) === '1') return showToast('انتظر حتى تنتهي المهمة الجارية', 'warn');
+    const home = c.sid, n = items.length, bad = [], unsure = []; let ok = 0, seen = 0, cur = home;
+    const sids = Array.from(new Set(items.map(t => t.sid))).sort((a, b) => (a === home ? 0 : 1) - (b === home ? 0 : 1));
+    directBusy = true; directStop = false; job = { title: 'حذف التحضير', stop: n > 1, line: n > 1 ? n + ' دروس' : slotLine(items[0].slot), pct: 2, note: 'قراءة الجدول' }; renderRunBanner();
+    const step = (frac, m) => paintJob({ pct: Math.max(job.pct, Math.round(frac * 100 / n)), note: m });
     try {
-      if (sid !== cur) { cur = ''; await useSchool(sid); cur = sid; }
-      const x = (await rawSchedule(sid, q)).find(v => v.slot.id === slotId);
-      if (!x || !/ManageLecture/i.test(x.href)) return 'fallback';
-      const u = new URL(x.href, location.origin), ps = {};
-      u.searchParams.forEach((v, k) => { ps[k.toLowerCase()] = v; });
-      step(2, 'قراءة صفحة الحصة');
-      const hits = lectureObjs(await req(u.pathname + u.search, null, false)).filter(o => Number(o.DateTicks) === Number(ps.dateticks) && String(o.SlotNumber) === ps.lectureid && String(o.SubjectId) === ps.subjectid && String(o.ClassRoomId) === ps.classroomid && o.LectureIdEnc);
-      const ids = Array.from(new Set(hits.map(o => o.LectureIdEnc)));
-      if (ids.length !== 1) return 'fallback';
-      sent = true; step(3, 'حذف الدرس');
-      await req('/Teacher/Droos/DeleteLessonFormTable?LessonId=' + encodeURIComponent(ids[0]), null, false).catch(e => console.warn('[TD5][delete]', e));
-      step(4, 'التأكد من الجدول');
-      for (let i = 0; i < 3; i++) {
-        const list = await rawSchedule(sid, q), y = list.find(v => v.slot.id === slotId);
-        if (y && !y.slot.lessonPrepared) {
-          applyFresh(sid, home, week, { x: y, list });
-          const pm = safeParse(getState(K_PREPMAP), {}); delete pm[week + '|' + slotId]; setState(K_PREPMAP, JSON.stringify(pm)); distForget(week + '|' + slotId);
-          step(5, 'تم الحذف');
-          return 'ok';
-        }
-        await sleep(1000);
+      for (const sid of sids) {
+        if (directStop) break;
+        const group = items.filter(t => t.sid === sid), sent = [];
+        try {
+          if (sid !== cur) { cur = ''; step(seen + 0.05, 'الانتقال إلى المدرسة الأخرى'); await useSchool(sid); cur = sid; }
+          const list = await rawSchedule(sid, c.q);
+          step(seen + 0.2, 'قراءة صفحات الحصص');
+          const found = await Promise.all(group.map(async t => {
+            try {
+              const x = list.find(v => v.slot.id === t.slot.id);
+              if (!x || !/ManageLecture/i.test(x.href)) return { t, why: 'الحصة غير محضّرة في جدول المنصة' };
+              const u = new URL(x.href, location.origin), ps = {};
+              u.searchParams.forEach((v, k) => { ps[k.toLowerCase()] = v; });
+              const hits = lectureObjs(await req(u.pathname + u.search, null, false)).filter(o => Number(o.DateTicks) === Number(ps.dateticks) && String(o.SlotNumber) === ps.lectureid && String(o.SubjectId) === ps.subjectid && String(o.ClassRoomId) === ps.classroomid && o.LectureIdEnc);
+              const ids = Array.from(new Set(hits.map(o => o.LectureIdEnc)));
+              return ids.length === 1 ? { t, id: ids[0] } : { t, why: 'لم أجد معرّف الدرس في صفحة الحصة' };
+            } catch (e) { console.warn('[TD5][delete]', e); return { t, why: 'خطأ في الاتصال' }; }
+          }));
+          for (let i = 0; i < found.length && !directStop; i++) {
+            const f = found[i];
+            if (!f.id) { bad.push(slotLine(f.t.slot) + ' (' + f.why + ')'); continue; }
+            step(seen + 0.3 + 0.5 * (i + 1), 'حذف ' + (n > 1 ? 'الدرس ' + (seen + i + 1) + ' من ' + n : 'الدرس'));
+            await req('/Teacher/Droos/DeleteLessonFormTable?LessonId=' + encodeURIComponent(f.id), null, false).catch(e => console.warn('[TD5][delete]', e));
+            sent.push(f.t);
+          }
+          // أُرسل الأمر: ننتظر الجدول حتى يؤكد، ولا نعيد الحذف بطريقة أخرى
+          let waiting = sent.slice();
+          for (let k = 0; k < 8 && waiting.length; k++) {
+            step(seen + group.length * 0.9, 'تحديث الجدول');
+            if (k) await sleep(1000);
+            const l2 = await rawSchedule(sid, c.q).catch(() => null); if (!l2) continue;
+            waiting = waiting.filter(t => {
+              const y = l2.find(v => v.slot.id === t.slot.id);
+              if (!y || y.slot.lessonPrepared) return true;
+              applyFresh(sid, home, c.week, { x: y, list: l2 });
+              const pm = safeParse(getState(K_PREPMAP), {}); delete pm[c.week + '|' + t.slot.id]; setState(K_PREPMAP, JSON.stringify(pm)); distForget(c.week + '|' + t.slot.id);
+              ok++; return false;
+            });
+          }
+          waiting.forEach(t => unsure.push(slotLine(t.slot)));
+        } catch (e) { console.warn('[TD5][delete]', e); group.forEach(t => bad.push(slotLine(t.slot) + ' (خطأ في الاتصال)')); }
+        seen += group.length;
       }
-      return 'fallback';
-    } catch (e) { console.warn('[TD5][delete]', e); return sent ? 'unsure' : 'fallback'; }
-    finally {
+    } finally {
       if (cur !== home) await useSchool(home).catch(() => showToast('حدّث الصفحة قبل المتابعة', 'warn'));
-      if (!many) { endDirect(); lastSync = 0; }
+      endDirect(); lastSync = 0;
     }
+    if (ok) showToast(n === 1 ? '✅ تم حذف الدرس' : '✅ تم حذف تحضير ' + ok + ' حصة', 'success');
+    if (unsure.length) showToast('أُرسل أمر الحذف ولم يتأكد بعد: ' + unsure.join('، '), 'warn');
+    if (bad.length) showToast('لم يُحذف: ' + bad.join('، '), 'error');
   }
-  const sayDelete = (r) => showToast(r === 'ok' ? '✅ تم حذف الدرس' : 'أُرسل أمر الحذف ولم أستطع التأكد. راجع الجدول.', r === 'ok' ? 'success' : 'warn');
   const preparable = (x) => x.status === 'pending' && !x.lessonPrepared && !isHolidaySlot(x) && !isOut(x);
   // الحصص القابلة المعروضة، مجمّعة حسب المدرسة (المدرسة المفتوحة أولًا)
   function viewTargets(oth) {
@@ -7228,25 +7242,49 @@
   let autoBusy = false, autoFresh = true; // فحص فوري عند كل تحميل أو عودة للجدول
   const K_TRIED = 'td_v5_auto_tried';
   let lastAuto = 0;
-  async function autoPrepTick() {
-    if (!autoOn() || autoBusy || document.hidden || Date.now() - lastAuto < 600000 || isLessonPrepPage() || !idle() || getQueue().length || getBatch() || ssGet('td_chain') || !canDirect()) return;
-    const held = safeParse(getState(K_AUTOST), null);
-    if (held && held.stopped && Date.now() - held.stopped < 30 * 60000) return; // بعد زر الإيقاف
-    const byHand = lastAuto === -1;
+  let autoNote = '', staleSince = 0;
+  function autoSay(t) {
+    const d = new Date(), note = t ? t + ' · ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '';
+    autoNote = note; const el = document.getElementById('td-auto-note'); if (el) el.textContent = note ? ' · ' + note : '';
+  }
+  // بقايا تحضير توقف (طابور أو سلسلة دون تشغيل) كانت تمنع التلقائي بصمت
+  const leftovers = () => getState(K_PREP_BUSY) !== '1' && (getQueue().length || getBatch() || ssGet('td_chain'));
+  const dropLeftovers = () => { saveQueue([]); setBatch(null); ssSet('td_chain', ''); staleSince = 0; };
+  async function autoPrepTick(byHand) {
+    if (!autoOn() || autoBusy) return;
+    if (byHand) {
+      if (directBusy || getState(K_PREP_BUSY) === '1') { lastAuto = 0; return autoSay('ينتظر انتهاء المهمة الجارية'); }
+      dropLeftovers();
+    } else {
+      if (document.hidden || Date.now() - lastAuto < 600000 || isLessonPrepPage()) return;
+      if (leftovers()) { staleSince = staleSince || Date.now(); if (Date.now() - staleSince < 180000) return autoSay('ينتظر انتهاء تحضير سابق'); dropLeftovers(); }
+      staleSince = 0;
+      if (!idle()) return autoSay(getAtt() ? 'ينتظر إغلاق رصد الحضور' : 'ينتظر انتهاء المهمة الجارية');
+      const held = safeParse(getState(K_AUTOST), null);
+      if (held && held.stopped && Date.now() - held.stopped < 30 * 60000) return autoSay('موقوف 30 دقيقة بعد زر الإيقاف');
+    }
+    if (!canDirect()) return autoSay('ينتظر فتح الجدول الدراسي');
     autoBusy = true; lastAuto = Date.now();
     try {
-      const all = await windowTargets();
+      if (byHand) { directBusy = true; job = { title: 'التحضير التلقائي', pct: 3, stop: false, line: 'حصص الأيام السبعة القادمة', note: 'قراءة الجداول…' }; renderRunBanner(); }
+      let all;
+      try { all = await windowTargets(); } finally { if (byHand) { directBusy = false; renderRunBanner(); } }
       const tried = safeParse(getState(K_TRIED), {});
       const todo = all.filter(t => { const x = tried[t.week + '|' + t.slot.id]; return !x || Date.now() - x.t > 3 * 3600000 || x.n < 3; });
       if (!todo.length) {
-        if (byHand || getState('td_v5_autosaid') !== '1') showToast(all.length ? 'التحضير التلقائي: تعذّرت ' + all.length + ' حصة بعد ثلاث محاولات' : 'التحضير التلقائي مفعّل: لا توجد حصص تنتظر التحضير خلال 7 أيام', all.length ? 'error' : 'success');
-        setState('td_v5_autosaid', '1'); return;
+        autoSay(all.length ? 'تعذّرت ' + all.length + ' بعد ثلاث محاولات' : 'لا حصص تنتظر');
+        if (byHand) showToast(all.length ? 'التحضير التلقائي: تعذّرت ' + all.length + ' حصة بعد ثلاث محاولات' : 'التحضير التلقائي مفعّل: لا توجد حصص تنتظر التحضير الآن', all.length ? 'error' : 'success');
+        return;
       }
-      if (!idle() || !autoOn()) { lastAuto = 0; return; }
+      if (!autoOn() || directBusy || getState(K_PREP_BUSY) === '1') { lastAuto = 0; return; }
       todo.forEach(t => { const k = t.week + '|' + t.slot.id, x = tried[k]; tried[k] = { t: Date.now(), n: x && Date.now() - x.t < 3 * 3600000 ? x.n + 1 : 1 }; });
       setState(K_TRIED, JSON.stringify(tried));
+      autoSay('يحضّر ' + todo.length);
       await quickDirect(todo, { kind: 'التحضير التلقائي', quick: false, auto: true, addsOf: autoAddsOf });
-    } catch (e) { console.warn('[TD5][auto]', e); lastAuto = Date.now() - 540000; }
+    } catch (e) {
+      console.warn('[TD5][auto]', e); lastAuto = Date.now() - 540000; autoSay('تعذّرت قراءة الجدول، يعيد المحاولة بعد دقيقة');
+      if (byHand) showToast('التحضير التلقائي: تعذّرت قراءة الجدول، وسأعيد المحاولة بعد دقيقة', 'error');
+    }
     finally { autoBusy = false; }
   }
   setInterval(() => { autoPrepTick().catch(e => console.error('[TD5]', e)); }, 5000);
@@ -7389,11 +7427,12 @@
 
   function toggleAuto() {
     if (!autoOn()) {
-      setState(K_AUTO, '1'); setState(K_AUTOST, null); setState(K_TRIED, null); setState('td_v5_autosaid', null); lastAuto = -1;
+      setState(K_AUTO, '1'); setState(K_AUTOST, null); setState(K_TRIED, null); lastAuto = 0; autoSay('');
       showToast('فُعّل التحضير التلقائي: يحضّر حصص الأيام السبعة بإضافات آخر تحضير ما دامت مدرستي مفتوحة', 'success');
+      renderDashboard(); autoPrepTick(true).catch(e => console.error('[TD5]', e)); return;
     } else {
       setState(K_AUTO, null); setState(K_NOPLAN, null); saveQueue([]); setBatch(null);
-      showToast('أُوقف التحضير التلقائي', 'warn');
+      showToast('أُوقف التحضير التلقائي', 'warn'); autoSay('');
     }
     renderDashboard();
   }
@@ -7893,7 +7932,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '16.1', source: scanSource, url: location.pathname,
+      version: '16.2', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -7903,7 +7942,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 16.1'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 16.2'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -8020,6 +8059,7 @@
         return '<div role="progressbar" aria-label="نسبة الحصص المحضّرة" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100" style="display:flex;align-items:center;gap:6px;margin-top:5px;"><div style="flex:1;height:6px;border-radius:99px;background:' + p.borderSoft + ';overflow:hidden;"><div style="height:100%;background:' + p.ok + ';width:' + pct + '%;"></div></div><b style="font-size:12px;color:' + p.ok + ';">' + pct + '%</b></div>';
       })() +
       (windowList && windowList.length ? (() => { const w = windowList.filter(t => inView(t.slot, t.sid)), nx = w.filter(t => w.length && normHijri(t.week) !== normHijri(windowList[0].week)).length; return w.length ? '<div style="font-size:11.5px;font-weight:700;margin-top:4px;color:' + p.brandDark + ';">خلال 7 أيام: ' + w.length + ' حصة قابلة للتحضير' + (nx ? '، منها ' + nx + ' في الأسبوع القادم' : '') + '</div>' : ''; })() : '') +
+      (autoOn() ? '<div style="font-size:11.5px;font-weight:700;color:' + p.brandDark + ';">التحضير التلقائي مفعّل<span id="td-auto-note">' + (autoNote ? ' · ' + autoNote : '') + '</span></div>' : '') +
       allSummary(other, liveSlots, p) +
       (showMine ? addBar : '') + tabsHtml +
       '<div class="td-week">' + colsHtml + '</div>';
@@ -8212,7 +8252,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 16.1</div>' +
+          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 16.2</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + hubName() + '</button>' +
