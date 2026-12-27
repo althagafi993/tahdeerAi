@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      14.1
+// @version      14.2
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://althagafi993.github.io/tahdeerAi/*
@@ -22,7 +22,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '14.1'); return; }
+  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '14.2'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -543,7 +543,7 @@
     .replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
     .replace(/[\s*:：()（）\[\]\-–—_.…،,؛؟?!]/g, '').toLowerCase();
 
-  const inApp = (el) => !!(el && el.closest && el.closest('#td-app,#td-toast-banner,#td-preview-bar,#td-att-panel,#td-dialog,#td-fab-min,#td-board,#td-reg,#td-slot-pop,#td-att-rep,#td-remind'));
+  const inApp = (el) => !!(el && el.closest && el.closest('#td-app,#td-toast-banner,#td-preview-bar,#td-att-panel,#td-dialog,#td-fab-min,#td-board,#td-reg,#td-slot-pop,#td-att-rep,#td-remind,#td-pick'));
   const txt = (el) => (el && (el.innerText || el.textContent)) || '';
   const escHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -3460,6 +3460,33 @@
     const a = e.target.closest && e.target.closest(SCHOOL_LINK);
     if (a && !inApp(a)) setState(K_SCHOOL, schoolName(a));
   }, true);
+  // مؤشر متوهج على صفحة المدارس حتى يختار المعلم مدرسته ويظهر الجدول
+  // النص مكتوب عبر CSS حتى لا تقرأه الأداة ضمن نصوص الصفحة
+  function schoolPointer() {
+    if (!document.body) return;
+    const links = Array.from(document.querySelectorAll(SCHOOL_LINK)).filter(a => !inApp(a) && isVisible(a));
+    const show = links.length > 0 && !gridScan();
+    let b = document.getElementById('td-pick');
+    document.querySelectorAll('.td-pick-a').forEach(a => { if (!show || !links.includes(a)) a.classList.remove('td-pick-a'); });
+    if (!show) { if (b) b.remove(); return; }
+    if (!document.getElementById('td-pick-css')) {
+      const st = document.createElement('style'); st.id = 'td-pick-css';
+      st.textContent = '.td-pick-a{outline:3px solid #14b8a6!important;outline-offset:3px;border-radius:8px;animation:tdPickGlow 1.2s ease-in-out infinite!important}' +
+        '@keyframes tdPickGlow{0%,100%{box-shadow:0 0 0 3px rgba(20,184,166,.25)}50%{box-shadow:0 0 22px 10px rgba(20,184,166,.85)}}' +
+        '#td-pick{position:fixed;top:84px;left:50%;transform:translateX(-50%);z-index:2147483000;direction:rtl;border:2px solid #fff;border-radius:99px;padding:12px 26px;cursor:pointer;color:#fff;background:linear-gradient(135deg,#0b5563,#0369a1);font:800 18px Tahoma,Arial,sans-serif;white-space:nowrap;animation:tdPickGlow 1.2s ease-in-out infinite,tdPickMove 1.2s ease-in-out infinite}' +
+        '#td-pick::after{content:"👇 اختر مدرستك ليظهر جدولك"}' +
+        '@keyframes tdPickMove{0%,100%{margin-top:0}50%{margin-top:10px}}' +
+        '@media(prefers-reduced-motion:reduce){#td-pick,.td-pick-a{animation:none!important}}';
+      document.head.appendChild(st);
+    }
+    links.forEach(a => a.classList.add('td-pick-a'));
+    if (!b) {
+      b = document.createElement('button'); b.id = 'td-pick'; b.type = 'button'; b.setAttribute('aria-label', 'اختر مدرستك ليظهر جدولك');
+      b.onclick = () => { const a = document.querySelector('.td-pick-a'); if (a) { a.scrollIntoView({ behavior: 'smooth', block: 'center' }); a.focus(); } };
+      document.body.appendChild(b);
+    }
+  }
+  setInterval(() => { try { schoolPointer(); } catch (e) {} }, 800);
   function schoolBar() {
     const p = palette(), list = safeParse(getState(K_SCHOOLS), []), cur = getState(K_SCHOOL);
     const chip = 'border-radius:99px;padding:7px 14px;font-size:12px;font-weight:800;cursor:pointer;font-family:inherit;';
@@ -6690,7 +6717,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '14.1', source: scanSource, url: location.pathname,
+      version: '14.2', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -6700,7 +6727,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 14.1'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 14.2'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -6993,7 +7020,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 14.1</div>' +
+          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 14.2</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
