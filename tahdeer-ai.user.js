@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      14.4
+// @version      15.0
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://althagafi993.github.io/tahdeerAi/*
@@ -22,7 +22,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '14.4'); return; }
+  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '15.0'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -543,7 +543,7 @@
     .replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
     .replace(/[\s*:：()（）\[\]\-–—_.…،,؛؟?!]/g, '').toLowerCase();
 
-  const inApp = (el) => !!(el && el.closest && el.closest('#td-app,#td-toast-banner,#td-preview-bar,#td-att-panel,#td-dialog,#td-fab-min,#td-board,#td-reg,#td-slot-pop,#td-att-rep,#td-remind,#td-pick'));
+  const inApp = (el) => !!(el && el.closest && el.closest('#td-app,#td-toast-banner,#td-preview-bar,#td-att-panel,#td-dialog,#td-fab-min,#td-board,#td-reg,#td-slot-pop,#td-att-rep,#td-remind,#td-pick,#td-quran-mini'));
   const txt = (el) => (el && (el.innerText || el.textContent)) || '';
   const escHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -1443,7 +1443,7 @@
     bar.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">' +
         '<div>' +
-          '<div style="font-weight:800;font-size:14.5px;color:' + p.brandDark + ';">معاينة قبل الحفظ — ' + escHtml(lessonTxt) + '</div>' +
+          '<div style="font-weight:800;font-size:15.0px;color:' + p.brandDark + ';">معاينة قبل الحفظ — ' + escHtml(lessonTxt) + '</div>' +
           '<div style="font-size:12px;color:' + p.muted + ';">تم تعبئة الحقول تلقائياً. راجع الصفحة ثم اضغط «اعتماد وحفظ الآن» أو احفظ الإعداد كقالب.</div>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
@@ -4637,11 +4637,395 @@
     ['معمل الكيمياء', [['build-an-atom', 'بناء الذرة'], ['states-of-matter', 'حالات المادة'], ['ph-scale', 'مقياس الأس الهيدروجيني'], ['balancing-chemical-equations', 'وزن المعادلات'], ['build-a-molecule', 'بناء الجزيئات'], ['molecule-shapes', 'أشكال الجزيئات'], ['molarity', 'المولارية'], ['concentration', 'التركيز'], ['reactants-products-and-leftovers', 'المتفاعلات والنواتج'], ['isotopes-and-atomic-mass', 'النظائر والكتلة الذرية']]],
     ['معمل الأحياء', [['natural-selection', 'الانتخاب الطبيعي'], ['gene-expression-essentials', 'التعبير الجيني'], ['neuron', 'الخلية العصبية'], ['color-vision', 'رؤية الألوان'], ['greenhouse-effect', 'الاحتباس الحراري']]]
   ];
+  // ذاكرة مؤقتة بديلة لأن الإطار المعزول لا يملك تخزينًا
+  const SANDBOX_SHIM = '<script>for(const n of ["localStorage","sessionStorage"]){const m={};Object.defineProperty(window,n,{configurable:true,value:{getItem:k=>k in m?m[k]:null,setItem:(k,v)=>{m[k]=String(v)},removeItem:k=>{delete m[k]},clear(){},key:i=>Object.keys(m)[i]||null,get length(){return Object.keys(m).length}}})}<\/script>';
+  async function simWindow(root, slug, name) {
+    const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;align-items:center;justify-content:center;color:#475569;font-weight:700;';
+    box.textContent = 'جاري تحميل المحاكاة…';
+    const base = 'https://phet.colorado.edu/sims/html/' + slug + '/latest/' + slug;
+    if (!panel(root, 'sim-' + slug, name + ' — PhET (CC BY 4.0)', box, { w: 860, h: 620, link: base + '_all.html?locale=ar_SA' })) return;
+    for (const tail of ['_ar_SA.html', '_ar.html', '_all.html']) {
+      try {
+        const r = await fetch(base + tail); if (!r.ok) continue;
+        const html = await r.text(), f = document.createElement('iframe');
+        f.setAttribute('sandbox', 'allow-scripts'); f.style.cssText = 'width:100%;height:100%;border:0;';
+        f.srcdoc = html.replace('<head>', '<head>' + SANDBOX_SHIM);
+        box.textContent = ''; box.appendChild(f); return;
+      } catch (e) {}
+    }
+    box.textContent = 'تعذر تحميل المحاكاة. استخدم «فتح في نافذة».';
+  }
   function labsPanel(root) {
     const box = document.createElement('div'); box.style.cssText = 'padding:10px 14px;';
-    box.innerHTML = LABS.map(g => '<div style="font-weight:800;color:#0369a1;margin:6px 0;">' + g[0] + '</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;">' + g[1].map(s => '<a href="' + PHET(s[0]) + '" target="_blank" rel="noopener" style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:10px;padding:10px;font-weight:700;font-size:12.5px;text-align:center;color:#1f2937;text-decoration:none;">' + s[1] + ' ↗</a>').join('') + '</div>').join('') +
-      '<div style="font-size:11px;color:#64748b;margin-top:10px;">تفتح المحاكاة في موقع PhET (جامعة كولورادو بولدر) في تبويب جديد.</div>';
+    box.innerHTML = LABS.map(g => '<div style="font-weight:800;color:#0369a1;margin:6px 0;">' + g[0] + '</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;">' + g[1].map(s => '<button type="button" data-sim="' + s[0] + '" style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:10px;padding:10px;font-weight:700;font-size:12.5px;color:#1f2937;cursor:pointer;font-family:inherit;">' + s[1] + '</button>').join('') + '</div>').join('') +
+      '<div style="font-size:11px;color:#64748b;margin-top:10px;">المحاكاة من PhET (جامعة كولورادو بولدر، CC BY 4.0) وتعمل في نافذة داخل السبورة.</div>';
+    box.addEventListener('click', (e) => { const x = e.target.closest('[data-sim]'); if (x) simWindow(root, x.dataset.sim, x.textContent); });
     panel(root, 'labs', 'المعامل التفاعلية', box, { w: 620, h: 560 });
+  }
+
+  // ---------- خط شهرزاد الكامل (للأسماء) ----------
+  let arFontP = null;
+  const arFont = () => arFontP || (arFontP = fetch(CDN + '@fontsource/scheherazade-new@5.3.1/files/scheherazade-new-arabic-700-normal.woff2')
+    .then(r => { if (!r.ok) throw new Error('font'); return r.arrayBuffer(); })
+    .then(b => new FontFace('TdShFull', b, { weight: '700' }).load()).then(f => { document.fonts.add(f); }).catch(() => { arFontP = null; }));
+
+  // ---------- الخرائط: سياسية وكرة أرضية وخرائط جوجل ----------
+  let mapDataP = null;
+  const mapData = () => mapDataP || (mapDataP = (async () => {
+    await lib(CDN + 'd3-array@3.2.5/dist/d3-array.min.js'); await lib(CDN + 'd3-geo@3.1.2/dist/d3-geo.min.js'); await lib(CDN + 'topojson-client@3.1.0/dist/topojson-client.min.js');
+    const json = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error('map'); return r.json(); };
+    const [topo, info] = await Promise.all([json(CDN + 'world-atlas@2.0.2/countries-50m.json'), json(CDN + 'world-countries@5.1.0/countries.json')]);
+    const byId = {}; info.forEach(c => { byId[c.ccn3] = c; });
+    // الأسماء والحدود بحسب ما تعرضه المناهج السعودية: فلسطين كاملة
+    const same = { 376: '275' }, sameName = { Somaliland: '706', 'N. Cyprus': '196' };
+    const groups = {};
+    topo.objects.countries.geometries.forEach(g => { const id = same[Number(g.id)] || sameName[g.properties.name] || g.id || g.properties.name; (groups[id] = groups[id] || []).push(g); });
+    const CONT = { Asia: 'آسيا', Africa: 'أفريقيا', Europe: 'أوروبا', Oceania: 'أوقيانوسيا', Antarctic: 'القارة القطبية الجنوبية' };
+    return Object.entries(groups).map(([id, gs]) => {
+      const c = byId[id], name = gs[0].properties.name;
+      const cont = !c ? (name === 'Kosovo' ? 'أوروبا' : '') : c.region === 'Americas' ? (c.subregion === 'South America' ? 'أمريكا الجنوبية' : 'أمريكا الشمالية') : CONT[c.region] || '';
+      const ar = id === '275' ? 'فلسطين' : c ? (c.translations.ara || {}).common || c.name.common : name === 'Kosovo' ? 'كوسوفو' : '';
+      return { id, geo: { type: 'Feature', geometry: window.topojson.merge(topo, gs) }, ar, cont, capital: id === '275' ? 'القدس' : c && c.capital ? capitalAr(c.capital[0]) : '' };
+    });
+  })().catch(e => { mapDataP = null; throw e; }));
+  const CAPITALS = { Riyadh: 'الرياض', Cairo: 'القاهرة', 'Abu Dhabi': 'أبوظبي', Doha: 'الدوحة', Manama: 'المنامة', 'Kuwait City': 'مدينة الكويت', Muscat: 'مسقط', "Sana'a": 'صنعاء', Amman: 'عمّان', Damascus: 'دمشق', Beirut: 'بيروت', Baghdad: 'بغداد', Khartoum: 'الخرطوم', Tripoli: 'طرابلس', Tunis: 'تونس', Algiers: 'الجزائر', Rabat: 'الرباط', Nouakchott: 'نواكشوط', Mogadishu: 'مقديشو', Djibouti: 'جيبوتي', Moroni: 'موروني', Ankara: 'أنقرة', Tehran: 'طهران', Islamabad: 'إسلام آباد', 'New Delhi': 'نيودلهي', Beijing: 'بكين', Tokyo: 'طوكيو', Seoul: 'سيول', Jakarta: 'جاكرتا', 'Kuala Lumpur': 'كوالالمبور', Bangkok: 'بانكوك', Kabul: 'كابل', Moscow: 'موسكو', London: 'لندن', Paris: 'باريس', Berlin: 'برلين', Rome: 'روما', Madrid: 'مدريد', Lisbon: 'لشبونة', Athens: 'أثينا', Vienna: 'فيينا', Brussels: 'بروكسل', Amsterdam: 'أمستردام', Bern: 'برن', Stockholm: 'ستوكهولم', Oslo: 'أوسلو', 'Washington D.C.': 'واشنطن', Ottawa: 'أوتاوا', 'Mexico City': 'مدينة مكسيكو', 'Brasília': 'برازيليا', 'Buenos Aires': 'بوينس آيرس', Santiago: 'سانتياغو', Lima: 'ليما', Canberra: 'كانبرا', Wellington: 'ويلينغتون', Pretoria: 'بريتوريا', Nairobi: 'نيروبي', 'Addis Ababa': 'أديس أبابا', Abuja: 'أبوجا', Dakar: 'داكار' };
+  const capitalAr = (c) => CAPITALS[c] || c || '';
+  const CONT_COLOR = { 'آسيا': '#fcd34d', 'أفريقيا': '#86efac', 'أوروبا': '#c4b5fd', 'أمريكا الشمالية': '#fdba74', 'أمريكا الجنوبية': '#f9a8d4', 'أوقيانوسيا': '#67e8f9', 'القارة القطبية الجنوبية': '#e5e7eb' };
+  const CONT_VIEW = { 'العالم': [10, 10, 1], 'العالم العربي': [30, 23, 3], 'آسيا': [95, 32, 2], 'أفريقيا': [18, 2, 2.1], 'أوروبا': [18, 53, 3.4], 'أمريكا الشمالية': [-100, 45, 1.9], 'أمريكا الجنوبية': [-62, -22, 2.2], 'أوقيانوسيا': [150, -26, 2.8] };
+  function mapsWindow(root, addImage, say) {
+    const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;';
+    const bt = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:8px;padding:5px 10px;font-family:inherit;font-weight:700;font-size:12px;cursor:pointer;';
+    const btn = (k, l) => '<button type="button" data-m="' + k + '" style="' + bt + '">' + l + '</button>';
+    const sel = (attr, list) => '<select ' + attr + ' style="' + bt + '">' + list.map(x => '<option>' + x + '</option>').join('') + '</select>';
+    box.innerHTML = '<div style="display:flex;gap:5px;flex-wrap:wrap;padding:6px 8px;border-bottom:1px solid #e2e8f0;align-items:center;">' + btn('flat', '🗺️ سياسية') + btn('globe', '🌍 كرة أرضية 3D') + btn('google', '📍 خرائط جوجل') +
+      '<span data-own style="display:contents;">' + sel('data-view', Object.keys(CONT_VIEW)) + sel('data-color', ['ألوان القارات', 'ألوان الدول', 'خريطة صماء']) + '<label style="font-size:12px;font-weight:700;"><input type="checkbox" data-names checked> الأسماء</label>' + btn('quiz', 'أين تقع؟') + btn('spin', 'دوران') + btn('send', 'أضف إلى السبورة') + '</span>' +
+      '<input data-find placeholder="ابحث عن دولة أو مكان" style="flex:1 1 130px;min-width:0;padding:5px 8px;border:1px solid #cbd5e1;border-radius:8px;font-family:inherit;"></div>' +
+      '<div data-info style="padding:2px 10px;min-height:24px;font-weight:800;color:#0369a1;font-size:14px;">جاري تحميل الخريطة…</div><div data-area style="flex:1;min-height:220px;position:relative;overflow:hidden;background:#dbeafe;"><canvas style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;"></canvas></div>';
+    const win = panel(root, 'maps', 'الخرائط التعليمية', box, { w: 920, h: 640 });
+    if (!win) return;
+    const $ = (q) => box.querySelector(q), area = $('[data-area]'), cv = area.querySelector('canvas'), g = cv.getContext('2d'), info = $('[data-info]');
+    let list = [], mode = 'flat', rot = [-30, -20], center = [10, 10], zoom = 1, picked = null, quiz = null, spin = 0, proj = null, W = 0, H = 0;
+    const projection = () => {
+      const d3 = window.d3;
+      if (mode === 'globe') return d3.geoOrthographic().rotate(rot).translate([W / 2, H / 2]).scale(Math.min(W, H) * .47 * zoom);
+      return d3.geoEquirectangular().rotate([-center[0], 0]).center([0, center[1]]).translate([W / 2, H / 2]).scale(W / (2 * Math.PI) * zoom);
+    };
+    const draw = () => {
+      if (!list.length || mode === 'google' || !area.clientWidth) return;
+      const k = Math.min(2, window.devicePixelRatio || 1); W = area.clientWidth; H = area.clientHeight;
+      if (cv.width !== Math.round(W * k) || cv.height !== Math.round(H * k)) { cv.width = Math.round(W * k); cv.height = Math.round(H * k); }
+      g.setTransform(k, 0, 0, k, 0, 0); proj = projection();
+      const path = window.d3.geoPath(proj, g), colors = $('[data-color]').value;
+      g.fillStyle = mode === 'globe' ? '#0f172a' : '#bfdbfe'; g.fillRect(0, 0, W, H);
+      if (mode === 'globe') { g.beginPath(); path({ type: 'Sphere' }); g.fillStyle = '#60a5fa'; g.fill(); g.beginPath(); path(window.d3.geoGraticule10()); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = .7; g.stroke(); }
+      list.forEach((c, i) => {
+        g.beginPath(); path(c.geo);
+        g.fillStyle = c === picked ? '#dc2626' : colors === 'خريطة صماء' ? '#fefce8' : colors === 'ألوان الدول' ? 'hsl(' + ((i * 47) % 360) + ',65%,72%)' : CONT_COLOR[c.cont] || '#e5e7eb';
+        g.fill(); g.strokeStyle = '#475569'; g.lineWidth = .6; g.stroke();
+      });
+      if (!$('[data-names]').checked || quiz || colors === 'خريطة صماء') return;
+      g.font = '700 ' + Math.min(16, 10 + zoom) + 'px Tahoma'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.direction = 'rtl'; g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,.85)'; g.fillStyle = '#0f172a';
+      const used = [];
+      list.map(c => [c, path.area(c.geo)]).sort((a, b) => b[1] - a[1]).forEach(([c, size]) => {
+        if (!c.ar || size < 250) return;
+        const [x, y] = path.centroid(c.geo); if (!isFinite(x)) return;
+        const w = g.measureText(c.ar).width / 2 + 2;
+        if (used.some(u => Math.abs(u[0] - x) < u[2] + w && Math.abs(u[1] - y) < 14)) return;
+        used.push([x, y, w]); g.strokeText(c.ar, x, y); g.fillText(c.ar, x, y);
+      });
+    };
+    const show = (c) => { picked = c; info.textContent = c.ar ? c.ar + (c.cont ? ' · القارة: ' + c.cont : '') + (c.capital ? ' · العاصمة: ' + c.capital : '') : ''; draw(); };
+    const ARAB = ['012', '048', '174', '262', '818', '368', '400', '414', '422', '434', '478', '504', '512', '275', '634', '682', '706', '729', '760', '788', '784', '887'];
+    const ask = () => { const v = $('[data-view]').value, pool = list.filter(c => c.ar && (v === 'العالم العربي' ? ARAB.includes(c.id) : (v === 'العالم' || c.cont === v) && window.d3.geoArea(c.geo) > .002)); if (!pool.length) return; quiz = pool[Math.floor(Math.random() * pool.length)]; picked = null; info.textContent = 'أين تقع ' + quiz.ar + '؟ اضغط عليها'; draw(); };
+    const focus = (c) => { const [lo, la] = window.d3.geoCentroid(c.geo); center = [lo, la]; rot = [-lo, -la]; zoom = mode === 'globe' ? 1.4 : Math.max(2, Math.min(8, .5 / Math.sqrt(window.d3.geoArea(c.geo) + 1e-4))); show(c); };
+    const google = (q) => {
+      let f = area.querySelector('iframe');
+      if (!f) { f = document.createElement('iframe'); f.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;'; f.setAttribute('allow', 'fullscreen'); area.appendChild(f); }
+      f.src = 'https://www.google.com/maps?q=' + encodeURIComponent(q || 'السعودية') + '&t=k&hl=ar&z=' + (q ? 6 : 5) + '&output=embed';
+    };
+    const setMode = (m) => {
+      mode = m; zoom = 1; quiz = null; spinOff();
+      const f = area.querySelector('iframe'); if (f && m !== 'google') f.remove();
+      $('[data-own]').style.display = m === 'google' ? 'none' : 'contents'; cv.style.display = m === 'google' ? 'none' : 'block';
+      box.querySelectorAll('[data-m="flat"],[data-m="globe"],[data-m="google"]').forEach(b => { const on = b.dataset.m === m; b.style.background = on ? '#0284c7' : '#fff'; b.style.color = on ? '#fff' : '#1f2937'; });
+      if (m === 'google') { info.textContent = 'اكتب اسم مكان ثم اضغط Enter'; google($('[data-find]').value.trim()); } else { info.textContent = 'اسحب للتحريك، ودوّر العجلة للتكبير، واضغط على دولة'; if (m === 'flat') center = CONT_VIEW[$('[data-view]').value].slice(0, 2), zoom = CONT_VIEW[$('[data-view]').value][2]; draw(); }
+    };
+    const spinOff = () => { if (spin) cancelAnimationFrame(spin); spin = 0; };
+    const spinOn = () => { let last = 0; const step = (t) => { if (!cv.isConnected) return; if (t - last > 33) { rot = [rot[0] + .6, rot[1]]; last = t; draw(); } spin = requestAnimationFrame(step); }; spin = requestAnimationFrame(step); };
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-m]'); if (!b) return; const m = b.dataset.m;
+      if (m === 'flat' || m === 'globe' || m === 'google') { setMode(m); if (m === 'globe') spinOn(); }
+      else if (m === 'spin') { if (mode !== 'globe') setMode('globe'); if (spin) spinOff(); else spinOn(); }
+      else if (m === 'quiz') { if (list.length) ask(); }
+      else if (m === 'send') { draw(); addImage(cv.toDataURL('image/png'), W, H); say('أضيفت الخريطة إلى السبورة'); }
+    });
+    $('[data-view]').addEventListener('change', (e) => { const v = CONT_VIEW[e.target.value]; center = v.slice(0, 2); rot = [-v[0], -v[1]]; zoom = mode === 'globe' ? 1 : v[2]; picked = null; spinOff(); draw(); });
+    $('[data-color]').addEventListener('change', draw); $('[data-names]').addEventListener('change', draw);
+    $('[data-find]').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const q = e.target.value.trim(); if (mode === 'google') return google(q);
+      const n = nrm(q), c = q && (list.find(x => nrm(x.ar) === n) || list.find(x => x.ar && nrm(x.ar).includes(n)));
+      if (c) { spinOff(); focus(c); } else info.textContent = 'لم أجد دولة بهذا الاسم. للمدن والمعالم استخدم «خرائط جوجل»';
+    });
+    let down = null;
+    cv.addEventListener('pointerdown', (e) => { spinOff(); down = { x: e.clientX, y: e.clientY, rot: rot.slice(), c: center.slice(), moved: false }; cv.setPointerCapture(e.pointerId); });
+    cv.addEventListener('pointermove', (e) => {
+      if (!down) return; const dx = e.clientX - down.x, dy = e.clientY - down.y; if (Math.hypot(dx, dy) > 5) down.moved = true; if (!down.moved) return;
+      const deg = 180 / (Math.PI * proj.scale());
+      if (mode === 'globe') rot = [down.rot[0] + dx * deg, Math.max(-89, Math.min(89, down.rot[1] - dy * deg))]; else center = [down.c[0] - dx * deg, Math.max(-75, Math.min(75, down.c[1] + dy * deg))];
+      draw();
+    });
+    cv.addEventListener('pointerup', (e) => {
+      const d = down; down = null; if (!d || d.moved || !proj) return;
+      const r = cv.getBoundingClientRect(), pt = proj.invert([(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]);
+      const c = pt && list.find(x => window.d3.geoContains(x.geo, pt)); if (!c) return;
+      if (quiz) { const ok = c === quiz; picked = quiz; info.textContent = ok ? '✓ أحسنت، هذه ' + quiz.ar : '✗ هذه ' + (c.ar || 'منطقة أخرى') + '. ' + quiz.ar + ' هي الملونة بالأحمر'; quiz = null; return draw(); }
+      show(c);
+    });
+    cv.addEventListener('wheel', (e) => { e.preventDefault(); zoom = Math.max(.8, Math.min(12, zoom * (e.deltaY < 0 ? 1.15 : .87))); draw(); }, { passive: false });
+    new ResizeObserver(draw).observe(area);
+    mapData().then(x => { list = x; if (box.isConnected) setMode('flat'); }).catch(() => { info.textContent = 'تعذر تحميل الخرائط، تحقق من الإنترنت'; });
+  }
+
+  // ---------- القرآن الكريم ----------
+  // صفحات مصحف المدينة (مجمع الملك فهد) من نسخة مثبتة على GitHub، والتلاوة من everyayah
+  const QURAN_IMG = 'https://cdn.jsdelivr.net/gh/QuranHub/quran-pages-images@9661ebcedfbac858f1e3b33e9b66be235b200014/kfgqpc/hafs-wasat/';
+  const RECITERS = [['Abdurrahmaan_As-Sudais_192kbps', 'عبدالرحمن السديس (المكي)'], ['Saood_ash-Shuraym_128kbps', 'سعود الشريم (المكي)'], ['MaherAlMuaiqly128kbps', 'ماهر المعيقلي (المكي)'], ['Abdullaah_3awwaad_Al-Juhaynee_128kbps', 'عبدالله الجهني (المكي)'], ['Yasser_Ad-Dussary_128kbps', 'ياسر الدوسري (المكي)'], ['Hudhaify_128kbps', 'علي الحذيفي (المدني)'], ['Muhsin_Al_Qasim_192kbps', 'عبدالمحسن القاسم (المدني)'], ['Salah_Al_Budair_128kbps', 'صلاح البدير (المدني)'], ['Ali_Jaber_64kbps', 'علي جابر (المكي)']];
+  const K_QURAN = 'td_v5_quran';
+  let quranMetaP = null;
+  const quranMeta = () => quranMetaP || (quranMetaP = fetch('https://api.alquran.cloud/v1/meta').then(r => r.json()).then(j => {
+    const d = j.data, before = (a, s, y) => a.surah < s || (a.surah === s && a.ayah <= y);
+    return d.surahs.references.map(x => { let pg = 1; d.pages.references.forEach((a, i) => { if (before(a, x.number, 1)) pg = i + 1; }); return { n: x.number, name: x.name, page: pg }; });
+  }).catch(e => { quranMetaP = null; throw e; }));
+  const pageAyat = {};
+  const ayatOf = async (pg) => pageAyat[pg] || (pageAyat[pg] = (await (await fetch('https://api.alquran.cloud/v1/page/' + pg + '/quran-simple')).json()).data.ayahs.map(a => [a.surah.number, a.numberInSurah]));
+  const dataUrl = (blob) => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(blob); });
+  // مشغّل واحد يستمر بعد إغلاق النافذة أو السبورة، ويعمل مع إطفاء الشاشة إن سمح المتصفح
+  const qp = { audio: null, list: [], i: 0, page: 1, reciter: getState(K_QURAN + '_r') || RECITERS[0][0], times: 1, done: 0, turn: true, on: false, onChange: null };
+  const q3 = (n) => String(n).padStart(3, '0');
+  const qpState = () => { if (qp.onChange) qp.onChange(); quranMini(); };
+  const qpPlayItem = () => {
+    const it = qp.list[qp.i]; if (!it) return;
+    qp.audio.src = 'https://everyayah.com/data/' + qp.reciter + '/' + q3(it[0]) + q3(it[1]) + '.mp3';
+    qp.audio.play().catch(() => { qp.on = false; qpState(); });
+    try { if (navigator.mediaSession) navigator.mediaSession.metadata = new MediaMetadata({ title: 'القرآن الكريم — صفحة ' + qp.page, artist: (RECITERS.find(r => r[0] === qp.reciter) || [])[1] || '' }); } catch (e) {}
+    qpState();
+  };
+  async function qpStart(pg) {
+    if (!qp.audio) {
+      qp.audio = new Audio();
+      qp.audio.addEventListener('ended', async () => {
+        const it = qp.list[qp.i];
+        if (it && !it[2] && ++qp.done < qp.times) return qpPlayItem();
+        qp.done = 0; qp.i++;
+        if (qp.i < qp.list.length) return qpPlayItem();
+        if (qp.turn && qp.page < 604) return qpStart(qp.page + 1);
+        qp.on = false; qpState();
+      });
+      qp.audio.addEventListener('error', () => { qp.on = false; qpState(); showToast('تعذر تشغيل التلاوة، تحقق من الإنترنت', 'warn'); });
+      try { const m = navigator.mediaSession; m.setActionHandler('play', () => qpToggle()); m.setActionHandler('pause', () => qpToggle()); m.setActionHandler('nexttrack', () => qpStart(Math.min(604, qp.page + 1))); m.setActionHandler('previoustrack', () => qpStart(Math.max(1, qp.page - 1))); } catch (e) {}
+    }
+    try {
+      const ayat = await ayatOf(pg);
+      qp.page = pg; qp.i = 0; qp.done = 0; qp.on = true;
+      // البسملة قبل أول كل سورة عدا الفاتحة (هي آيتها الأولى) والتوبة
+      qp.list = []; ayat.forEach(([su, ay]) => { if (ay === 1 && su !== 1 && su !== 9) qp.list.push([1, 1, true]); qp.list.push([su, ay]); });
+      qpPlayItem();
+    } catch (e) { showToast('تعذر جلب آيات الصفحة، تحقق من الإنترنت', 'warn'); }
+  }
+  function qpToggle() { if (!qp.audio || !qp.list.length) return; if (qp.audio.paused) { qp.on = true; qp.audio.play().catch(() => {}); } else { qp.on = false; qp.audio.pause(); } qpState(); }
+  function qpStop() { if (qp.audio) { qp.audio.pause(); qp.audio.removeAttribute('src'); } qp.on = false; qp.list = []; qpState(); }
+  function quranMini() {
+    let m = document.getElementById('td-quran-mini');
+    const need = qp.list.length && !document.querySelector('#td-board [data-win="quran"]');
+    if (!need) { if (m) m.remove(); return; }
+    if (!m) {
+      m = document.createElement('div'); m.id = 'td-quran-mini'; m.dir = 'rtl';
+      m.style.cssText = 'position:fixed;bottom:74px;right:14px;z-index:2147483647;display:flex;gap:8px;align-items:center;background:#0b5563;color:#fff;border-radius:99px;padding:6px 14px;font:700 13px Tahoma;box-shadow:0 8px 24px rgba(0,0,0,.3);';
+      m.addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (b) { if (b.dataset.q === 'stop') qpStop(); else qpToggle(); } });
+      document.body.appendChild(m);
+    }
+    const st = 'border:0;background:rgba(255,255,255,.2);color:#fff;border-radius:50%;width:28px;height:28px;cursor:pointer;';
+    m.innerHTML = '<span>📖 صفحة ' + qp.page + '</span><button type="button" data-q="toggle" aria-label="إيقاف مؤقت أو متابعة" style="' + st + '">' + (qp.on ? '❚❚' : '▶') + '</button><button type="button" data-q="stop" aria-label="إنهاء التلاوة" style="' + st + '">■</button>';
+  }
+  function quranWindow(root) {
+    const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;background:#fdfbf3;';
+    const bt = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:8px;padding:5px 10px;font-family:inherit;font-weight:700;font-size:12px;cursor:pointer;';
+    const btn = (k, l) => '<button type="button" data-q="' + k + '" style="' + bt + '">' + l + '</button>';
+    box.innerHTML = '<div style="display:flex;gap:5px;flex-wrap:wrap;padding:6px 8px;border-bottom:1px solid #e2e8f0;align-items:center;justify-content:center;"><select data-sura style="' + bt + 'max-width:170px;"><option>السور…</option></select>' + btn('prev', '→ السابقة') + '<input data-page type="number" min="1" max="604" style="' + bt + 'width:64px;">' + btn('next', 'التالية ←') +
+      '<select data-rec style="' + bt + '">' + RECITERS.map(r => '<option value="' + r[0] + '"' + (r[0] === qp.reciter ? ' selected' : '') + '>' + r[1] + '</option>').join('') + '</select>' + btn('play', '▶ تلاوة الصفحة') + btn('stop', '■') +
+      '<select data-times style="' + bt + '">' + [1, 2, 3, 5, 10].map(n => '<option value="' + n + '">' + (n === 1 ? 'بلا تكرار' : 'كرر كل آية ' + n) + '</option>').join('') + '</select><label style="font-size:12px;font-weight:700;"><input type="checkbox" data-turn checked> اقلب الصفحة</label></div>' +
+      '<div data-now style="text-align:center;font-size:12.5px;font-weight:800;color:#0b5563;min-height:20px;"></div><div data-view style="flex:1;overflow:auto;text-align:center;"><img alt="صفحة المصحف" style="height:100%;max-width:100%;object-fit:contain;"></div>' +
+      '<div style="font-size:10.5px;color:#64748b;text-align:center;padding:2px;">صفحات مصحف المدينة النبوية من نسخة على GitHub (QuranHub). راجعها على <a href="https://qurancomplex.gov.sa/" target="_blank" rel="noopener">مجمع الملك فهد</a> قبل الاعتماد. التلاوة: everyayah.com</div>';
+    if (!panel(root, 'quran', 'القرآن الكريم', box, { w: 620, h: 700, close: () => setTimeout(quranMini, 0) })) { quranMini(); return; }
+    const $ = (s) => box.querySelector(s), img = $('img');
+    let cur = 0;
+    const go = async (pg) => {
+      pg = Math.max(1, Math.min(604, pg | 0 || 1)); cur = pg; $('[data-page]').value = pg; setState(K_QURAN, String(pg));
+      img.style.opacity = '.4';
+      try {
+        const r = await fetch(QURAN_IMG + pg + '.jpg'); if (!r.ok) throw new Error('img');
+        const u = await dataUrl(await r.blob()); if (cur !== pg) return; img.src = u; img.style.opacity = '1';
+      } catch (e) { if (cur === pg) { img.removeAttribute('src'); $('[data-now]').textContent = 'تعذر تحميل صفحة المصحف، تحقق من الإنترنت'; } }
+    };
+    const view = () => {
+      if (!box.isConnected) return;
+      const it = qp.list[qp.i];
+      $('[data-q="play"]').textContent = qp.on ? '❚❚ إيقاف مؤقت' : qp.list.length ? '▶ متابعة' : '▶ تلاوة الصفحة';
+      $('[data-now]').textContent = it ? (it[2] ? 'البسملة' : 'الآية ' + it[1]) + ' — صفحة ' + qp.page : '';
+      if (qp.on && qp.page !== cur) go(qp.page);
+    };
+    qp.onChange = view; qp.times = 1; qp.turn = true;
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-q]'); if (!b) return; const k = b.dataset.q;
+      if (k === 'prev' || k === 'next') { const to = cur + (k === 'next' ? 1 : -1); if (qp.list.length) { const on = qp.on; qpStop(); go(to); if (on) qpStart(Math.max(1, Math.min(604, to))); } else go(to); }
+      else if (k === 'play') { if (qp.list.length && qp.page === cur) qpToggle(); else qpStart(cur); }
+      else if (k === 'stop') qpStop();
+    });
+    $('[data-page]').addEventListener('change', (e) => { qpStop(); go(Number(e.target.value)); });
+    $('[data-sura]').addEventListener('change', (e) => { const pg = Number(e.target.value); if (pg) { qpStop(); go(pg); } });
+    $('[data-rec]').addEventListener('change', (e) => { qp.reciter = e.target.value; setState(K_QURAN + '_r', qp.reciter); if (qp.on) qpPlayItem(); });
+    $('[data-times]').addEventListener('change', (e) => { qp.times = Number(e.target.value); qp.done = 0; });
+    $('[data-turn]').addEventListener('change', (e) => { qp.turn = e.target.checked; });
+    quranMeta().then(list => { $('[data-sura]').innerHTML = '<option value="">السور…</option>' + list.map(x => '<option value="' + x.page + '">' + x.n + '. ' + escHtml(x.name) + '</option>').join(''); }).catch(() => {});
+    go(qp.list.length ? qp.page : Number(getState(K_QURAN)) || 1); quranMini(); view();
+  }
+
+  // ---------- مساعد اللغة الإنجليزية ----------
+  let ocrP = null;
+  function englishWindow(root, addText, say) {
+    const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;';
+    const bt = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:8px;padding:5px 10px;font-family:inherit;font-weight:700;font-size:12px;cursor:pointer;';
+    const btn = (k, l) => '<button type="button" data-e="' + k + '" style="' + bt + '">' + l + '</button>';
+    box.innerHTML = '<div style="padding:8px;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid #e2e8f0;"><textarea data-text dir="ltr" placeholder="Paste the lesson text here — or add a photo of the book page" style="width:100%;height:80px;box-sizing:border-box;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font:15px Arial;"></textarea>' +
+      '<div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">' + btn('photo', '📷 صورة من الكتاب') + btn('read', '▶ اقرأ النص') + btn('stop', '■') + '<select data-voice style="' + bt + 'max-width:150px;"></select><label style="font-size:12px;font-weight:700;">السرعة <input data-rate type="range" min="0.5" max="1.2" step="0.1" value="0.9" style="width:80px;vertical-align:middle;"></label><label style="font-size:12px;font-weight:700;"><input data-shadow type="checkbox"> وقفة ليردد الطلاب</label>' +
+      btn('tr', 'ترجمة الجمل') + btn('words', 'المفردات إلى السبورة') + btn('ai', 'نسخ طلب شرح') + '</div><input data-file type="file" accept="image/*" style="display:none;"></div>' +
+      '<div data-status style="padding:2px 10px;font-size:12px;color:#64748b;min-height:20px;"></div><div data-word style="display:none;margin:0 8px;padding:8px 12px;border:2px solid #0284c7;border-radius:10px;background:#f0f9ff;"></div>' +
+      '<div data-out dir="ltr" style="flex:1;overflow:auto;padding:8px 14px;font:20px/2 Arial;color:#111;"></div>';
+    if (!panel(root, 'english', 'مساعد اللغة الإنجليزية', box, { w: 720, h: 640 })) return;
+    const $ = (s) => box.querySelector(s), out = $('[data-out]'), ta = $('[data-text]'), status = $('[data-status]'), synth = window.speechSynthesis;
+    let sentences = [], run = 0, saved = [];
+    const voices = () => { if (!synth) return; const list = synth.getVoices().filter(v => /^en/i.test(v.lang)); $('[data-voice]').innerHTML = list.length ? list.map(v => '<option value="' + escHtml(v.name) + '">' + escHtml(v.name.replace(/^(Microsoft|Google) /, '') + ' ' + v.lang) + '</option>').join('') : '<option value="">صوت الجهاز</option>'; };
+    voices(); if (synth) synth.onvoiceschanged = voices;
+    const speak = (text) => new Promise(done => {
+      if (!synth) { status.textContent = 'هذا المتصفح لا يدعم القراءة الصوتية'; return done(); }
+      const u = new SpeechSynthesisUtterance(text), v = synth.getVoices().find(x => x.name === $('[data-voice]').value);
+      u.lang = v ? v.lang : 'en-US'; if (v) u.voice = v; u.rate = Number($('[data-rate]').value); u.onend = u.onerror = () => done(); synth.speak(u);
+    });
+    const stopAll = () => { run++; if (synth) synth.cancel(); out.querySelectorAll('[data-s]').forEach(x => { x.style.background = ''; }); };
+    const render = () => {
+      sentences = (ta.value.replace(/\s+/g, ' ').trim().match(/[^.!?]+[.!?]*["”']?/g) || []).map(x => x.trim()).filter(Boolean);
+      out.innerHTML = sentences.map((s, i) => '<div data-s="' + i + '" style="border-radius:8px;padding:2px 6px;"><button type="button" data-say="' + i + '" aria-label="اقرأ الجملة" style="border:0;background:none;cursor:pointer;">🔊</button> ' +
+        s.split(' ').map(w => '<span data-w="' + escHtml(w.replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '')) + '" style="cursor:pointer;">' + escHtml(w) + '</span>').join(' ') + '<div data-ar="' + i + '" dir="rtl" style="font:16px/1.9 Tahoma;color:#0369a1;"></div></div>').join('');
+    };
+    const readFrom = async (from, only) => {
+      stopAll(); const my = run;
+      for (let i = from; i < sentences.length && my === run && box.isConnected; i++) {
+        const el = out.querySelector('[data-s="' + i + '"]'); el.style.background = '#fef08a'; el.scrollIntoView({ block: 'nearest' });
+        const t0 = Date.now(); await speak(sentences[i]); if (my !== run) return;
+        if (only) { el.style.background = ''; return; }
+        if ($('[data-shadow]').checked) { status.textContent = 'دور الطلاب: رددوا الجملة'; await sleep(Math.max(1500, (Date.now() - t0) * 1.3)); status.textContent = ''; }
+        el.style.background = '';
+      }
+    };
+    const translate = async (t) => { const r = await (await fetch('https://api.mymemory.translated.net/get?langpair=en|ar&q=' + encodeURIComponent(t.slice(0, 480)))).json(); return (r.responseData || {}).translatedText || ''; };
+    const lookUp = async (w) => {
+      const card = $('[data-word]'); card.style.display = 'block'; card.innerHTML = '<b>' + escHtml(w) + '</b> …';
+      const [ar, dict] = await Promise.all([translate(w).catch(() => ''), fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w.toLowerCase())).then(r => r.ok ? r.json() : null).catch(() => null)]);
+      const e = dict && dict[0], m = e && e.meanings && e.meanings[0], d = m && m.definitions[0];
+      if (!saved.some(x => x[0] === w.toLowerCase())) saved.push([w.toLowerCase(), ar]);
+      card.innerHTML = '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;" dir="ltr"><b style="font-size:24px;color:#dc2626;">' + escHtml(w) + '</b><span>' + escHtml((e && e.phonetic) || '') + '</span><button type="button" data-e="say-word" data-v="' + escHtml(w) + '" style="' + bt + '">🔊</button><span style="font-size:12px;color:#64748b;">' + escHtml((m && m.partOfSpeech) || '') + '</span></div>' +
+        '<div style="font-weight:800;font-size:18px;">' + escHtml(ar || 'تعذرت الترجمة') + '</div>' + (d ? '<div dir="ltr" style="font-size:13.5px;">' + escHtml(d.definition) + (d.example ? '<br><i>' + escHtml(d.example) + '</i>' : '') + '</div>' : '');
+    };
+    const readImage = async (file) => {
+      status.textContent = 'أقرأ النص من الصورة… (أول مرة تحتاج وقتًا أطول)';
+      try {
+        await lib(CDN + 'tesseract.js@5.1.1/dist/tesseract.min.js');
+        const worker = await (ocrP || (ocrP = window.Tesseract.createWorker('eng').catch(e => { ocrP = null; throw e; })));
+        const r = await worker.recognize(file);
+        ta.value = r.data.text.replace(/-\n/g, '').replace(/\n+/g, ' ').trim(); render();
+        status.textContent = ta.value ? 'راجع النص المقروء وصحّحه قبل عرضه على الطلاب' : 'لم أجد نصًا واضحًا في الصورة';
+      } catch (e) { status.textContent = 'تعذر قراءة الصورة. جرّب صورة أوضح'; }
+    };
+    ta.addEventListener('input', render);
+    ta.addEventListener('paste', (e) => { const it = Array.from(e.clipboardData.items || []).find(v => /^image\//.test(v.type)); if (it) { e.preventDefault(); e.stopPropagation(); readImage(it.getAsFile()); } });
+    $('[data-file]').addEventListener('change', (e) => { e.stopPropagation(); if (e.target.files[0]) readImage(e.target.files[0]); e.target.value = ''; });
+    box.addEventListener('change', (e) => e.stopPropagation());
+    box.addEventListener('click', async (e) => {
+      const w = e.target.closest('[data-w]'), s = e.target.closest('[data-say]'), b = e.target.closest('[data-e]');
+      if (w && w.dataset.w) { speak(w.dataset.w); return lookUp(w.dataset.w); }
+      if (s) return readFrom(Number(s.dataset.say), true);
+      if (!b) return; const k = b.dataset.e;
+      if (k === 'photo') $('[data-file]').click();
+      else if (k === 'read') readFrom(0);
+      else if (k === 'stop') stopAll();
+      else if (k === 'say-word') { if (synth) synth.cancel(); speak(b.dataset.v); }
+      else if (k === 'tr') { for (let i = 0; i < sentences.length && box.isConnected; i++) { const el = out.querySelector('[data-ar="' + i + '"]'); if (!el || el.textContent) continue; try { el.textContent = await translate(sentences[i]); } catch (x) { status.textContent = 'تعذرت الترجمة، تحقق من الإنترنت'; return; } } status.textContent = 'ترجمة آلية: راجعها قبل اعتمادها'; }
+      else if (k === 'words') { if (!saved.length) return say('اضغط على الكلمات أولًا لتكوّن قائمة المفردات'); addText('Vocabulary\n' + saved.slice(-12).map(x => x[0] + '  =  ' + x[1]).join('\n')); say('أضيفت المفردات إلى السبورة'); }
+      else if (k === 'ai') { if (!ta.value.trim()) return say('أضف النص أولًا'); try { await navigator.clipboard.writeText('You are helping an English teacher in a Saudi school. For the text below: explain it simply in Arabic, list key vocabulary, point out the main grammar, and write 5 comprehension questions with answers.\n\n' + ta.value.trim()); say('نُسخ الطلب. ألصقه في أي مساعد ذكاء اصطناعي'); } catch (x) { say('تعذر النسخ'); } }
+    });
+    new MutationObserver((m, o) => { if (!box.isConnected) { stopAll(); o.disconnect(); } }).observe(root, { childList: true });
+  }
+
+  // ---------- رسم بياني وهندسة (مكتبة JSXGraph مفتوحة المصدر) ----------
+  async function graphWindow(root, addImage, say) {
+    const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;';
+    const bt = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:8px;padding:5px 9px;font-family:inherit;font-weight:700;font-size:12px;cursor:pointer;';
+    const tool = (k, l) => '<button type="button" data-g="' + k + '" style="' + bt + '">' + l + '</button>';
+    box.innerHTML = '<div style="display:flex;gap:5px;flex-wrap:wrap;padding:6px 8px;border-bottom:1px solid #e2e8f0;"><input data-f dir="ltr" placeholder="y = x^2 - 3   أو   sin(x)" style="flex:1 1 180px;min-width:0;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;">' +
+      tool('plot', 'ارسم') + tool('move', '✋ تحريك') + tool('point', '• نقطة') + tool('segment', 'قطعة') + tool('line', 'مستقيم') + tool('circle', '◯ دائرة') + tool('polygon', 'مضلع') + tool('clear', 'مسح') + tool('send', 'أضف إلى السبورة') + '</div>' +
+      '<div data-hint style="font-size:11.5px;color:#64748b;padding:2px 10px;min-height:20px;"></div><div id="td-jxg" dir="ltr" style="flex:1;min-height:200px;position:relative;touch-action:none;"></div>';
+    if (!panel(root, 'graph', 'رسم بياني وهندسة', box, { w: 800, h: 600 })) return;
+    const host = box.querySelector('#td-jxg'), hint = box.querySelector('[data-hint]');
+    try {
+      await lib(CDN + 'jsxgraph@1.15.0/distrib/jsxgraphcore.js');
+      if (!document.getElementById('td-jxg-css')) { const st = document.createElement('style'); st.id = 'td-jxg-css'; st.textContent = await (await fetch(CDN + 'jsxgraph@1.15.0/distrib/jsxgraph.css')).text(); document.head.appendChild(st); }
+    } catch (e) { hint.textContent = 'تعذر تحميل أداة الرسم، تحقق من الإنترنت'; return; }
+    const J = window.JXG; J.Options.text.display = 'internal';
+    let gb, mode = 'move', picks = [], funcs = 0;
+    const init = () => { if (gb) J.JSXGraph.freeBoard(gb); picks = []; funcs = 0;
+      gb = J.JSXGraph.initBoard(host, { boundingbox: [-10, 7, 10, -7], axis: true, showCopyright: false, showNavigation: true, keepaspectratio: true, pan: { enabled: true, needShift: false }, zoom: { wheel: true, needShift: false } });
+      gb.on('down', (e) => {
+        if (mode === 'move') return;
+        const c = gb.getUsrCoordsOfMouse(e);
+        let pt = Object.values(gb.objects).find(o => o.elType === 'point' && o.visProp.visible && Math.hypot(o.X() - c[0], o.Y() - c[1]) * gb.unitX < 14);
+        const again = pt && mode === 'polygon' && pt === picks[0] && picks.length > 2;
+        if (!pt) pt = gb.create('point', [Math.round(c[0] * 2) / 2, Math.round(c[1] * 2) / 2], { size: 3 });
+        if (mode === 'point') return;
+        if (mode === 'polygon') { if (again) { gb.create('polygon', picks); picks = []; hint.textContent = 'تم رسم المضلع'; } else { picks.push(pt); hint.textContent = 'اضغط الرؤوس، ثم اضغط أول رأس للإغلاق'; } return; }
+        picks.push(pt); if (picks.length < 2) { hint.textContent = 'اختر النقطة الثانية'; return; }
+        gb.create(mode, picks, mode === 'line' ? {} : { strokeWidth: 2 }); picks = []; hint.textContent = '';
+      });
+    };
+    init();
+    new ResizeObserver(() => { if (host.isConnected && host.clientWidth) gb.resizeContainer(host.clientWidth, host.clientHeight); }).observe(host);
+    const plot = () => {
+      const src = box.querySelector('[data-f]').value.trim().replace(/^(y|ص|f\(x\)|د\(س\))\s*=\s*/i, '');
+      if (!src) return;
+      try {
+        const f = compile(src, false), y = (x) => f({ x });
+        y(1.234);
+        const color = ['#0284c7', '#d92d20', '#1d8354', '#7c3aed', '#d97706'][funcs++ % 5];
+        gb.create('functiongraph', [y], { strokeColor: color, strokeWidth: 2.5 });
+        hint.textContent = 'رُسمت: y = ' + src;
+      } catch (e) { hint.textContent = 'صيغة غير مفهومة. مثال: 2x^2-1 أو √(x) أو sin(x)'; }
+    };
+    box.querySelector('[data-f]').addEventListener('keydown', (e) => { if (e.key === 'Enter') plot(); });
+    box.addEventListener('click', (e) => {
+      const x = e.target.closest('[data-g]'); if (!x) return;
+      const k = x.dataset.g;
+      if (k === 'plot') return plot();
+      if (k === 'clear') { init(); hint.textContent = ''; return; }
+      if (k === 'send') {
+        const svg = host.querySelector('svg'); if (!svg) return;
+        const c = svg.cloneNode(true); c.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); c.setAttribute('width', host.clientWidth); c.setAttribute('height', host.clientHeight);
+        addImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(c)), host.clientWidth, host.clientHeight);
+        return say('أضيف الرسم إلى السبورة');
+      }
+      mode = k; picks = []; gb.attr.pan.enabled = k === 'move';
+      hint.textContent = { move: 'اسحب لتحريك المستوى', point: 'اضغط لوضع نقطة', segment: 'اختر نقطتين', line: 'اختر نقطتين', circle: 'اختر المركز ثم نقطة على المحيط', polygon: 'اضغط الرؤوس، ثم أول رأس للإغلاق' }[k];
+      box.querySelectorAll('[data-g]').forEach(q => { q.style.background = q === x ? '#0284c7' : '#fff'; q.style.color = q === x ? '#fff' : '#1f2937'; });
+    });
   }
 
   // ---------- القيم الدقيقة: كسور وجذور و π دون تقريب ----------
@@ -5083,7 +5467,7 @@
     root.innerHTML =
       '<div style="' + bar + 'border-bottom:1px solid ' + p.borderSoft + ';">' +
         '<b style="color:' + p.brandDark + ';white-space:nowrap;margin-inline-end:auto;">السبورة الذكية' + (x ? ' — ' + escHtml(x.subjectName + ' · ' + x.gradeName + ' ' + x.sectionCode) : '') + '</b>' +
-        b('open', icon('file') + 'فتح ملف', 'PDF وWord وExcel وPowerPoint وفيديو وصور') + b('yt', '▶ يوتيوب', 'عرض مقطع يوتيوب') + b('labs', icon('lab') + 'المعامل', 'روابط معامل الفيزياء والكيمياء والأحياء') + b('desmos', 'Desmos ↗', 'الانتقال إلى موقع ديزموس') + b('ggb', 'GeoGebra ↗', 'الانتقال إلى موقع جيوجبرا') + b('fn', 'ƒ(x)', 'رسم الدوال') +
+        b('open', icon('file') + 'فتح ملف', 'PDF وWord وExcel وPowerPoint وفيديو وصور') + b('yt', '<span style="width:22px;height:22px;border-radius:50%;background:#dc2626;color:#fff;font-size:10px;display:inline-flex;align-items:center;justify-content:center;">▶</span> يوتيوب', 'عرض مقطع يوتيوب') + b('labs', icon('lab') + 'المعامل', 'معامل الفيزياء والكيمياء والأحياء داخل السبورة') + b('graph', '📈 رسم وهندسة', 'رسم الدوال والأشكال الهندسية داخل السبورة') + b('maps', '🌍 الخرائط', 'خرائط سياسية وكرة أرضية وخرائط جوجل') + b('quran', '📖 القرآن', 'مصحف المدينة وتلاوات أئمة الحرمين') + b('english', 'ABC English', 'مساعد اللغة الإنجليزية') + b('desmos', 'Desmos ⧉', 'ديزموس في نافذة عائمة') + b('ggb', 'GeoGebra ⧉', 'جيوجبرا في نافذة عائمة') + b('fn', 'ƒ(x)', 'رسم الدوال') +
         b('prev', '‹', 'الصفحة السابقة') + '<span data-page style="flex:none;font-weight:800;font-size:13px;min-width:44px;text-align:center;"></span>' + b('next', '›', 'الصفحة التالية') + b('add', '＋', 'صفحة جديدة') +
         b('full', '⛶', 'ملء الشاشة') + b('close', '✕', 'إغلاق السبورة') + '</div>' +
       '<div data-stage style="flex:1;position:relative;overflow:hidden;touch-action:none;"><canvas data-bgc style="position:absolute;inset:0;"></canvas><canvas data-ink style="position:absolute;inset:0;"></canvas><canvas data-top style="position:absolute;inset:0;pointer-events:none;"></canvas></div>' +
@@ -5091,10 +5475,10 @@
         tl('select', 'select', 'تحديد ونقل وتكبير') + tl('pan', 'hand', 'تحريك السبورة') + b('zout', '−', 'تصغير السبورة') + b('zfit', '<span data-zoom>100%</span>', 'الحجم الأصلي') + b('zin', '＋', 'تكبير السبورة') + tl('pen', 'pen', 'قلم') + tl('hl', 'hl', 'تظليل') + tl('er', 'er', 'ممحاة') + tl('line', 'line', 'خط مستقيم') + tl('text', 'text', 'نص') +
         ic('shapes', 'shape', 'الأشكال والمجسمات', ' data-t="shape"') +
         '<button type="button" data-b="colors" title="اللون" aria-label="اللون" style="' + css + '"><span data-dot style="width:22px;height:22px;border-radius:50%;box-shadow:0 0 0 1px #94a3b8;"></span></button>' +
-        '<input type="range" min="1" max="10" value="' + board.size + '" data-bs="size" title="السُمك" style="flex:none;width:72px;">' +
+        b('sizes', '<span data-size style="font-weight:900;">' + board.size + '</span><span style="font-size:10px;">سُمك</span>', 'حجم خط القلم') +
         ic('undo', 'undo', 'تراجع') + ic('redo', 'redo', 'إعادة') + ic('play', 'play', 'تشغيل الكتابة') +
         ic('geo', 'geo', 'الأدوات الهندسية', ' data-t="compass"') + ic('calc', 'calc', 'الآلة الحاسبة') + ic('spot', 'spot', 'تسليط الضوء') + ic('mag', 'mag', 'المجهر') + ic('wheel', 'wheel', 'عجلة الاختيار') +
-        ic('img', 'img', 'إدراج صورة') + ic('bgs', 'bg', 'خلفية السبورة') + ic('save', 'save', 'حفظ الصفحة صورة') +
+        ic('img', 'img', 'إدراج صورة') + ic('bgs', 'bg', 'خلفية السبورة') + ic('save', 'save', 'حفظ الصفحة صورة') + b('pdf', 'PDF', 'تصدير كل صفحات السبورة ملف PDF') +
         (window.MediaRecorder && HTMLCanvasElement.prototype.captureStream ? ic('rec', 'rec', 'تسجيل فيديو') : '') + ic('clear', 'clear', 'مسح الصفحة') +
         '<input type="file" accept=".pdf,.docx,.xlsx,.xls,.csv,.pptx,.txt,image/*,video/*,audio/*" data-file style="display:none;"></div>';
     document.body.appendChild(root);
@@ -5134,6 +5518,7 @@
       root.querySelectorAll('[data-t]').forEach(el => { const t = el.dataset.t; const on = t === board.tool || (t === 'shape' && board.tool === 'shape'); el.style.background = on ? p.brand : '#fff'; el.style.color = on ? '#fff' : '#1f2937'; });
       [['spot', spot], ['mag', mag]].forEach(([n, v]) => { const el = q('[data-b="' + n + '"]'); el.style.background = v ? p.brand : '#fff'; el.style.color = v ? '#fff' : '#1f2937'; });
       q('[data-dot]').style.background = board.color;
+      q('[data-size]').textContent = board.size;
       q('[data-page]').textContent = (board.i + 1) + ' / ' + board.pages.length;
       ink.style.cursor = board.tool === 'select' ? 'default' : board.tool === 'text' ? 'text' : 'crosshair';
       let er = stage.querySelector('[data-erbar]');
@@ -5387,7 +5772,7 @@
     function calculator() {
       const c = document.createElement('div'); c.dir = 'ltr';
       c.style.cssText = '--kh:' + Math.max(23, Math.min(33, Math.floor((root.clientHeight - 340) / 17))) + 'px;background:#0f2a43;padding:8px 10px;min-height:100%;box-sizing:border-box;color:#e2e8f0;';
-      const w = panel(root, 'calc', 'الآلة العلمية المتقدمة', c, { w: 370, h: 700, dx: -10000 });
+      const w = panel(root, 'calc', 'الآلة العلمية المتقدمة', c, { w: 370, h: 700, dx: -10000, scale: true });
       if (!w) return;
       w.style.left = '12px';
       const tabs = [['calc', 'حساب'], ['eq', 'معادلات'], ['table', 'جدول'], ['stat', 'إحصاء']];
@@ -5640,6 +6025,28 @@
       rec.onstop = () => { clearInterval(recT); const type = rec.mimeType || 'video/webm'; rec = null; btn.innerHTML = icon('rec'); download(URL.createObjectURL(new Blob(chunks, { type })), 'شرح السبورة.' + (type.includes('mp4') ? 'mp4' : 'webm')); };
       rec.start(); btn.innerHTML = icon('stop'); note('بدأ التسجيل (دون صوت). اضغط المربع للإيقاف');
     }
+    // نافذة صغيرة فوق السبورة (المنصة تمنع تضمين هذه المواقع داخل صفحتها)
+    const floatWin = (url, name) => { const w = Math.round(screen.availWidth * .65), h = Math.round(screen.availHeight * .75); if (!window.open(url, name, 'popup=yes,width=' + w + ',height=' + h + ',left=' + Math.round((screen.availWidth - w) / 2) + ',top=' + Math.round((screen.availHeight - h) / 2))) note('اسمح بالنوافذ المنبثقة لهذا الموقع ثم أعد المحاولة'); };
+    const addImage = (src, wd, ht) => { const img = new Image(); img.onload = () => { const k = Math.min(1, W * .6 / wd, H * .7 / ht); const n = { t: 'img', img, x: (40 - view.x) / view.k, y: (40 - view.y) / view.k, wd: wd * k / view.k, ht: ht * k / view.k }; commit(n); sel = [n]; board.tool = 'select'; mark(); render(); }; img.src = src; };
+    async function exportPdf() {
+      note('جاري تجهيز ملف PDF…');
+      try { await lib(CDN + 'jspdf@2.5.2/dist/jspdf.umd.min.js'); } catch (e) { return note('تعذر تحميل أداة PDF، تحقق من الإنترنت'); }
+      const at = board.i, keep = Object.assign({}, view), used = board.pages.map((pg, i) => [pg, i]).filter(x => x[0].length);
+      if (!used.length) return note('السبورة فارغة');
+      let pdf = null; sel = [];
+      used.forEach(([items, i]) => {
+        board.i = i;
+        const bs = items.map(itemBox), x0 = Math.min(0, ...bs.map(v => v[0] - 10)), y0 = Math.min(0, ...bs.map(v => v[1] - 10)), x1 = Math.max(W, ...bs.map(v => v[2] + 10)), y1 = Math.max(H, ...bs.map(v => v[3] + 10));
+        const k = Math.min(W / (x1 - x0), H / (y1 - y0));
+        Object.assign(view, { k, x: -x0 * k, y: -y0 * k }); paintView(); render();
+        const data = snapshot(document.createElement('canvas')).toDataURL('image/jpeg', .9), dir = W >= H ? 'l' : 'p';
+        if (!pdf) pdf = new window.jspdf.jsPDF({ orientation: dir, unit: 'px', format: [W, H], hotfixes: ['px_scaling'] }); else pdf.addPage([W, H], dir);
+        pdf.addImage(data, 'JPEG', 0, 0, W, H);
+      });
+      board.i = at; Object.assign(view, keep); paintView(); render(); mark();
+      pdf.save('شرح السبورة.pdf');
+      note('تم تصدير ' + used.length + ' صفحة PDF');
+    }
     const item = (act, label, on, extra) => '<button type="button" data-b="' + act + '"' + (extra || '') + ' style="' + css + 'justify-content:flex-start;min-width:150px;' + (on ? 'background:' + p.brand + ';color:#fff;' : '') + '">' + label + '</button>';
     const popup = (url) => { if (!window.open(url, 'td-math', 'width=' + Math.round(screen.availWidth * 0.6) + ',height=' + screen.availHeight + ',left=0,top=0')) note('اسمح بالنوافذ المنبثقة لهذا الموقع ثم أعد المحاولة'); };
     root.addEventListener('click', (e) => {
@@ -5651,9 +6058,11 @@
       if (act === 'bgs') return menu(el, 'bgs', Object.keys(BOARD_BG).map(k => item('bg', BOARD_BG[k][0], board.bg === k, ' data-v="' + k + '"')).join(''));
       if (act === 'geo') return menu(el, 'geo', item('ruler', '📏 المسطرة', tools.some(t => t.kind === 'ruler')) + item('prot', '◓ المنقلة', tools.some(t => t.kind === 'prot')) + item('tri45', '📐 مثلث 45°', tools.some(t => t.kind === 'tri45')) + item('tri30', '📐 مثلث 30°–60°', tools.some(t => t.kind === 'tri30')) + item('comp', '⭕ الفرجار', board.tool === 'compass'));
       if (act === 'fn') return fnPanel();
+      if (act === 'sizes') return menu(el, 'sizes', [1, 2, 3, 5, 8, 12, 16, 24].map(n => '<button type="button" data-b="size" data-v="' + n + '" style="' + css + 'justify-content:space-between;min-width:170px;gap:12px;' + (board.size === n ? 'background:#e0f2fe;border-color:' + p.brand + ';' : '') + '"><span style="font-weight:900;min-width:22px;">' + n + '</span><span style="display:block;width:100px;height:' + Math.min(n, 24) + 'px;border-radius:99px;background:#1f2937;"></span></button>').join(''));
       const v = el.dataset.v;
       closeMenu();
       if (act === 't') { board.tool = el.dataset.t; if (board.tool !== 'select') sel = []; }
+      else if (act === 'size') { board.size = Number(v); sel.forEach(it => { if (it.w !== undefined && it.t !== 'img') it.w = board.size; }); }
       else if (act === 'esize') { board.esize = Number(v); board.tool = 'er'; }
       else if (act === 'c') { board.color = el.dataset.c; if (board.tool === 'er') board.tool = 'pen'; sel.forEach(it => { it.c = board.color; }); }
       else if (act === 'shape') { board.shape = v; board.tool = 'shape'; sel = []; }
@@ -5688,12 +6097,17 @@
       else if (act === 'yt') youtube();
       else if (act === 'labs') return labsPanel(root);
       else if (act === 'wheel') return nameWheel(root);
-      else if (act === 'desmos') window.open('https://www.desmos.com/calculator?lang=ar', '_blank', 'noopener');
-      else if (act === 'ggb') window.open('https://www.geogebra.org/classic?lang=ar', '_blank', 'noopener');
+      else if (act === 'desmos') floatWin('https://www.desmos.com/calculator?lang=ar', 'td-desmos');
+      else if (act === 'ggb') floatWin('https://www.geogebra.org/classic?lang=ar', 'td-ggb');
+      else if (act === 'maps') return mapsWindow(root, addImage, note);
+      else if (act === 'quran') return quranWindow(root);
+      else if (act === 'english') return englishWindow(root, (text) => { commit({ t: 'text', c: board.color, w: 2, x: Math.round((W * 0.6 - view.x) / view.k), y: Math.round((60 - view.y) / view.k), s: '\u200E' + text }); render(); }, note);
+      else if (act === 'graph') graphWindow(root, addImage, note);
+      else if (act === 'pdf') return exportPdf();
       else if (act === 'save') download(snapshot(document.createElement('canvas')).toDataURL('image/png'), 'السبورة صفحة ' + (board.i + 1) + '.png');
       else if (act === 'rec') return record(el);
       else if (act === 'full') { try { document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen(); } catch (x2) {} }
-      else if (act === 'close') { if (rec) rec.stop(); window.removeEventListener('resize', size); document.removeEventListener('paste', paste); if (document.fullscreenElement) document.exitFullscreen(); root.remove(); return; }
+      else if (act === 'close') { if (rec) rec.stop(); window.removeEventListener('resize', size); document.removeEventListener('paste', paste); if (document.fullscreenElement) document.exitFullscreen(); root.remove(); quranMini(); return; }
       mark(); render();
     });
     root.addEventListener('change', (e) => {
@@ -5828,10 +6242,11 @@
         '<label style="font-size:12.5px;"><input type="checkbox" data-once> استبعاد الفائز من الدورة التالية</label>' +
       '</div>' +
       '<div style="flex:none;text-align:center;"><div style="position:relative;width:270px;margin:auto;"><div style="position:absolute;top:-4px;left:123px;border:12px solid transparent;border-top:18px solid #d92d20;z-index:1;"></div><canvas width="540" height="540" style="width:270px;height:270px;"></canvas></div>' +
-        '<div data-winner style="font-size:21px;font-weight:800;color:#0369a1;min-height:34px;"></div>' +
+        '<div data-winner style="font-family:TdShFull,serif;font-size:34px;font-weight:700;line-height:1.5;color:#d92d20;min-height:52px;"></div>' +
         '<button type="button" data-w="spin" style="background:#0284c7;color:#fff;border:0;border-radius:9px;padding:9px 30px;font-family:inherit;font-weight:800;cursor:pointer;">أدِر العجلة</button> <button type="button" data-w="x" style="' + bt + '">إغلاق</button></div></div>';
     const box = panel(root, 'wheel', 'عجلة الاختيار', d, { w: 660, h: 560, center: true, scale: true });
     if (!box) return;
+    arFont().then(() => { if (d.isConnected) draw(); });
     const q = (s) => d.querySelector(s), cv = q('canvas'), g = cv.getContext('2d'), win = q('[data-winner]'), sc = q('[data-wc]'), list = q('[data-list]'), ta = q('[data-wn]');
     let angle = 0, busy = false, names = [], out = new Set(), won = null;
     const inside = () => names.filter(n => !out.has(n));
@@ -5842,11 +6257,11 @@
         g.save(); g.translate(270, 270); g.rotate(angle + i * step);
         g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 260, 0, step); g.closePath();
         g.fillStyle = ['#0284c7', '#e0f2fe', '#0369a1', '#bae6fd'][i % 4]; g.fill();
-        if (n[i]) { g.rotate(step / 2); g.fillStyle = i % 2 ? '#0c4a6e' : '#fff'; g.font = '700 ' + Math.max(12, Math.min(28, 430 / N)) + 'px Tahoma'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.direction = 'rtl'; g.fillText(n[i].split(' ').slice(0, 2).join(' '), 246, 0); }
+        if (n[i]) { g.rotate(step / 2); g.fillStyle = i % 2 ? '#0c4a6e' : '#fff'; g.font = '700 ' + Math.max(16, Math.min(36, 560 / N)) + 'px TdShFull, Tahoma'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.direction = 'rtl'; g.fillText(n[i].split(' ').slice(0, 2).join(' '), 246, 0); }
         g.restore();
       }
     };
-    const paint = () => { q('[data-state]').textContent = names.length ? 'في العجلة ' + inside().length + ' من ' + names.length : ''; list.innerHTML = names.map((n, i) => '<label style="display:flex;gap:6px;align-items:center;font-size:13px;padding:2px 0;"><input type="checkbox" data-n="' + i + '"' + (out.has(n) ? '' : ' checked') + '>' + escHtml(n) + '</label>').join(''); draw(); };
+    const paint = () => { q('[data-state]').textContent = names.length ? 'في العجلة ' + inside().length + ' من ' + names.length : ''; list.innerHTML = names.map((n, i) => '<label style="display:flex;gap:6px;align-items:center;font-family:TdShFull,serif;font-size:17px;padding:0;"><input type="checkbox" data-n="' + i + '"' + (out.has(n) ? '' : ' checked') + '>' + escHtml(n) + '</label>').join(''); draw(); };
     const load = (edit) => {
       names = namesOf(sc.value); win.textContent = ''; won = null;
       const need = edit || !names.length;
@@ -6726,7 +7141,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '14.4', source: scanSource, url: location.pathname,
+      version: '15.0', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -6736,7 +7151,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 14.4'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 15.0'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -7029,7 +7444,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 14.4</div>' +
+          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 15.0</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">خدمات أخرى</button>' +
