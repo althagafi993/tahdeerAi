@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      16.4
+// @version      16.5
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://althagafi993.github.io/tahdeerAi/*
@@ -22,7 +22,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '16.4'); return; }
+  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '16.5'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -4161,7 +4161,20 @@
     return cardShell(p, done ? p.ok : missed ? p.red : p.borderSoft, color, 1).replace('<div ', '<div data-sid="' + escHtml(sc.sid) + '" ') +
       cardHead(p, '<label style="display:flex;align-items:center;gap:3px;cursor:pointer;color:' + p.muted + ';"><input type="checkbox" style="margin:0;width:13px;height:13px;" data-select-slot="' + escHtml(selKey(sc.data.week, sc.sid, s.id)) + '" ' + (new Set(getSelectedIds()).has(selKey(sc.data.week, sc.sid, s.id)) ? 'checked' : '') + ' />' + escHtml(periodNo(s)) + '</label>', s, done ? 'محضّرة' : missed ? 'غير قابلة للتحضير' : 'قابلة للتحضير', done ? p.ok : missed ? '#c2410c' : p.brandDark) +
       cardSub(p, s, color, sc.n) +
-      '<div style="display:flex;gap:4px;flex-wrap:wrap;">' + (done ? b('edit', 'تعديل', false) + b('delete', 'حذف', false) : '') + (!done && !missed ? b('quick', '⚡ تحضير سريع', false) + b('prep', 'تحضير', true) : '') + (cardAtt(s) ? '<span style="' + attStyle(true) + 'text-align:center;">✔ تم رصد حضور الطلاب</span>' : '<button type="button" data-action="other" data-sid="' + escHtml(sc.sid) + '" data-act="att" data-slot-id="' + escHtml(s.id) + '" style="' + attStyle(false) + '">👥 حضور الطلاب</button>') + '</div></div>';
+      '<div style="display:flex;gap:4px;flex-wrap:wrap;">' + (done ? b('edit', 'تعديل', false) + b('delete', 'حذف', false) : '') + (!done && !missed ? b('quick', '⚡ تحضير سريع', false) + b('prep', 'تحضير', true) : '') + (cardAtt(s) ? '<span style="' + attStyle(true) + 'text-align:center;">✔ تم رصد حضور الطلاب</span>' : '<button type="button" data-action="other" data-sid="' + escHtml(sc.sid) + '" data-act="att" data-slot-id="' + escHtml(s.id) + '" style="' + attLook(s) + '">' + attLabel(s) + '</button>') + '</div></div>';
+  }
+  // موقع الأسبوع المعروض من اليوم: 1 قادم، -1 سابق، 0 الحالي
+  function weekSide() {
+    const times = liveSlots.map(x => slotStart(x)).filter(t => t !== null); if (!times.length) return 0;
+    const n = new Date(), from = new Date(n.getFullYear(), n.getMonth(), n.getDate() - n.getDay()).getTime(), to = from + 7 * 86400000;
+    return Math.min(...times) >= to ? 1 : Math.max(...times) < from ? -1 : 0;
+  }
+  async function goThisWeek() {
+    for (let i = 0; i < 8 && weekSide(); i++) {
+      if (!await clickWeekArrow(weekSide() > 0 ? 'prev' : 'next')) break;
+      pinWeek(); seenWeek = getPin(); aligned = true;
+    }
+    lastSig = ''; renderDashboard();
   }
   const viewFilter = () => getState('td_v5_filter') || 'all';
   function inView(slot, sid) {
@@ -5197,7 +5210,7 @@
     const log = attLog();
     let stage = 0;
     const slot = liveSlots.find(x => {
-      if (!realTimes()[x.periodOrder] || x.attendanceDone || sent[currentWeekKey() + '|' + x.id] || log[currentWeekKey() + '|' + x.id] || dateKey(slotHijriDate(x.dayName)) !== today) return false;
+      if (!realTimes()[x.periodOrder] || attDone(x) || x.attendanceDone || sent[currentWeekKey() + '|' + x.id] || log[currentWeekKey() + '|' + x.id] || dateKey(slotHijriDate(x.dayName)) !== today) return false;
       const t = slotStart(x);
       if (t === null) return false;
       const m = (now - t) / 60000, st = m >= 55 && m < 60 ? 55 : m >= 40 && m < 45 ? 40 : m >= 5 && m < 20 ? 5 : 0;
@@ -5290,7 +5303,7 @@
   function nowInfo(ph) {
     if (!ph) return { k: 'idle', title: 'لا حصة الآن', sub: 'تظهر هنا حصتك وقت بدئها', cap: '', time: '', msg: '' };
     const x = ph.o.x, done = ph.demo ? !!ph.done : attDone(x), k = ph.k;
-    const r = { k, title: x.periodNum + ' · ' + x.subjectName, sub: x.gradeName + ' ' + x.sectionCode + (ph.o.sc ? ' · ' + ph.o.sc : ''), sid: ph.o.sid, cap: '', time: mmss(ph.left), msg: '', done, x };
+    const r = { k, title: x.periodNum + ' · ' + x.subjectName + (done ? ' ✅' : ''), sub: x.gradeName + ' ' + x.sectionCode + (ph.o.sc ? ' · ' + ph.o.sc : ''), sid: ph.o.sid, cap: '', time: mmss(ph.left), msg: '', done, x };
     if (k === 'next') { const d = new Date(ph.o.t); r.cap = 'حصتك القادمة تبدأ الساعة'; r.time = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
     else if (k === 'before') { r.cap = 'بقي على بدء الحصة'; if (!x.lessonPrepared) r.msg = '📘 حضّر الدرس قبل أن تبدأ الحصة'; }
     else if (k === 'during') { r.cap = 'بقي على نهاية الحصة'; r.msg = done ? '' : ph.left > 35 * 60000 ? '🔔 حان وقت تحضير الطلاب' : ph.left > 10 * 60000 ? '🔔 يمكنك تحضير الطلاب الآن' : '⚠️ لا تنسَ تحضير الطلاب'; }
@@ -5751,65 +5764,153 @@
     new MutationObserver((m, o) => { if (!box.isConnected) { stopAll(); o.disconnect(); } }).observe(root, { childList: true });
   }
 
-  // ---------- رسم بياني وهندسة (مكتبة JSXGraph مفتوحة المصدر) ----------
-  async function graphWindow(root, addImage, say) {
+  // ---------- رسم بياني وهندسة: محرك داخلي دون مكتبات خارجية ----------
+  function graphWindow(root, addImage, say) {
     const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;';
     const bt = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:8px;padding:5px 9px;font-family:inherit;font-weight:700;font-size:12px;cursor:pointer;';
     const tool = (k, l) => '<button type="button" data-g="' + k + '" style="' + bt + '">' + l + '</button>';
-    box.innerHTML = '<div style="display:flex;gap:5px;flex-wrap:wrap;padding:6px 8px;border-bottom:1px solid #e2e8f0;"><input data-f dir="ltr" placeholder="y = x^2 - 3   أو   sin(x)" style="flex:1 1 180px;min-width:0;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;">' +
-      tool('plot', 'ارسم') + tool('move', '✋ تحريك') + tool('point', '• نقطة') + tool('segment', 'قطعة') + tool('line', 'مستقيم') + tool('circle', '◯ دائرة') + tool('polygon', 'مضلع') + tool('clear', 'مسح') + tool('send', 'أضف إلى السبورة') + '</div>' +
-      '<div data-hint style="font-size:11.5px;color:#64748b;padding:2px 10px;min-height:20px;"></div><div id="td-jxg" dir="ltr" style="flex:1;min-height:200px;position:relative;touch-action:none;"></div>';
-    if (!panel(root, 'graph', 'رسم بياني وهندسة', box, { w: 800, h: 600 })) return;
-    const host = box.querySelector('#td-jxg'), hint = box.querySelector('[data-hint]');
-    try {
-      await lib(CDN + 'jsxgraph@1.15.8/distrib/jsxgraphcore.js');
-      if (!document.getElementById('td-jxg-css')) { const st = document.createElement('style'); st.id = 'td-jxg-css'; st.textContent = await (await fetch(CDN + 'jsxgraph@1.15.8/distrib/jsxgraph.css')).text(); document.head.appendChild(st); }
-    } catch (e) { hint.textContent = 'تعذر تحميل أداة الرسم، تحقق من الإنترنت'; return; }
-    const J = window.JXG; J.Options.text.display = 'internal';
-    let gb, mode = 'move', picks = [], funcs = 0;
-    const init = () => { if (gb) J.JSXGraph.freeBoard(gb); picks = []; funcs = 0;
-      gb = J.JSXGraph.initBoard(host, { boundingbox: [-10, 7, 10, -7], axis: true, showCopyright: false, showNavigation: true, keepaspectratio: true, pan: { enabled: true, needShift: false }, zoom: { wheel: true, needShift: false } });
-      gb.on('down', (e) => {
-        if (mode === 'move') return;
-        const c = gb.getUsrCoordsOfMouse(e);
-        let pt = Object.values(gb.objects).find(o => o.elType === 'point' && o.visProp.visible && Math.hypot(o.X() - c[0], o.Y() - c[1]) * gb.unitX < 14);
-        const again = pt && mode === 'polygon' && pt === picks[0] && picks.length > 2;
-        if (!pt) pt = gb.create('point', [Math.round(c[0] * 2) / 2, Math.round(c[1] * 2) / 2], { size: 3 });
-        if (mode === 'point') return;
-        if (mode === 'polygon') { if (again) { gb.create('polygon', picks); picks = []; hint.textContent = 'تم رسم المضلع'; } else { picks.push(pt); hint.textContent = 'اضغط الرؤوس، ثم اضغط أول رأس للإغلاق'; } return; }
-        picks.push(pt); if (picks.length < 2) { hint.textContent = 'اختر النقطة الثانية'; return; }
-        gb.create(mode, picks, mode === 'line' ? {} : { strokeWidth: 2 }); picks = []; hint.textContent = '';
+    const COLORS = ['#0284c7', '#d92d20', '#1d8354', '#7c3aed', '#d97706'];
+    // [الظاهر على المفتاح، المُدرج]
+    const KEYS = [['x', 'x'], ['a²', '^2'], ['aⁿ', '^'], ['√', '√('], ['|a|', 'abs('], ['7', '7'], ['8', '8'], ['9', '9'], ['÷', '÷'], ['⌫', 'back'],
+      ['sin', 'sin('], ['cos', 'cos('], ['tan', 'tan('], ['(', '('], [')', ')'], ['4', '4'], ['5', '5'], ['6', '6'], ['×', '×'], ['←', 'left'],
+      ['ln', 'ln('], ['log', 'log('], ['eˣ', 'e^'], ['π', 'π'], ['e', 'e'], ['1', '1'], ['2', '2'], ['3', '3'], ['−', '-'], ['→', 'right'],
+      ['sin⁻¹', 'asin('], ['cos⁻¹', 'acos('], ['tan⁻¹', 'atan('], ['∛', 'cbrt('], ['!', '!'], ['0', '0'], ['.', '.'], [',', ','], ['+', '+'], ['⏎', 'enter']];
+    box.innerHTML = '<div style="display:flex;gap:5px;flex-wrap:wrap;padding:6px 8px;border-bottom:1px solid #e2e8f0;">' +
+      tool('move', '✋ تحريك') + tool('point', '• نقطة') + tool('segment', 'قطعة') + tool('line', 'مستقيم') + tool('circle', '◯ دائرة') + tool('polygon', 'مضلع') + tool('undo', '↶ تراجع') + tool('clear', 'مسح') + tool('zin', '＋') + tool('zout', '−') + tool('home', '⌂') + tool('keys', '⌨ لوحة المفاتيح') + tool('send', 'أضف إلى السبورة') + '</div>' +
+      '<div data-rows style="padding:4px 8px 0;max-height:96px;overflow:auto;flex:none;"></div>' +
+      '<div style="display:flex;gap:8px;align-items:center;padding:0 8px 4px;flex:none;">' + tool('add', '＋ دالة') + '<span data-hint style="font-size:11.5px;color:#64748b;"></span></div>' +
+      '<div data-wrap style="flex:1;min-height:150px;position:relative;overflow:hidden;"><canvas data-cv style="position:absolute;left:0;top:0;touch-action:none;background:#fff;"></canvas></div>' +
+      '<div data-keys dir="ltr" style="display:grid;grid-template-columns:repeat(10,1fr);gap:4px;padding:6px;background:#f1f5f9;border-top:1px solid #e2e8f0;flex:none;">' +
+      KEYS.map(k => '<button type="button" data-k="' + k[1] + '" style="' + bt + 'padding:5px 0;font-size:13px;' + (k[1] === 'enter' ? 'background:#0284c7;border-color:#0284c7;color:#fff;' : /^\d$/.test(k[1]) ? 'background:#e2e8f0;' : '') + '">' + k[0] + '</button>').join('') + '</div>';
+    if (!panel(root, 'graph', 'رسم بياني وهندسة', box, { w: 800, h: 660 })) return;
+    const $ = (q) => box.querySelector(q), cv = $('[data-cv]'), wrap = $('[data-wrap]'), rows = $('[data-rows]'), hint = $('[data-hint]'), g = cv.getContext('2d');
+    const HINTS = { move: 'اسحب المستوى أو اسحب نقطة، والعجلة للتكبير', point: 'اضغط لوضع نقطة', segment: 'اختر نقطتين', line: 'اختر نقطتين', circle: 'اختر المركز ثم نقطة على المحيط', polygon: 'اضغط الرؤوس، ثم أول رأس للإغلاق' };
+    let W = 0, H = 0, cx = 0, cy = 0, unit = 40, mode = 'move', picks = [], pts = [], shapes = [], history = [], last = null, drag = null;
+    const fingers = new Map();
+    const sx = (x) => W / 2 + (x - cx) * unit, sy = (y) => H / 2 - (y - cy) * unit, ux = (px) => cx + (px - W / 2) / unit, uy = (py) => cy - (py - H / 2) / unit;
+    const fns = () => Array.from(rows.querySelectorAll('input')).map((el, i) => {
+      const src = el.value.trim().replace(/^\s*(y|ص|f\(x\)|د\(س\))\s*=\s*/i, '');
+      let f = null, bad = false;
+      if (src) { try { f = compile(src, false); f({ x: 1.234 }); } catch (e) { if (e.message !== 'math') { f = null; bad = true; } } }
+      el.style.borderColor = bad ? '#d92d20' : '#cbd5e1';
+      return { f, bad, color: COLORS[i % COLORS.length] };
+    });
+    const addRow = () => {
+      const i = rows.children.length;
+      rows.insertAdjacentHTML('beforeend', '<div dir="ltr" style="display:flex;gap:6px;align-items:center;margin-bottom:4px;"><span style="width:13px;height:13px;border-radius:50%;background:' + COLORS[i % COLORS.length] + ';flex:none;"></span><b>y =</b><input autocomplete="off" spellcheck="false" placeholder="x^2 - 3" style="flex:1;min-width:0;padding:5px 8px;border:1px solid #cbd5e1;border-radius:8px;font:600 15px monospace;color:#1f2937;background:#fff;"></div>');
+      last = rows.lastElementChild.querySelector('input'); return last;
+    };
+    const draw = () => {
+      if (!W) return;
+      g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+      g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+      const raw = 60 / unit, mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 5, 10].map(v => v * mag).find(v => v >= raw);
+      const ax = Math.max(0, Math.min(W, sx(0))), ay = Math.max(0, Math.min(H, sy(0)));
+      g.direction = 'ltr';
+      const seg = (x1, y1, x2, y2, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+      g.font = '11px Tahoma,sans-serif'; g.fillStyle = '#64748b';
+      for (let x = Math.ceil(ux(0) / step) * step; x <= ux(W); x += step) { seg(sx(x), 0, sx(x), H, '#e2e8f0', 1); if (Math.abs(x) > step / 2) g.fillText(String(+x.toPrecision(6)), sx(x) - 6, Math.min(H - 3, ay + 13)); }
+      for (let y = Math.ceil(uy(H) / step) * step; y <= uy(0); y += step) { seg(0, sy(y), W, sy(y), '#e2e8f0', 1); if (Math.abs(y) > step / 2) g.fillText(String(+y.toPrecision(6)), Math.min(W - 28, ax + 4), sy(y) + 4); }
+      seg(0, sy(0), W, sy(0), '#334155', 1.5); seg(sx(0), 0, sx(0), H, '#334155', 1.5);
+      fns().forEach(fn => {
+        if (!fn.f) return;
+        g.strokeStyle = fn.color; g.lineWidth = 2.5; g.beginPath();
+        let prev = null;
+        for (let px = 0; px <= W; px += 1) {
+          let y; try { y = fn.f({ x: ux(px) }); } catch (e) { y = NaN; }
+          if (!isFinite(y)) { prev = null; continue; }
+          const py = sy(y);
+          if (prev === null || Math.abs(py - prev) > H) g.moveTo(px, Math.max(-H, Math.min(2 * H, py))); else g.lineTo(px, Math.max(-H, Math.min(2 * H, py)));
+          prev = py;
+        }
+        g.stroke();
+      });
+      shapes.forEach(o => {
+        const a = o.p.map(i => pts[i]);
+        g.strokeStyle = '#7c3aed'; g.lineWidth = 2; g.beginPath();
+        if (o.t === 'circle') g.arc(sx(a[0].x), sy(a[0].y), Math.hypot(a[1].x - a[0].x, a[1].y - a[0].y) * unit, 0, 2 * Math.PI);
+        else if (o.t === 'line') { const dx = a[1].x - a[0].x, dy = a[1].y - a[0].y, k = (W + H) / unit * 4 / (Math.hypot(dx, dy) || 1); g.moveTo(sx(a[0].x - dx * k), sy(a[0].y - dy * k)); g.lineTo(sx(a[0].x + dx * k), sy(a[0].y + dy * k)); }
+        else { a.forEach((q, i) => g[i ? 'lineTo' : 'moveTo'](sx(q.x), sy(q.y))); if (o.t === 'polygon') { g.closePath(); g.fillStyle = 'rgba(124,58,237,.12)'; g.fill(); } }
+        g.stroke();
+      });
+      pts.forEach((q, i) => {
+        g.fillStyle = picks.includes(i) ? '#d97706' : '#d92d20'; g.beginPath(); g.arc(sx(q.x), sy(q.y), 4.5, 0, 2 * Math.PI); g.fill();
+        g.fillStyle = '#1f2937'; g.fillText(String.fromCharCode(65 + i % 26) + ' (' + +q.x.toFixed(2) + ', ' + +q.y.toFixed(2) + ')', sx(q.x) + 7, sy(q.y) - 7);
       });
     };
-    init();
-    new ResizeObserver(() => { if (host.isConnected && host.clientWidth) gb.resizeContainer(host.clientWidth, host.clientHeight); }).observe(host);
-    const plot = () => {
-      const src = box.querySelector('[data-f]').value.trim().replace(/^(y|ص|f\(x\)|د\(س\))\s*=\s*/i, '');
-      if (!src) return;
-      try {
-        const f = compile(src, false), y = (x) => f({ x });
-        y(1.234);
-        const color = ['#0284c7', '#d92d20', '#1d8354', '#7c3aed', '#d97706'][funcs++ % 5];
-        gb.create('functiongraph', [y], { strokeColor: color, strokeWidth: 2.5 });
-        hint.textContent = 'رُسمت: y = ' + src;
-      } catch (e) { hint.textContent = 'صيغة غير مفهومة. مثال: 2x^2-1 أو √(x) أو sin(x)'; }
+    const size = () => {
+      if (!wrap.isConnected) return;
+      W = wrap.clientWidth; H = wrap.clientHeight; if (!W || !H) return;
+      const d = window.devicePixelRatio || 1; cv.width = W * d; cv.height = H * d; cv.style.width = W + 'px'; cv.style.height = H + 'px'; draw();
     };
-    box.querySelector('[data-f]').addEventListener('keydown', (e) => { if (e.key === 'Enter') plot(); });
+    const zoom = (k, px, py) => {
+      const x = ux(px), y = uy(py); unit = Math.max(4, Math.min(600, unit * k));
+      cx = x - (px - W / 2) / unit; cy = y + (py - H / 2) / unit; draw();
+    };
+    const setMode = (k) => {
+      mode = k; picks = []; hint.textContent = HINTS[k];
+      box.querySelectorAll('[data-g]').forEach(q => { const on = q.dataset.g === k; q.style.background = on ? '#0284c7' : '#fff'; q.style.color = on ? '#fff' : '#1f2937'; });
+      draw();
+    };
+    const snap = () => history.push(JSON.stringify({ pts, shapes }));
+    // المقاسات تُحسب بنسبة العرض المعروض لأن النافذة قد تكون مكبّرة أو مصغّرة
+    const at = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+    const near = (px, py) => pts.findIndex(q => Math.hypot(sx(q.x) - px, sy(q.y) - py) < 14);
+    cv.addEventListener('pointerdown', (e) => {
+      e.stopPropagation(); e.preventDefault();
+      try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+      const [px, py] = at(e); fingers.set(e.pointerId, [px, py]);
+      if (fingers.size === 2) { const v = Array.from(fingers.values()); drag = { pinch: Math.hypot(v[0][0] - v[1][0], v[0][1] - v[1][1]) }; return; }
+      let i = near(px, py);
+      if (mode === 'move') { if (i >= 0) snap(); drag = i >= 0 ? { i } : { px, py, cx, cy }; return; }
+      const closing = mode === 'polygon' && i >= 0 && i === picks[0] && picks.length > 2;
+      snap();
+      if (i < 0) i = pts.push({ x: Math.round(ux(px) * 2) / 2, y: Math.round(uy(py) * 2) / 2 }) - 1;
+      if (mode === 'polygon') { if (closing) { shapes.push({ t: 'polygon', p: picks }); picks = []; hint.textContent = 'تم رسم المضلع'; } else if (!picks.includes(i)) picks.push(i); }
+      else if (mode !== 'point' && !picks.includes(i)) { picks.push(i); if (picks.length === 2) { shapes.push({ t: mode, p: picks }); picks = []; hint.textContent = HINTS[mode]; } else hint.textContent = 'اختر النقطة الثانية'; }
+      draw();
+    });
+    cv.addEventListener('pointermove', (e) => {
+      if (!fingers.has(e.pointerId) || !drag) return;
+      const [px, py] = at(e); fingers.set(e.pointerId, [px, py]);
+      if (drag.pinch) { const v = Array.from(fingers.values()); if (v.length < 2) return; const d = Math.hypot(v[0][0] - v[1][0], v[0][1] - v[1][1]); zoom(d / (drag.pinch || d), (v[0][0] + v[1][0]) / 2, (v[0][1] + v[1][1]) / 2); drag.pinch = d; return; }
+      if (drag.i !== undefined) pts[drag.i] = { x: Math.round(ux(px) * 4) / 4, y: Math.round(uy(py) * 4) / 4 };
+      else { cx = drag.cx - (px - drag.px) / unit; cy = drag.cy + (py - drag.py) / unit; }
+      draw();
+    });
+    ['pointerup', 'pointercancel'].forEach(t => cv.addEventListener(t, (e) => { fingers.delete(e.pointerId); if (!fingers.size) drag = null; }));
+    cv.addEventListener('wheel', (e) => { e.preventDefault(); const [px, py] = at(e); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, px, py); }, { passive: false });
+    const press = (k) => {
+      const t = last && box.contains(last) ? last : rows.querySelector('input'), a = t.selectionStart ?? t.value.length, b = t.selectionEnd ?? a;
+      if (k === 'enter') return draw();
+      let v = t.value, c = a;
+      if (k === 'back') { const from = a === b ? Math.max(0, a - 1) : a; v = v.slice(0, from) + v.slice(b); c = from; }
+      else if (k === 'left') c = Math.max(0, a - 1);
+      else if (k === 'right') c = Math.min(v.length, b + 1);
+      else { v = v.slice(0, a) + k + v.slice(b); c = a + k.length; }
+      t.value = v; t.focus(); t.setSelectionRange(c, c); draw();
+    };
+    box.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-k]')) e.preventDefault(); });
+    box.addEventListener('focusin', (e) => { if (e.target.tagName === 'INPUT') last = e.target; });
+    box.addEventListener('input', (e) => { e.stopPropagation(); draw(); });
+    ['keydown', 'keyup', 'keypress'].forEach(t => box.addEventListener(t, (e) => { e.stopPropagation(); if (t === 'keydown' && e.key === 'Enter') draw(); }));
     box.addEventListener('click', (e) => {
+      const key = e.target.closest('[data-k]'); if (key) return press(key.dataset.k);
       const x = e.target.closest('[data-g]'); if (!x) return;
       const k = x.dataset.g;
-      if (k === 'plot') return plot();
-      if (k === 'clear') { init(); hint.textContent = ''; return; }
-      if (k === 'send') {
-        const svg = host.querySelector('svg'); if (!svg) return;
-        const c = svg.cloneNode(true); c.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); c.setAttribute('width', host.clientWidth); c.setAttribute('height', host.clientHeight);
-        addImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(c)), host.clientWidth, host.clientHeight);
-        return say('أضيف الرسم إلى السبورة');
-      }
-      mode = k; picks = []; gb.attr.pan.enabled = k === 'move';
-      hint.textContent = { move: 'اسحب لتحريك المستوى', point: 'اضغط لوضع نقطة', segment: 'اختر نقطتين', line: 'اختر نقطتين', circle: 'اختر المركز ثم نقطة على المحيط', polygon: 'اضغط الرؤوس، ثم أول رأس للإغلاق' }[k];
-      box.querySelectorAll('[data-g]').forEach(q => { q.style.background = q === x ? '#0284c7' : '#fff'; q.style.color = q === x ? '#fff' : '#1f2937'; });
+      if (HINTS[k]) return setMode(k);
+      if (k === 'add') { addRow().focus(); }
+      else if (k === 'keys') { const kb = $('[data-keys]'); kb.style.display = kb.style.display === 'none' ? 'grid' : 'none'; return size(); }
+      else if (k === 'undo') { const h = history.pop(); if (h) { const o = JSON.parse(h); pts = o.pts; shapes = o.shapes; picks = []; } }
+      else if (k === 'clear') { snap(); pts = []; shapes = []; picks = []; rows.innerHTML = ''; addRow(); }
+      else if (k === 'zin') return zoom(1.3, W / 2, H / 2);
+      else if (k === 'zout') return zoom(1 / 1.3, W / 2, H / 2);
+      else if (k === 'home') { cx = 0; cy = 0; unit = 40; }
+      else if (k === 'send') { addImage(cv.toDataURL('image/png'), W, H); return say('أضيف الرسم إلى السبورة'); }
+      draw();
     });
+    addRow(); size(); setMode('move');
+    new ResizeObserver(size).observe(wrap);
   }
 
   // ---------- القيم الدقيقة: كسور وجذور و π دون تقريب ----------
@@ -6285,7 +6386,7 @@
     const bar = 'display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px 10px;background:' + p.surfaceSoft + ';';
     root.innerHTML =
       '<div style="' + bar + 'border-bottom:1px solid ' + p.borderSoft + ';">' +
-        '<b style="color:' + p.brandDark + ';white-space:nowrap;margin-inline-end:auto;">السبورة <span dir="ltr">TH993</span>' + (x ? ' — ' + escHtml(x.subjectName + ' · ' + x.gradeName + ' ' + x.sectionCode) : '') + '</b>' +
+        '<b style="color:' + p.brandDark + ';white-space:nowrap;margin-inline-end:auto;"><span dir="ltr">TH993 board</span>' + (x ? ' — ' + escHtml(x.subjectName + ' · ' + x.gradeName + ' ' + x.sectionCode) : '') + '</b>' +
         b('open', icon('file') + 'فتح ملف', 'PDF وWord وExcel وPowerPoint وفيديو وصور') + b('yt', '<span style="width:22px;height:22px;border-radius:50%;background:#dc2626;color:#fff;font-size:10px;display:inline-flex;align-items:center;justify-content:center;">▶</span> يوتيوب', 'عرض مقطع يوتيوب') + b('labs', icon('lab') + 'المعامل', 'معامل الفيزياء والكيمياء والأحياء داخل السبورة') + b('graph', '📈 رسم وهندسة', 'رسم الدوال والأشكال الهندسية داخل السبورة') + b('maps', '🌍 الخرائط', 'خرائط سياسية وكرة أرضية وخرائط جوجل') + b('quran', '📖 القرآن', 'مصحف المدينة وتلاوات أئمة الحرمين') + b('english', 'ABC English', 'مساعد اللغة الإنجليزية') + b('desmos', 'Desmos ⧉', 'ديزموس في نافذة عائمة') + b('ggb', 'GeoGebra ⧉', 'جيوجبرا في نافذة عائمة') + b('fn', 'ƒ(x)', 'رسم الدوال') +
         b('prev', '‹', 'الصفحة السابقة') + '<span data-page style="flex:none;font-weight:800;font-size:13px;min-width:44px;text-align:center;"></span>' + b('next', '›', 'الصفحة التالية') + b('add', '＋', 'صفحة جديدة') +
         b('full', '⛶', 'ملء الشاشة') + b('close', '✕', 'إغلاق السبورة') + '</div>' +
@@ -7520,16 +7621,85 @@
     const w = real && all[sid] && all[sid].weeks && all[sid].weeks[normHijri(real.rawStart)];
     return (w && w.slots.find(v => v.id === id)) || liveSlots.find(v => v.id === id) || null;
   }
-  async function attRoster(sid, id) {
+  const notYet = (slot) => 'لم يحن بعد: هذه حصة ' + slot.dayName + ' ' + (slot.hdate || slotHijriDate(slot.dayName) || '') + '.';
+  const isFuture = (x) => { const t = slotStart(x); return t !== null && t > Date.now(); };
+  const attLabel = (x) => cardAtt(x) ? '✔ تم رصد حضور الطلاب' : isFuture(x) ? '🕒 لم يحن رصد الحضور' : '👥 حضور الطلاب';
+  const attLook = (x) => attStyle(cardAtt(x)) + (!cardAtt(x) && isFuture(x) ? 'background:#e2e8f0;color:#64748b;box-shadow:none;' : '');
+  // صفحة الحصة في إطار مخفي: فتح الكشف وقراءته
+  const sheetQuery = (c, t0) => { const d = new Date(t0); d.setDate(d.getDate() - d.getDay()); return Object.assign({}, c.q, { date: d.getFullYear() + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0') }); };
+  function sheetFrame() {
+    const f = document.createElement('iframe'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+    f.style.cssText = 'position:fixed;left:-3000px;top:0;width:1200px;height:800px;border:0;';
+    document.body.appendChild(f);
+    const wait = async (fn, times) => { for (let i = 0; i < times; i++) { await sleep(150); try { const d = f.contentDocument, v = d && d.body && fn(d); if (v) return v; } catch (e) {} } return null; };
+    const open = async (page) => {
+      f.src = 'about:blank'; await sleep(50); f.src = page;
+      const btn = await wait(d => d.querySelector('[onclick*="getAttend("]'), 100);
+      if (!btn) return null;
+      await sleep(300); btn.click();
+      return wait(d => d.querySelector('#lectureContent input[name="List[0].AttendStatusId"]') && d, 100);
+    };
+    return { f, wait, open };
+  }
+  const sheetSaved = (d) => !!d.querySelector('#lectureContent [name="isUpdate"][value="true" i]');
+  // هل رُصدت الحصة في المنصة من خارج الأداة؟ قراءة فقط دون أي حفظ
+  async function probeAtt(o) {
+    const c = canDirect() && weekCtx(); if (!c || directBusy) return;
+    const home = c.sid; let switched = false, sh = null;
+    directBusy = true; job = { title: 'التحقق من رصد الحضور', line: slotLine(o.x), pct: 40, stop: false, note: 'قراءة فقط' };
+    try {
+      if (o.sid && o.sid !== home) { switched = true; await useSchool(o.sid); }
+      const x = (await rawSchedule(o.sid || home, sheetQuery(c, o.t))).find(v => v.slot.id === o.x.id);
+      if (x && /ManageLecture/i.test(x.href)) {
+        sh = sheetFrame();
+        const u = new URL(x.href, location.origin), d = await sh.open(u.pathname + u.search);
+        if (d && sheetSaved(d)) markAttSent(o.x, o.x.hdate || formatHijriDate(new Date()));
+      }
+    } catch (e) { console.warn('[TD5][att-probe]', e); }
+    finally {
+      if (sh) sh.f.remove();
+      if (switched) await useSchool(home).catch(() => showToast('حدّث الصفحة قبل المتابعة', 'warn'));
+      directBusy = false; renderRunBanner(); nowSig = ''; slotCache.t = 0; lastSig = ''; renderDashboard(); renderNow();
+    }
+  }
+  const K_AUTOATT = 'td_v5_auto_att';
+  const autoAttOn = () => getState(K_AUTOATT) === '1';
+  function toggleAutoAtt() {
+    const on = !autoAttOn(); setState(K_AUTOATT, on ? '1' : null); attProbed.clear(); lastSig = ''; renderDashboard();
+    showToast(on ? 'سيُفتح كشف الحضور عند بدء كل حصة، والحفظ بضغطتك. أبقِ صفحة مدرستي مفتوحة.' : 'أُوقف فتح الكشف التلقائي', on ? 'success' : 'info');
+    if (on) { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {} setTimeout(attTick, 500); }
+  }
+  const attProbed = new Map();
+  let attTicking = false;
+  async function attTick() {
+    if (attTicking || demo || !workingNow() || !canDirect() || !idle() || document.getElementById('td-roster') || document.getElementById('td-board')) return;
+    attTicking = true;
+    try {
+      const now = Date.now(), M = 60000;
+      const open = todaySlots().filter(o => o.t <= now && !attDone(o.x));
+      const run = open.filter(o => now < o.t + 60 * M).pop();
+      const due = [run].concat(open).find(o => o && now - (attProbed.get(o.sid + o.x.id) || 0) > (o === run ? 5 : 30) * M);
+      if (due) { attProbed.set(due.sid + due.x.id, now); await probeAtt(due); }
+      if (!run || !autoAttOn() || attDone(run.x) || !idle() || document.getElementById('td-roster') || document.getElementById('td-board')) return;
+      const key = 'td_autoatt_' + dateKey(formatHijriDate(new Date())) + run.x.id;
+      if (getState(key)) return;
+      setState(key, '1');
+      try { if (window.Notification && Notification.permission === 'granted') new Notification('كشف الحضور جاهز', { body: slotLine(run.x), tag: key }); } catch (e) {}
+      await attRoster(run.sid || sidNow(), run.x.id, true);
+    } catch (e) { console.warn('[TD5][att-tick]', e); }
+    finally { attTicking = false; }
+  }
+  setTimeout(attTick, 6000);
+  setInterval(attTick, 20000);
+  async function attRoster(sid, id, auto) {
     const slot = findSlot(sid, id); if (!slot) return startAttendance(id);
     const t0 = slotStart(slot);
-    if (t0 !== null && Date.now() < t0) return showToast('لم يحن بعد موعد تحضير طلاب هذه الحصة.', 'warn');
+    if (t0 !== null && Date.now() < t0) return showToast(notYet(slot), 'warn');
     const c = canDirect() && weekCtx();
     if (!c || t0 === null || document.getElementById('td-roster')) return startAttendance(id);
     if (directBusy || getState(K_PREP_BUSY) === '1') return showToast('انتظر حتى تنتهي المهمة الجارية', 'info');
     const home = c.sid, date = slot.hdate || slotHijriDate(slot.dayName);
-    const d0 = new Date(t0); d0.setDate(d0.getDate() - d0.getDay()); // أول أيام أسبوع الحصة، كما ترسله المنصة
-    const q = Object.assign({}, c.q, { date: d0.getFullYear() + '/' + String(d0.getMonth() + 1).padStart(2, '0') + '/' + String(d0.getDate()).padStart(2, '0') });
+    const q = sheetQuery(c, t0);
     const box = document.createElement('div'); box.id = 'td-roster'; box.dir = 'rtl';
     box.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;font-family:Tajawal,Segoe UI,Tahoma,sans-serif;';
     box.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:14px;width:min(94vw,520px);max-height:92vh;display:flex;flex-direction:column;overflow:hidden;">' +
@@ -7540,23 +7710,16 @@
     document.body.appendChild(box);
     const rem = document.getElementById('td-remind'); if (rem) rem.remove();
     const body = box.querySelector('[data-body]'), saveBtn = box.querySelector('[data-save]'), sum = box.querySelector('[data-sum]');
-    const f = document.createElement('iframe'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
-    f.style.cssText = 'position:fixed;left:-3000px;top:0;width:1200px;height:800px;border:0;';
-    document.body.appendChild(f);
-    const wait = async (fn, times) => { for (let i = 0; i < times; i++) { await sleep(150); try { const d = f.contentDocument, v = d && d.body && fn(d); if (v) return v; } catch (e) {} } return null; };
+    const sh = sheetFrame(), f = sh.f, wait = sh.wait;
     let switched = false, closed = false, students = [], page = '';
     const close = async () => {
       if (closed) return; closed = true; box.remove(); f.remove();
       if (switched) await useSchool(home).catch(() => showToast('حدّث الصفحة قبل المتابعة', 'warn'));
       directBusy = false; renderRunBanner(); nowSig = ''; slotCache.t = 0; lastSync = 0; lastSig = ''; renderDashboard(); renderNow();
     };
-    const openSheet = async () => {
-      f.src = 'about:blank'; await sleep(50); f.src = page;
-      const btn = await wait(d => d.querySelector('[onclick*="getAttend("]'), 100);
-      if (!btn) return null;
-      await sleep(300); btn.click();
-      return wait(d => d.querySelector('#lectureContent input[name="List[0].AttendStatusId"]') && d, 100);
-    };
+    const openSheet = () => sh.open(page);
+    let recorded = false, first = '';
+    const codes = () => students.map(x => attCode(x.kind, x.excused)).join();
     const readSheet = (d) => {
       const out = [];
       for (let i = 0; ; i++) {
@@ -7581,6 +7744,7 @@
       if (x) { students[+x.dataset.x].excused = x.checked; return; }
       if (e.target.closest('[data-close]')) return close();
       if (!e.target.closest('[data-save]') || saveBtn.disabled) return;
+      if (recorded && codes() === first) { showToast('✅ الحصة مرصودة مسبقًا', 'success'); return close(); }
       saveBtn.disabled = true; saveBtn.style.opacity = '.5'; const label = saveBtn.textContent; saveBtn.textContent = 'جاري ' + label + '…';
       const fail = (m) => { sum.textContent = m; sum.style.color = '#b42318'; saveBtn.textContent = label; };
       try {
@@ -7601,7 +7765,7 @@
         if (!approval) {
           const again = await openSheet();
           const now = again ? readSheet(again) : [];
-          ok = !!again && !!again.querySelector('#lectureContent [name="isUpdate"][value="true" i]') && now.length === students.length && now.every((v, i) => attCode(v.kind, v.excused) === attCode(students[i].kind, students[i].excused));
+          ok = !!again && sheetSaved(again) && now.length === students.length && now.every((v, i) => attCode(v.kind, v.excused) === attCode(students[i].kind, students[i].excused));
         }
         if (!ok) return fail('ضغطت الحفظ ولم يتأكد. راجع كشف الحصة في المنصة.');
         markAttSent(slot, date);
@@ -7609,7 +7773,7 @@
         await close();
       } catch (e2) { console.warn('[TD5][att]', e2); fail('خطأ أثناء الحفظ. راجع كشف الحصة في المنصة.'); }
     });
-    const giveUp = async (m) => { if (closed) return; await close(); showToast(m, 'warn'); startAttendance(id); };
+    const giveUp = async (m) => { if (closed) return; await close(); if (auto) return showToast('تعذّر فتح الكشف تلقائيًا، اضغط «تحضير الطلاب»', 'warn'); showToast(m, 'warn'); startAttendance(id); };
     directBusy = true; job = { title: 'تحضير الطلاب', line: slotLine(slot), pct: 40, stop: false, note: '' };
     try {
       if (sid && sid !== home) { switched = true; await useSchool(sid); }
@@ -7620,7 +7784,8 @@
       const d = await openSheet();
       if (closed) return;
       if (!d) return giveUp('تعذّر فتح الكشف داخل الأداة، وأفتحه بالطريقة المعتادة');
-      students = readSheet(d); paint();
+      students = readSheet(d); paint(); first = codes(); recorded = sheetSaved(d);
+      if (recorded) { markAttSent(slot, date); body.insertAdjacentHTML('afterbegin', '<div style="background:#ecfdf5;color:#15803d;border-radius:8px;padding:6px 10px;font-weight:800;margin-bottom:4px;">✅ هذه الحصة مرصودة. عدّل ثم احفظ إن أردت.</div>'); }
       const btn = saveOf(d);
       if (!btn) { sum.textContent = 'الرصد مغلق لهذه الحصة في المنصة'; return; }
       saveBtn.textContent = btn.textContent.trim(); saveBtn.disabled = false; saveBtn.style.opacity = '1';
@@ -7630,7 +7795,7 @@
     const sl = liveSlots.find(s => s.id === slotId);
     if (!sl) return;
     const t0 = slotStart(sl);
-    if (t0 !== null && Date.now() < t0) return showToast('لم يحن بعد موعد تحضير طلاب هذه الحصة.', 'warn'); // قبل بدء الحصة، اليوم أو بعده
+    if (t0 !== null && Date.now() < t0) return showToast(notYet(sl), 'warn'); // قبل بدء الحصة، اليوم أو بعده
     const rg = syncRealWeekDateFromMadrasati(true);
     setAtt({ slotId, slot: sl, date: slotHijriDate(sl.dayName), weekStart: rg ? rg.rawStart : currentWeekKey(), phase: 'open', started: Date.now(), clicked: false, clickN: 0, students: [], msg: 'جاري التحضير لفتح الحصة…' });
     renderAttPanel();
@@ -7943,6 +8108,7 @@
         }
         let ok = null, er = null;
         for (let i = 0; i < 20 && !ok && !er; i++) { await sleep(400); ok = findOkToast(); er = findErrorToast(); }
+        if (er && /لا\s*(يوجد|توجد)\s*تعديلات/.test(er.text)) { markAttSent(a.slot, a.date); setAtt(null); const pn = document.getElementById('td-att-panel'); if (pn) pn.remove(); showToast('✅ الحصة مرصودة مسبقًا', 'success'); lastSig = ''; renderDashboard(); return; }
         if (er && !ok) { a.submitted = null; a.phase = 'edit'; setAtt(a); renderAttPanel(); showToast('رسالة مدرستي: ' + er.text, 'error'); return; }
         if (ok || dlg) finalizeAttendance(a, dlg ? 'approval' : a.submitted); else unconfirmed(); // إغلاق نافذة السبب بعد الإرسال يعني أنه وصل للقائد
       }
@@ -8102,7 +8268,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '16.4', source: scanSource, url: location.pathname,
+      version: '16.5', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -8112,7 +8278,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 16.4'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 16.5'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -8177,7 +8343,7 @@
           (done || noPrep ? '' : '<div style="display:flex;gap:2px;">' + ADD_KINDS.map(k => { const on = addsFor(s.id, cfg).includes(k[0]); return '<button type="button" data-action="addon" data-slot-id="' + escHtml(s.id) + '" data-k="' + k[0] + '" aria-pressed="' + on + '" style="' + mini + 'flex:1;min-width:0;border:1px solid ' + k[2] + ';background:' + (on ? k[2] : 'transparent') + ';color:' + (on ? '#fff' : k[2]) + ';">' + k[1] + '</button>'; }).join('') + '</div>') +
           '<div style="display:flex;gap:4px;align-items:stretch;flex-wrap:wrap;">' +
             (done ? act('edit-lesson', 'تعديل', p.brandDark) + act('delete-lesson', 'حذف', '#d92d20') : noPrep ? '' : act('quick-slot', '⚡ تحضير سريع', '#b45309') + act('prepare-slot', 'تحضير', p.brand, true)) +
-            '<button data-action="attendance" data-slot-id="' + escHtml(s.id) + '" type="button" style="' + attStyle(cardAtt(s)) + '">' + (cardAtt(s) ? '✔ تم رصد حضور الطلاب' : '👥 حضور الطلاب') + '</button>' +
+            '<button data-action="attendance" data-slot-id="' + escHtml(s.id) + '" type="button" style="' + attLook(s) + '">' + attLabel(s) + '</button>' +
             (!done && !noPrep && templates.length ? '<details style="position:relative;"><summary title="تكرار درس محفوظ" style="' + mini + 'border:1px solid ' + p.border + ';padding:3px 7px;">⋯</summary><select data-apply-tpl="' + escHtml(s.id) + '" style="position:absolute;inset-inline-end:0;z-index:5;width:170px;font-size:11px;border:1px solid ' + p.border + ';border-radius:7px;background:' + p.surface + ';color:' + p.text + ';padding:4px;"><option value="">تكرار درس محفوظ…</option>' + templates.map(t => '<option value="' + escHtml(t.id) + '">' + escHtml(t.name) + '</option>').join('') + '</select></details>' : '') +
           '</div></div>';
       });
@@ -8209,6 +8375,8 @@
         '<div class="td-tools" style="display:flex;gap:6px;flex-wrap:wrap;">' +
         '<button data-action="auto-toggle" type="button" role="switch" aria-checked="' + autoOn() + '" style="' + smallBtn + 'display:flex;align-items:center;gap:6px;">' +
           '<span>التحضير التلقائي</span><span dir="ltr" style="width:34px;height:18px;border-radius:99px;position:relative;background:' + (autoOn() ? p.ok : '#cbd5e1') + ';"><span style="position:absolute;top:2px;left:' + (autoOn() ? '18px' : '2px') + ';width:14px;height:14px;border-radius:50%;background:#fff;"></span></span></button>' +
+        '<button data-action="autoatt-toggle" type="button" role="switch" aria-checked="' + autoAttOn() + '" title="يفتح كشف الحضور عند بدء الحصة، والحفظ بضغطتك" style="' + smallBtn + 'display:flex;align-items:center;gap:6px;">' +
+          '<span>كشف الحضور التلقائي</span><span dir="ltr" style="width:34px;height:18px;border-radius:99px;position:relative;background:' + (autoAttOn() ? p.ok : '#cbd5e1') + ';"><span style="position:absolute;top:2px;left:' + (autoAttOn() ? '18px' : '2px') + ';width:14px;height:14px;border-radius:50%;background:#fff;"></span></span></button>' +
         (!autoOn() || Object.values(getDists()).some(d => d.approved) ? '' : '<select id="td-per" title="عدد الحصص لكل درس" style="padding:7px;border-radius:8px;border:1px solid ' + p.ok + ';font-family:inherit;font-weight:700;">' +
           [1, 2, 3, 4].map(n => '<option value="' + n + '"' + (perLesson() === n ? ' selected' : '') + '>' + ['حصة', 'حصتان', '3 حصص', '4 حصص'][n - 1] + ' لكل درس</option>').join('') + '</select>') +
         '<button data-action="ics" type="button" style="' + smallBtn + '">' + (getState('td_v5_ics_sig') && getState('td_v5_ics_sig') !== slotsSig() ? 'تنبيهات الحصص ●' : 'تنبيهات الحصص') + '</button>' +
@@ -8230,6 +8398,7 @@
       })() +
       (windowList && windowList.length ? (() => { const w = windowList.filter(t => inView(t.slot, t.sid)), nx = w.filter(t => w.length && normHijri(t.week) !== normHijri(windowList[0].week)).length; return w.length ? '<div style="font-size:11.5px;font-weight:700;margin-top:4px;color:' + p.brandDark + ';">خلال 7 أيام: ' + w.length + ' حصة قابلة للتحضير' + (nx ? '، منها ' + nx + ' في الأسبوع القادم' : '') + '</div>' : ''; })() : '') +
       (autoOn() ? '<div style="font-size:11.5px;font-weight:700;color:' + p.brandDark + ';">التحضير التلقائي مفعّل<span id="td-auto-note">' + (autoNote ? ' · ' + autoNote : '') + '</span></div>' : '') +
+      (weekSide() ? '<div style="display:flex;gap:8px;align-items:center;margin-top:4px;background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:800;color:#9a3412;">أنت تعرض ' + (weekSide() > 0 ? 'أسبوعًا قادمًا' : 'أسبوعًا سابقًا') + '، لا الأسبوع الحالي<button type="button" data-action="this-week" style="background:#c2410c;color:#fff;border:0;border-radius:7px;padding:3px 12px;font-family:inherit;font-weight:800;cursor:pointer;">العودة إلى هذا الأسبوع</button></div>' : '') +
       allSummary(other, liveSlots, p) +
       (showMine ? addBar : '') + tabsHtml +
       '<div class="td-week">' + colsHtml + '</div>';
@@ -8423,7 +8592,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 16.4</div>' +
+          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 16.5</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + hubName() + '</button>' +
@@ -8493,7 +8662,7 @@
       const act = el.getAttribute('data-action');
       if (directBusy) {
         if (act === 'stop-run') { directStop = true; return paintJob({ stop: false, note: 'سيتوقف بعد هذه الحصة' }); }
-        if (['quick-all', 'quick-slot', 'prepare-slot', 'prepare-all', 'batch-run', 'batch-del', 'select-all', 'edit-lesson', 'delete-lesson', 'other', 'attendance', 'nav-prev', 'nav-next', 'sync-schedule', 'auto-toggle'].includes(act)) return showToast('انتظر حتى تنتهي المهمة الجارية', 'info');
+        if (['quick-all', 'quick-slot', 'prepare-slot', 'prepare-all', 'batch-run', 'batch-del', 'select-all', 'edit-lesson', 'delete-lesson', 'other', 'attendance', 'nav-prev', 'nav-next', 'sync-schedule', 'auto-toggle', 'autoatt-toggle', 'this-week'].includes(act)) return showToast('انتظر حتى تنتهي المهمة الجارية', 'info');
       }
       if (['quick-all', 'prepare-slot', 'prepare-all', 'batch-run', 'edit-lesson', 'delete-lesson'].includes(act)) pinWeek(); // نبقى على هذا الأسبوع
       if (act === 'expand-app' && directBusy) { ssSet(K_MANUAL_LOCK, 'full'); applyUiMode('full'); renderRunBanner(); }
@@ -8527,6 +8696,8 @@
       else if (act === 'delete-lesson') { lessonAction(el.getAttribute('data-slot-id'), 'delete'); }
       else if (act === 'ics') { showAlertsPanel(); }
       else if (act === 'auto-toggle') { toggleAuto(); }
+      else if (act === 'autoatt-toggle') { toggleAutoAtt(); }
+      else if (act === 'this-week') { goThisWeek(); }
       else if (act === 'stop-run') { abortRun('تم إيقاف الأتمتة', 'warn', true); }
       else if (act === 'sync-schedule' && canDirect()) { if (getState(K_PREP_BUSY) === '1' && !getRun()) abortRun(null); syncNow(true).then(ok => showToast(ok ? 'تم تحديث الجدول' : 'تعذّر تحديث الجدول، حدّث الصفحة', ok ? 'success' : 'warn')); }
       else if (act === 'sync-schedule') { if (getState(K_PREP_BUSY) === '1' && !getRun()) abortRun(null); lastSig = ''; const l = scrapeSchedule(); showToast(l.length ? 'تم استيراد ' + l.length + ' حصة' : 'لم أجد الجدول — جاري فتحه…', l.length ? 'success' : 'warn'); if (!l.length) { requestImport(); if (!openScheduleNow()) tryOpenSchedule(true); } renderDashboard(); }
