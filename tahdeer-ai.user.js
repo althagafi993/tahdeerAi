@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      16.3
+// @version      16.4
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://althagafi993.github.io/tahdeerAi/*
@@ -22,7 +22,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '16.3'); return; }
+  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '16.4'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -2876,6 +2876,7 @@
   }
   // حصة من المدرسة الأخرى: نؤكد الحذف أولًا، ثم ننتقل وننفذ
   async function otherAction(sid, id, act) {
+    if (act === 'att' && canDirect()) return attRoster(sid, id);
     if (getState(K_PREP_BUSY) === '1') return showToast('انتظر حتى ينتهي التحضير، أو أوقفه', 'warn');
     if (act === 'delete') {
       const sc = schoolList().find(v => sidOf(v.u) === sid), all = safeParse(getState(K_ALL), {}), real = syncRealWeekDateFromMadrasati();
@@ -5212,7 +5213,7 @@
     d.innerHTML = '<div>' + (stage === 5 ? 'بدأت ' : stage === 40 ? 'قاربت على الانتهاء ' : 'بقيت دقائق على انتهاء مهلة ') + escHtml(slot.periodNum + ' · ' + slot.gradeName + ' ' + slot.sectionCode) + (stage === 5 ? '. ارصد الحضور.' : ' ولم يُرصد الحضور.') + '</div>' +
       '<button type="button" data-go="1" style="background:#1d8354;color:#fff;border:0;border-radius:8px;padding:8px 18px;font-weight:800;cursor:pointer;margin-inline-end:8px;">رصد الحضور الآن</button>' +
       '<button type="button" data-go="0" style="background:none;border:1px solid #cbd5e1;border-radius:8px;padding:7px 14px;cursor:pointer;">لاحقاً</button>';
-    d.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; d.remove(); if (b.dataset.go === '1') startAttendance(slot.id); });
+    d.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; d.remove(); if (b.dataset.go === '1') attRoster(sidNow(), slot.id); });
     document.body.appendChild(d);
   }, 20000);
 
@@ -5220,9 +5221,18 @@
   let slotCache = { t: 0, sig: null, v: [] };
   function todaySlots() {
     if (Date.now() - slotCache.t < 15000 && slotCache.sig === liveSlots) return slotCache.v;
-    const today = dateKey(formatHijriDate(new Date()));
-    const v = liveSlots.filter(x => dateKey(slotHijriDate(x.dayName)) === today && !isHolidaySlot(x))
-      .map(x => ({ x, t: slotStart(x) })).filter(o => o.t !== null).sort((a, b) => a.t - b.t);
+    const today = dateKey(formatHijriDate(new Date())), now = new Date();
+    const sunday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay()), wk = dateKey(formatHijriDate(sunday));
+    const dayName = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'][now.getDay()];
+    const mine = sidNow(), list = liveSlots.filter(x => dateKey(slotHijriDate(x.dayName)) === today && !isHolidaySlot(x)).map(x => ({ x, sid: mine, sc: '' }));
+    // حصص اليوم في المدارس الأخرى (والحالية إن كان المعروض أسبوعًا آخر) من الجداول المحفوظة
+    const all = safeParse(getState(K_ALL), {}), seen = new Set(list.map(o => o.x.id + '|' + o.x.gradeName));
+    Object.keys(all).forEach(sid => Object.keys(all[sid].weeks || {}).filter(k => dateKey(k) === wk).forEach(k => (all[sid].weeks[k].slots || []).forEach(v => {
+      if (nrm(v.dayName) !== nrm(dayName) || isHolidaySlot(v) || seen.has(v.id + '|' + v.gradeName)) return;
+      seen.add(v.id + '|' + v.gradeName);
+      list.push({ x: Object.assign({}, v, { hdate: formatHijriDate(now) }), sid, sc: shortSchool(all[sid].n || '') });
+    })));
+    const v = list.map(o => Object.assign(o, { t: slotStart(o.x) })).filter(o => o.t !== null).sort((a, b) => a.t - b.t);
     slotCache = { t: Date.now(), sig: liveSlots, v };
     return v;
   }
@@ -5280,8 +5290,8 @@
   function nowInfo(ph) {
     if (!ph) return { k: 'idle', title: 'لا حصة الآن', sub: 'تظهر هنا حصتك وقت بدئها', cap: '', time: '', msg: '' };
     const x = ph.o.x, done = ph.demo ? !!ph.done : attDone(x), k = ph.k;
-    const r = { k, title: x.periodNum + ' · ' + x.subjectName, sub: x.gradeName + ' ' + x.sectionCode, cap: '', time: mmss(ph.left), msg: '', done, x };
-    if (k === 'next') { const d = new Date(ph.o.t); r.cap = 'حصتك القادمة تبدأ'; r.time = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
+    const r = { k, title: x.periodNum + ' · ' + x.subjectName, sub: x.gradeName + ' ' + x.sectionCode + (ph.o.sc ? ' · ' + ph.o.sc : ''), sid: ph.o.sid, cap: '', time: mmss(ph.left), msg: '', done, x };
+    if (k === 'next') { const d = new Date(ph.o.t); r.cap = 'حصتك القادمة تبدأ الساعة'; r.time = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
     else if (k === 'before') { r.cap = 'بقي على بدء الحصة'; if (!x.lessonPrepared) r.msg = '📘 حضّر الدرس قبل أن تبدأ الحصة'; }
     else if (k === 'during') { r.cap = 'بقي على نهاية الحصة'; r.msg = done ? '' : ph.left > 35 * 60000 ? '🔔 حان وقت تحضير الطلاب' : ph.left > 10 * 60000 ? '🔔 يمكنك تحضير الطلاب الآن' : '⚠️ لا تنسَ تحضير الطلاب'; }
     else if (k === 'grace') { r.cap = 'مهلة تحضير الطلاب'; r.msg = '⚠️ نرجو تحضير الطلاب الآن'; }
@@ -5314,14 +5324,14 @@
       el.style.display = 'flex';
       return;
     }
-    const sig = [i.k, i.title, i.sub, i.msg, i.done, !!demo, i.x && i.x.lessonPrepared, ph && ph.late.length, p.surface].join('|');
+    const sig = [i.k, i.sid, i.title, i.sub, i.msg, i.done, !!demo, i.x && i.x.lessonPrepared, ph && ph.late.length, p.surface].join('|');
     if (sig !== nowSig || !el.firstChild) {
       nowSig = sig;
       const btn = (act, label, solid, extra) => '<button type="button" data-action="' + act + '"' + (extra || '') + ' style="border:1px solid ' + (solid ? color : p.brand) + ';background:' + (solid ? color : p.surface) + ';color:' + (solid ? '#fff' : p.brandDark) + ';border-radius:8px;padding:5px 11px;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;">' + label + '</button>';
       const off = demo ? ' disabled' : '';
       let acts = '';
-      if (i.x && !i.done && (i.k === 'during' || i.k === 'grace' || i.k === 'late')) acts += btn('attendance', 'تحضير الطلاب', true, ' data-slot-id="' + escHtml(i.x.id) + '"' + off);
-      if (i.x && !i.x.lessonPrepared && i.x.status !== 'missed' && i.k !== 'late') acts += btn('prepare-slot', 'تحضير الدرس', false, ' data-slot-id="' + escHtml(i.x.id) + '"' + off);
+      if (i.x && !i.done && (i.k === 'during' || i.k === 'grace' || i.k === 'late')) acts += btn('attendance', 'تحضير الطلاب', true, ' data-slot-id="' + escHtml(i.x.id) + '" data-sid="' + escHtml(i.sid || '') + '"' + off);
+      if (i.x && !i.x.lessonPrepared && i.x.status !== 'missed' && i.k !== 'late' && (!ph.o.sc || ph.demo)) acts += btn('prepare-slot', 'تحضير الدرس', false, ' data-slot-id="' + escHtml(i.x.id) + '"' + off);
       if (ph && !ph.demo && ph.late.length && i.k !== 'late') acts += btn('slot-pop', 'متأخرة (' + ph.late.length + ')', false);
       if (i.k === 'late' && ph.late.length > 1) acts += btn('slot-pop', 'عرض الكل', false, off);
       if (i.k === 'late' && !demo) acts += btn('att-done', '✓ رصدتها', false, ' data-slot-id="' + escHtml(i.x.id) + '"');
@@ -5340,7 +5350,7 @@
   }
   function toggleDemo() { demo = demo ? null : Date.now(); nowSig = ''; renderNow(); }
   function remindLate(ph) {
-    if (!ph.late.length || !alertsOn() || getAtt() || getState(K_PREP_BUSY) === '1' || document.getElementById('td-remind') || !document.body) return;
+    if (!ph.late.length || !alertsOn() || getAtt() || document.getElementById('td-roster') || getState(K_PREP_BUSY) === '1' || document.getElementById('td-remind') || !document.body) return;
     const o = ph.late[0], key = 'td_late_' + dateKey(formatHijriDate(new Date())) + o.x.id;
     if (getState(key)) return;
     setState(key, '1');
@@ -5368,7 +5378,7 @@
       const b = e.target.closest('[data-go]');
       if (!b && e.target !== d) return;
       d.remove();
-      if (b && b.dataset.go === 'att') startAttendance(b.dataset.id);
+      if (b && b.dataset.go === 'att') attRoster((todaySlots().find(v => v.x.id === b.dataset.id) || {}).sid || sidNow(), b.dataset.id);
     });
     mountOverlay(d);
   }
@@ -7500,6 +7510,122 @@
   function attUnavailable(a, slot) {
     a.phase = 'na'; a.msg = attWhy(slot); setAtt(a); renderAttPanel();
   }
+  // رصد الحضور من داخل الأداة: الكشف يُقرأ من صفحة الحصة في إطار مخفي، والمعلم يحدد ثم يضغط الحفظ، والأداة تضغط أزرار المنصة نفسها
+  const ATT_KIND = ['حاضر', 'غائب', 'متأخر'];
+  const attCode = (kind, excused) => kind === 0 ? '0' : kind === 1 ? (excused ? '1' : '2') : (excused ? '4' : '3');
+  function findSlot(sid, id) {
+    const mine = todaySlots().find(o => o.x.id === id && (!sid || o.sid === sid)); if (mine) return mine.x;
+    const live = sid === sidNow() && liveSlots.find(v => v.id === id); if (live) return live;
+    const real = syncRealWeekDateFromMadrasati(), all = safeParse(getState(K_ALL), {});
+    const w = real && all[sid] && all[sid].weeks && all[sid].weeks[normHijri(real.rawStart)];
+    return (w && w.slots.find(v => v.id === id)) || liveSlots.find(v => v.id === id) || null;
+  }
+  async function attRoster(sid, id) {
+    const slot = findSlot(sid, id); if (!slot) return startAttendance(id);
+    const t0 = slotStart(slot);
+    if (t0 !== null && Date.now() < t0) return showToast('لم يحن بعد موعد تحضير طلاب هذه الحصة.', 'warn');
+    const c = canDirect() && weekCtx();
+    if (!c || t0 === null || document.getElementById('td-roster')) return startAttendance(id);
+    if (directBusy || getState(K_PREP_BUSY) === '1') return showToast('انتظر حتى تنتهي المهمة الجارية', 'info');
+    const home = c.sid, date = slot.hdate || slotHijriDate(slot.dayName);
+    const d0 = new Date(t0); d0.setDate(d0.getDate() - d0.getDay()); // أول أيام أسبوع الحصة، كما ترسله المنصة
+    const q = Object.assign({}, c.q, { date: d0.getFullYear() + '/' + String(d0.getMonth() + 1).padStart(2, '0') + '/' + String(d0.getDate()).padStart(2, '0') });
+    const box = document.createElement('div'); box.id = 'td-roster'; box.dir = 'rtl';
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;font-family:Tajawal,Segoe UI,Tahoma,sans-serif;';
+    box.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:14px;width:min(94vw,520px);max-height:92vh;display:flex;flex-direction:column;overflow:hidden;">' +
+      '<div style="padding:12px 16px;border-bottom:1px solid #e5e7eb;"><b style="font-size:17px;">تحضير الطلاب</b><div style="font-size:12px;color:#64748b;">' + escHtml(slotLine(slot)) + '</div></div>' +
+      '<div data-body style="padding:10px 16px;overflow:auto;flex:1;font-size:14px;">جاري قراءة كشف الطلاب…</div>' +
+      '<div style="padding:12px 16px;border-top:1px solid #e5e7eb;display:flex;gap:10px;align-items:center;"><button type="button" data-save disabled style="background:#1d8354;color:#fff;border:0;border-radius:8px;padding:10px 26px;font-family:inherit;font-weight:800;cursor:pointer;opacity:.5;">حفظ</button>' +
+      '<button type="button" data-close style="background:none;border:1px solid #cbd5e1;border-radius:8px;padding:9px 18px;font-family:inherit;cursor:pointer;">إلغاء</button><span data-sum style="font-size:12.5px;font-weight:800;margin-inline-start:auto;"></span></div></div>';
+    document.body.appendChild(box);
+    const rem = document.getElementById('td-remind'); if (rem) rem.remove();
+    const body = box.querySelector('[data-body]'), saveBtn = box.querySelector('[data-save]'), sum = box.querySelector('[data-sum]');
+    const f = document.createElement('iframe'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+    f.style.cssText = 'position:fixed;left:-3000px;top:0;width:1200px;height:800px;border:0;';
+    document.body.appendChild(f);
+    const wait = async (fn, times) => { for (let i = 0; i < times; i++) { await sleep(150); try { const d = f.contentDocument, v = d && d.body && fn(d); if (v) return v; } catch (e) {} } return null; };
+    let switched = false, closed = false, students = [], page = '';
+    const close = async () => {
+      if (closed) return; closed = true; box.remove(); f.remove();
+      if (switched) await useSchool(home).catch(() => showToast('حدّث الصفحة قبل المتابعة', 'warn'));
+      directBusy = false; renderRunBanner(); nowSig = ''; slotCache.t = 0; lastSync = 0; lastSig = ''; renderDashboard(); renderNow();
+    };
+    const openSheet = async () => {
+      f.src = 'about:blank'; await sleep(50); f.src = page;
+      const btn = await wait(d => d.querySelector('[onclick*="getAttend("]'), 100);
+      if (!btn) return null;
+      await sleep(300); btn.click();
+      return wait(d => d.querySelector('#lectureContent input[name="List[0].AttendStatusId"]') && d, 100);
+    };
+    const readSheet = (d) => {
+      const out = [];
+      for (let i = 0; ; i++) {
+        const radios = d.querySelectorAll('#lectureContent input[name="List[' + i + '].AttendStatusId"]'); if (!radios.length) break;
+        const tr = radios[0].closest('tr'), on = Array.from(radios).find(r => r.checked), v = on ? on.value : '0';
+        out.push({ name: (tr && tr.cells[0] ? tr.cells[0].textContent : 'طالب ' + (i + 1)).replace(/\s+/g, ' ').trim(), kind: v === '0' ? 0 : v === '1' || v === '2' ? 1 : 2, excused: v === '1' || v === '4' });
+      }
+      return out;
+    };
+    const saveOf = (d) => Array.from(d.querySelectorAll('#lectureContent button[name="SendAttend"]')).find(b => /حفظ|إرسال/.test(b.textContent));
+    const paint = () => {
+      const n = (k) => students.filter(x => x.kind === k).length;
+      body.innerHTML = students.map((x, i) => '<div style="display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid #f1f5f9;"><span style="flex:1;font-weight:700;">' + (i + 1) + '. ' + escHtml(x.name) + '</span>' +
+        ATT_KIND.map((label, k) => '<button type="button" data-i="' + i + '" data-k="' + k + '" style="border:1px solid ' + ['#1d8354', '#d92d20', '#d97706'][k] + ';background:' + (x.kind === k ? ['#1d8354', '#d92d20', '#d97706'][k] : '#fff') + ';color:' + (x.kind === k ? '#fff' : ['#1d8354', '#d92d20', '#d97706'][k]) + ';border-radius:8px;padding:4px 10px;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;">' + label + '</button>').join('') +
+        '<label style="font-size:11px;width:44px;visibility:' + (x.kind ? 'visible' : 'hidden') + ';"><input type="checkbox" data-x="' + i + '"' + (x.excused ? ' checked' : '') + '> بعذر</label></div>').join('');
+      sum.textContent = 'حاضر ' + n(0) + ' · غائب ' + n(1) + ' · متأخر ' + n(2);
+    };
+    box.addEventListener('click', async (e) => {
+      const k = e.target.closest('[data-k]');
+      if (k) { students[+k.dataset.i].kind = +k.dataset.k; return paint(); }
+      const x = e.target.closest('[data-x]');
+      if (x) { students[+x.dataset.x].excused = x.checked; return; }
+      if (e.target.closest('[data-close]')) return close();
+      if (!e.target.closest('[data-save]') || saveBtn.disabled) return;
+      saveBtn.disabled = true; saveBtn.style.opacity = '.5'; const label = saveBtn.textContent; saveBtn.textContent = 'جاري ' + label + '…';
+      const fail = (m) => { sum.textContent = m; sum.style.color = '#b42318'; saveBtn.textContent = label; };
+      try {
+        const d = f.contentDocument;
+        for (let i = 0; i < students.length; i++) {
+          const s = students[i], code = attCode(s.kind, s.excused);
+          const main = d.querySelectorAll('#lectureContent input[name="Attend[' + i + ']"]');
+          if (main[s.kind]) main[s.kind].click();
+          const r = d.querySelector('#lectureContent input[name="List[' + i + '].AttendStatusId"][value="' + code + '"]');
+          if (r && !r.checked) r.click();
+          if (!r || !r.checked) return fail('تعذّر تحديد حالة ' + s.name + '، ارصدها من المنصة');
+        }
+        const btn = saveOf(d); if (!btn) return fail('لم أجد زر الحفظ في صفحة الحصة');
+        const approval = /إرسال/.test(btn.textContent);
+        btn.click();
+        await wait(n => n !== d && n.readyState === 'complete', 80);
+        let ok = approval;
+        if (!approval) {
+          const again = await openSheet();
+          const now = again ? readSheet(again) : [];
+          ok = !!again && !!again.querySelector('#lectureContent [name="isUpdate"][value="true" i]') && now.length === students.length && now.every((v, i) => attCode(v.kind, v.excused) === attCode(students[i].kind, students[i].excused));
+        }
+        if (!ok) return fail('ضغطت الحفظ ولم يتأكد. راجع كشف الحصة في المنصة.');
+        markAttSent(slot, date);
+        showToast(approval ? 'أُرسل الرصد للموافقة' : '✅ تم رصد حضور الطلاب', 'success');
+        await close();
+      } catch (e2) { console.warn('[TD5][att]', e2); fail('خطأ أثناء الحفظ. راجع كشف الحصة في المنصة.'); }
+    });
+    const giveUp = async (m) => { if (closed) return; await close(); showToast(m, 'warn'); startAttendance(id); };
+    directBusy = true; job = { title: 'تحضير الطلاب', line: slotLine(slot), pct: 40, stop: false, note: '' };
+    try {
+      if (sid && sid !== home) { switched = true; await useSchool(sid); }
+      const x = (await rawSchedule(sid || home, q)).find(v => v.slot.id === id);
+      if (closed) return;
+      if (!x || !/ManageLecture/i.test(x.href)) return giveUp('لا توجد صفحة حصة لهذا الدرس في الجدول، وأفتح الرصد بالطريقة المعتادة');
+      const u = new URL(x.href, location.origin); page = u.pathname + u.search;
+      const d = await openSheet();
+      if (closed) return;
+      if (!d) return giveUp('تعذّر فتح الكشف داخل الأداة، وأفتحه بالطريقة المعتادة');
+      students = readSheet(d); paint();
+      const btn = saveOf(d);
+      if (!btn) { sum.textContent = 'الرصد مغلق لهذه الحصة في المنصة'; return; }
+      saveBtn.textContent = btn.textContent.trim(); saveBtn.disabled = false; saveBtn.style.opacity = '1';
+    } catch (e) { console.warn('[TD5][att]', e); giveUp('تعذّر قراءة الكشف، وأفتحه بالطريقة المعتادة'); }
+  }
   function startAttendance(slotId) {
     const sl = liveSlots.find(s => s.id === slotId);
     if (!sl) return;
@@ -7976,7 +8102,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '16.3', source: scanSource, url: location.pathname,
+      version: '16.4', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -7986,7 +8112,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 16.3'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 16.4'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -8297,7 +8423,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 16.3</div>' +
+          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 16.4</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + hubName() + '</button>' +
@@ -8388,7 +8514,7 @@
         ids.forEach(id => { const set = new Set(map[id] || defaultAdds(cfg)); add ? set.add(k) : set.delete(k); map[id] = ADD_KINDS.map(x => x[0]).filter(x => set.has(x)); });
         setState(K_SLOTADD, JSON.stringify(map)); lastSig = ''; renderDashboard();
       }
-      else if (act === 'attendance') { startAttendance(el.getAttribute('data-slot-id')); }
+      else if (act === 'attendance') { attRoster(el.getAttribute('data-sid') || sidNow(), el.getAttribute('data-slot-id')); }
       else if (act === 'miss-ok') { const m = safeParse(getState(K_MISS), {}); delete m[currentWeekKey() + '|' + el.getAttribute('data-slot-id')]; setState(K_MISS, JSON.stringify(m)); renderDashboard(); }
       else if (act === 'other') { otherAction(el.getAttribute('data-sid'), el.getAttribute('data-slot-id'), el.getAttribute('data-act')); }
       else if (act === 'quick-slot') { const id = el.getAttribute('data-slot-id'), slot = liveSlots.find(v => v.id === id); if (slot && canDirect() && !isOut(slot) && !isHolidaySlot(slot)) quickDirect([{ sid: sidNow(), slot }]); else { pinWeek(); quickAdds([id]); prepareOne(id); } }
