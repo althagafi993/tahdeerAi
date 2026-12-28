@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      16.8
+// @version      17.0
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://althagafi993.github.io/tahdeerAi/*
@@ -22,7 +22,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '16.8'); return; }
+  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '17.0'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -3240,7 +3240,7 @@
     ['Changa', 'تشانجا'], ['IBM Plex Sans Arabic', 'IBM بلكس'], ['Readex Pro', 'ريدكس (واضح)'], ['Rubik', 'روبيك'], ['Alexandria', 'الإسكندرية'], ['Mada', 'مدى'], ['Harmattan', 'هرمتان']
   ];
   const docFont = () => FONTS.some(f => f[0] === getState('td_v5_font')) ? getState('td_v5_font') : 'Tajawal';
-  const fontUrl = (n) => 'https://fonts.googleapis.com/css2?family=' + n.replace(/ /g, '+') + ':wght@400;700&display=swap';
+  const fontUrl = (n) => 'https://fonts.googleapis.com/css2?family=' + n.replace(/ /g, '+') + (n === 'Amiri Quran' ? '' : ':wght@400;700') + '&display=swap';
   const fontCss = () => "'" + docFont() + "',Tahoma,sans-serif";
   // مدرستي تمنع تحميل الخط من رابط، فنقرأ ملفه ونسجّله من البيانات مباشرة
   const fontData = {};
@@ -3570,10 +3570,38 @@
     const parts = []; for (let i = 0; i < w.length; i++) parts.push(w[i] === 'عبد' && w[i + 1] ? w[i] + ' ' + w[++i] : w[i]);
     const three = parts.length > 3 ? [parts[0], parts[1], parts[parts.length - 1]] : parts;
     const text = three.length ? 'أهلًا بك ' + (isGirls() ? 'أستاذة: ' : 'أستاذ: ') + three.join(' ') : '';
-    if (el.textContent !== text) el.textContent = text;
+    const shown = text ? text + '  ▾' : '';
+    if (el.textContent !== shown) el.textContent = shown;
+    if (!el.getAttribute('role')) { el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); el.setAttribute('aria-haspopup', 'menu'); el.title = 'حسابي'; el.style.cursor = 'pointer'; }
     el.style.display = text ? 'flex' : 'none';
   }
   setInterval(greet, 800);
+  // روابط الحساب نأخذها من قائمة مدرستي نفسها حتى لا نخمّن عنوانًا
+  const ACC_LINKS = { edit: 'تعديل بياناتي', out: 'تسجيل الخروج' };
+  const accLink = (label) => Array.from(document.querySelectorAll('a,button')).find(e => !e.closest('#td-app,#td-accmenu') && e.textContent.replace(/\s+/g, ' ').trim() === label);
+  function accGo(kind) {
+    const el = accLink(ACC_LINKS[kind]), key = 'td_v5_acc_' + kind;
+    if (el) { const h = el.getAttribute('href'); if (h && !/^(#|javascript)/i.test(h)) setState(key, h); return el.click(); }
+    const h = getState(key); if (h) { location.href = h; return; }
+    showToast('افتح الصفحة الرئيسية في مدرستي ثم أعد المحاولة', 'warn');
+  }
+  function accMenu(anchor) {
+    const old = document.getElementById('td-accmenu'); if (old) return old.remove();
+    const p = palette(), m = document.createElement('div'), r = anchor.getBoundingClientRect();
+    m.id = 'td-accmenu'; m.dir = 'rtl'; m.setAttribute('role', 'menu');
+    m.style.cssText = 'position:fixed;top:' + (r.bottom + 6) + 'px;left:' + Math.max(8, r.left + r.width / 2 - 105) + 'px;width:210px;z-index:2147483646;background:' + p.surface + ';border:1px solid ' + p.border + ';border-radius:12px;box-shadow:0 14px 34px rgba(15,23,42,.25);overflow:hidden;font-family:Tajawal,Segoe UI,Tahoma,sans-serif;';
+    m.innerHTML = [['port', '🏅', 'ملف الإنجاز'], ['edit', '📝', 'تعديل بياناتي'], ['out', '⏻', 'تسجيل الخروج']].map(x => '<button type="button" role="menuitem" data-acc="' + x[0] + '" style="display:flex;gap:10px;align-items:center;width:100%;border:0;border-bottom:1px solid ' + p.borderSoft + ';background:none;padding:11px 14px;font-family:inherit;font-size:13.5px;font-weight:700;cursor:pointer;color:' + (x[0] === 'out' ? '#dc2626' : p.text) + ';"><span style="width:20px;">' + x[1] + '</span>' + x[2] + '</button>').join('');
+    document.body.appendChild(m);
+  }
+  document.addEventListener('click', (e) => {
+    const hello = e.target.closest && e.target.closest('#td-hello');
+    if (hello) { e.stopPropagation(); return accMenu(hello); }
+    const item = e.target.closest && e.target.closest('#td-accmenu [data-acc]'), m = document.getElementById('td-accmenu');
+    if (m) m.remove();
+    if (!item) return;
+    if (item.dataset.acc === 'port') goService('port'); else accGo(item.dataset.acc);
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'td-hello') accMenu(e.target); if (e.key === 'Escape') { const m = document.getElementById('td-accmenu'); if (m) m.remove(); } });
   const ownerKey = (name) => { const w = nrm(name).split(/\s+/).filter(Boolean); return w.length ? w[0] + ' ' + w[w.length - 1] : ''; };
   const ownKeys = () => ['td_v5_all', 'td_v5_missing', 'td_v5_rec', 'td_v5_studsrc', 'td_v5_classes', 'td_v5_roster', 'td_v5_register', K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_sid1', 'td_v5_gender', 'td_v5_ctx', 'td_v5_noplan', 'td_v5_anchor', 'td_v5_attlog', 'td_v5_roster'];
   const dropState = (k) => { try { localStorage.removeItem(k); } catch (e) {} try { sessionStorage.removeItem(k); } catch (e) {} };
@@ -3685,10 +3713,15 @@
     return base && d && d.value ? { base, date: d.value, num: w ? w.value : '0' } : null;
   };
   const fetchSlots = (sid, q) => rawSchedule(sid, q).then(list => list.map(x => x.slot));
+  let sessionLost = 0;
+  const SESSION_MSG = 'انتهت جلسة الدخول في مدرستي، سجّل الدخول من جديد';
   async function rawSchedule(sid, q) {
     const u = new URL(q.base, location.origin); u.searchParams.set('SchoolId', sid);
     const res = await fetch(u.pathname + u.search + '&week=' + encodeURIComponent(q.num) + '&ScheduleDate=' + q.date, { method: 'POST', credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-    const j = await res.json(); if (!res.ok || typeof j.html !== 'string') throw new Error('schedule ' + res.status);
+    let j = null; try { j = await res.json(); } catch (e) {}
+    if (res.status === 401 || /\/Auth\//i.test(res.url || '') || (!j && res.ok)) { sessionLost = Date.now(); throw new Error('session'); }
+    if (!res.ok || !j || typeof j.html !== 'string') throw new Error('schedule ' + res.status);
+    sessionLost = 0;
     const doc = new DOMParser().parseFromString(j.html, 'text/html');
     doc.querySelectorAll('script,iframe,img,link').forEach(e => e.remove());
     if (!doc.querySelector('table')) throw new Error('no table');
@@ -5857,6 +5890,231 @@
     new MutationObserver((m, o) => { if (!box.isConnected) { stopAll(); o.disconnect(); } }).observe(root, { childList: true });
   }
 
+  // ---------- حزمة اللغة العربية وتدريبات القدرات ونافس ----------
+  const AR_MALE = /hamed|naayf|shakir|majed|maged|tarik|fahed|hamdan|bassel|taim|moaz|omar|rami|saleh|jamal|abdullah|ali\b|male/i;
+  const AR_FEMALE = /zariyah|hoda|salma|laila|amira|mariam|fatima|sana|amal|amany|noura|rana|iman|layla|mouna|aysha|female|google/i;
+  const voiceSex = () => getState('td_v5_voice_g') || (isGirls() ? 'f' : 'm');
+  const arVoices = () => (window.speechSynthesis ? window.speechSynthesis.getVoices() : []).filter(v => /^ar/i.test(v.lang));
+  const sexOf = (v) => /female/i.test(v.name) ? 'f' : AR_MALE.test(v.name) ? 'm' : AR_FEMALE.test(v.name) ? 'f' : '';
+  const arBt = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:8px;padding:6px 11px;font-family:inherit;font-weight:700;font-size:12.5px;cursor:pointer;';
+  const arBtn = (k, l) => '<button type="button" data-a="' + k + '" style="' + arBt + '">' + l + '</button>';
+  // شريط اختيار القارئ: يبدأ بصوت يناسب حساب المعلم أو المعلمة ويمكن تغييره
+  const voiceBar = () => '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12.5px;"><select data-sex style="' + arBt + '"><option value="m">صوت رجل</option><option value="f">صوت امرأة</option></select><select data-voice style="' + arBt + 'max-width:190px;"></select><label>السرعة <input data-rate type="range" min="0.6" max="1.2" step="0.05" value="0.9" style="width:90px;vertical-align:middle;"></label><span data-vnote style="color:#b45309;"></span></div>';
+  function voiceSetup(box) {
+    const $ = (s) => box.querySelector(s);
+    const fill = () => {
+      const sex = voiceSex(), all = arVoices(), match = all.filter(v => sexOf(v) === sex), list = match.concat(all.filter(v => sexOf(v) !== sex));
+      $('[data-sex]').value = sex;
+      $('[data-voice]').innerHTML = list.length ? list.map(v => '<option value="' + escHtml(v.name) + '">' + escHtml(v.name.replace(/^(Microsoft|Google) /, '').split(' - ')[0]) + '</option>').join('') : '<option value="">صوت المتصفح</option>';
+      $('[data-vnote]').textContent = !all.length ? 'لا يوجد صوت عربي في هذا الجهاز، جرّب متصفح Edge' : !match.length ? 'لا يوجد ' + (sex === 'f' ? 'صوت امرأة' : 'صوت رجل') + ' عربي في هذا الجهاز' : '';
+    };
+    fill(); if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = () => { if (box.isConnected) fill(); };
+    $('[data-sex]').addEventListener('change', (e) => { setState('td_v5_voice_g', e.target.value); fill(); });
+    return (text) => new Promise(done => {
+      const synth = window.speechSynthesis; if (!synth) return done();
+      const u = new SpeechSynthesisUtterance(text), v = synth.getVoices().find(x => x.name === $('[data-voice]').value);
+      u.lang = v ? v.lang : 'ar-SA'; if (v) u.voice = v; u.rate = Number($('[data-rate]').value); u.onend = u.onerror = () => done(); synth.speak(u);
+    });
+  }
+  const hush = () => { if (window.speechSynthesis) window.speechSynthesis.cancel(); };
+  const arSentences = (t) => (String(t).replace(/\s+/g, ' ').trim().match(/[^.!؟?؛\n]+[.!؟?؛]*/g) || []).map(x => x.trim()).filter(Boolean);
+  // أخطاء إملائية شائعة مقطوع بها فقط؛ ما يحتمل وجهين لا يُقترح
+  const AR_FIX = [['انشاء الله', 'إن شاء الله'], ['ان شاء الله', 'إن شاء الله'], ['أن شاء الله', 'إن شاء الله'], ['لاكن', 'لكن'], ['لاكنه', 'لكنه'], ['هاذا', 'هذا'], ['هاذه', 'هذه'], ['ذالك', 'ذلك'], ['كذالك', 'كذلك'], ['لذالك', 'لذلك'], ['هاؤلاء', 'هؤلاء'], ['اللذي', 'الذي'], ['اللتي', 'التي'], ['اللذين', 'الذين'], ['أنتي', 'أنتِ'], ['الى', 'إلى'], ['اذا', 'إذا'], ['الان', 'الآن'], ['مسؤل', 'مسؤول'], ['شيئ', 'شيء'], ['قرأة', 'قراءة'], ['الرحمان', 'الرحمن'], ['طه مربوطه', 'تاء مربوطة']];
+  const arWordRe = (w) => new RegExp('(^|[^ء-ْ])' + w + '(?![ء-ْ])', 'g');
+  const IRAB = ['مبتدأ', 'خبر', 'فاعل', 'نائب فاعل', 'مفعول به', 'مفعول مطلق', 'مفعول لأجله', 'ظرف زمان', 'ظرف مكان', 'حال', 'تمييز', 'نعت', 'معطوف', 'مضاف إليه', 'اسم مجرور', 'حرف جر', 'حرف عطف', 'فعل ماض', 'فعل مضارع', 'فعل أمر', 'اسم كان', 'خبر كان', 'اسم إن', 'خبر إن', 'أداة نصب', 'أداة جزم', 'منادى'];
+  const IRAB_SIGN = ['—', 'مرفوع وعلامة رفعه الضمة', 'مرفوع وعلامة رفعه الواو', 'مرفوع وعلامة رفعه الألف', 'منصوب وعلامة نصبه الفتحة', 'منصوب وعلامة نصبه الياء', 'منصوب وعلامة نصبه الكسرة', 'مجرور وعلامة جره الكسرة', 'مجرور وعلامة جره الياء', 'مجزوم وعلامة جزمه السكون', 'مبني على الفتح', 'مبني على الضم', 'مبني على الكسر', 'مبني على السكون', 'لا محل له من الإعراب'];
+  const KHATT = [
+    ['naskh', 'النسخ', 'Noto Naskh Arabic', 'خط الكتب والمصاحف المطبوعة، حروفه واضحة على سطر مستقيم.'],
+    ['ruqaa', 'الرقعة', 'Aref Ruqaa', 'خط الكتابة اليومية السريعة، حروفه قصيرة مطموسة وأغلبها فوق السطر.'],
+    ['kufi', 'الكوفي', 'Reem Kufi', 'من أقدم الخطوط، زواياه هندسية ويُستعمل في العناوين والزخرفة.'],
+    ['thuluth', 'الثلث', 'DecoType Thuluth', 'خط جليل كثير التشكيل والتداخل، يُزيَّن به العناوين والمساجد.'],
+    ['uthmani', 'الرسم العثماني', 'Amiri Quran', 'رسم المصحف الشريف. نص الآيات برسمه العثماني تجده في قسم القرآن الكريم.']
+  ];
+  const hasLocalFont = (name) => { const g = document.createElement('canvas').getContext('2d'), t = 'اللغة العربية الجميلة'; return ['serif', 'monospace'].some(b => { g.font = '40px ' + b; const a = g.measureText(t).width; g.font = '40px "' + name + '",' + b; return g.measureText(t).width !== a; }); };
+  let ocrAr = null;
+  async function ocrArabic(src) {
+    await lib(CDN + 'tesseract.js@5.1.1/dist/tesseract.min.js');
+    const worker = await (ocrAr || (ocrAr = window.Tesseract.createWorker('ara').catch(e => { ocrAr = null; throw e; })));
+    return (await worker.recognize(src)).data.text.replace(/\n{2,}/g, '\n').trim();
+  }
+  async function pdfPageText(file, num, asImage) {
+    await lib(CDN + 'pdfjs-dist@3.11.174/build/pdf.min.js');
+    await lib(CDN + 'pdfjs-dist@3.11.174/build/pdf.worker.min.js');
+    const doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), cMapUrl: CDN + 'pdfjs-dist@3.11.174/cmaps/', cMapPacked: true }).promise;
+    const n = Math.max(1, Math.min(doc.numPages, num)), pg = await doc.getPage(n);
+    if (!asImage) {
+      const tc = await pg.getTextContent(), text = tc.items.map(i => i.str + (i.hasEOL ? '\n' : ' ')).join('').normalize('NFKC').replace(/[ \t]+/g, ' ').trim();
+      if (text.length > 20) return { text, n, total: doc.numPages };
+    }
+    const vp = pg.getViewport({ scale: 2 }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+    await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    return { text: await ocrArabic(cv), n, total: doc.numPages };
+  }
+  function arabicWindow(root, addText, addImage, say) {
+    const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;';
+    const tabs = [['read', '🔊 القراءة'], ['spell', '✅ الإملاء'], ['irab', '🧩 الإعراب'], ['khatt', '🖋 الخط العربي']];
+    const pane = (id, html) => '<div data-pane="' + id + '" style="display:none;flex-direction:column;gap:8px;">' + html + '</div>';
+    box.innerHTML = '<div style="display:flex;gap:6px;padding:8px;border-bottom:1px solid #e2e8f0;flex-wrap:wrap;">' + tabs.map(t => arBtn('tab-' + t[0], t[1])).join('') + '</div>' +
+      '<div style="padding:8px;display:flex;flex-direction:column;gap:8px;overflow:auto;flex:1;">' +
+      '<textarea data-text dir="rtl" lang="ar" spellcheck="true" placeholder="اكتب النص أو الصقه هنا، أو الصق صورة، أو استورده من ملف" style="width:100%;box-sizing:border-box;min-height:96px;border:1px solid #cbd5e1;border-radius:10px;padding:8px 10px;font:19px/1.9 \'Noto Naskh Arabic\',Tahoma,serif;"></textarea>' +
+      pane('read', '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' + arBtn('file', '📄 استيراد نص') + arBtn('img', '📷 استيراد صورة') + arBtn('pdf', '📕 صفحة من PDF') + '<label style="font-size:12px;">رقم الصفحة <input data-num type="number" min="1" value="1" style="width:56px;"></label><label style="font-size:12px;"><input type="checkbox" data-asimg checked> اقرأ الصفحة كصورة (أدق للعربية)</label></div>' +
+        voiceBar() + '<div style="display:flex;gap:6px;flex-wrap:wrap;">' + arBtn('read', '▶ اقرأ النص') + arBtn('stop', '■ إيقاف') + arBtn('board', 'إرسال إلى السبورة') + '</div><div data-out style="font:21px/2.1 \'Noto Naskh Arabic\',Tahoma,serif;"></div>') +
+      pane('spell', '<div style="font-size:12.5px;color:#475569;">يضع المتصفح خطًا أحمر تحت الكلمات غير المعروفة (زر الفأرة الأيمن للاقتراحات إن كان المدقق العربي مفعّلًا). والزر يفحص قائمة من الأخطاء الشائعة فقط.</div><div>' + arBtn('check', 'افحص الأخطاء الشائعة') + '</div><div data-fixes></div>') +
+      pane('irab', '<div style="font-size:12.5px;color:#475569;">اضغط الكلمة ثم اختر موقعها وعلامتها. الإعراب باختيارك أنت أو طلابك، وليس إعرابًا آليًا.</div><div>' + arBtn('words', 'قطّع الجملة إلى كلمات') + '</div><div data-words style="display:flex;gap:6px;flex-wrap:wrap;font:22px \'Noto Naskh Arabic\',serif;"></div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;"><select data-role style="' + arBt + '">' + IRAB.map(x => '<option>' + x + '</option>').join('') + '</select><select data-sign style="' + arBt + '">' + IRAB_SIGN.map(x => '<option>' + x + '</option>').join('') + '</select>' + arBtn('set', 'أضف الإعراب') + '</div><div data-irab style="font:18px/2 \'Noto Naskh Arabic\',serif;"></div><div>' + arBtn('irab-board', 'إرسال الإعراب إلى السبورة') + ' ' + arBtn('ai', 'نسخ طلب إعراب للمساعد الذكي') + '</div>') +
+      pane('khatt', '<div style="display:flex;gap:6px;flex-wrap:wrap;">' + KHATT.map(k => arBtn('k-' + k[0], k[1])).join('') + '</div><div data-kinfo style="font-size:13px;color:#475569;"></div><div data-sample style="font-size:44px;line-height:2.2;text-align:center;border:1px dashed #94a3b8;border-radius:12px;padding:8px;min-height:100px;"></div><div>' + arBtn('trace', 'تدريب على السبورة (اكتب فوق الخط الباهت)') + '</div>') +
+      '<div data-status style="font-size:12.5px;color:#0369a1;min-height:18px;"></div></div><input data-ftxt type="file" accept=".txt,text/plain" style="display:none;"><input data-fimg type="file" accept="image/*" style="display:none;"><input data-fpdf type="file" accept="application/pdf" style="display:none;">';
+    if (!panel(root, 'arabic', 'اللغة العربية', box, { w: 760, h: 640 })) return;
+    const $ = (s) => box.querySelector(s), ta = $('[data-text]'), status = $('[data-status]'), out = $('[data-out]'), speak = voiceSetup(box);
+    let run = 0, style = KHATT[0], word = -1, words = [], irab = {};
+    const stop = () => { run++; hush(); };
+    const render = () => { out.innerHTML = arSentences(ta.value).map((s, i) => '<div data-s="' + i + '" style="border-radius:8px;padding:0 6px;cursor:pointer;">' + escHtml(s) + '</div>').join(''); };
+    const show = (id) => { box.querySelectorAll('[data-pane]').forEach(p => { p.style.display = p.dataset.pane === id ? 'flex' : 'none'; }); box.querySelectorAll('[data-a^="tab-"]').forEach(b => { const on = b.dataset.a === 'tab-' + id; b.style.background = on ? '#0369a1' : '#fff'; b.style.color = on ? '#fff' : '#1f2937'; }); if (id === 'khatt') khatt(style[0]); };
+    const read = async (from, only) => {
+      stop(); const my = run, list = arSentences(ta.value);
+      if (!list.length) { status.textContent = 'أضف النص أولًا'; return; }
+      for (let i = from; i < list.length && my === run && box.isConnected; i++) {
+        const el = out.querySelector('[data-s="' + i + '"]'); if (el) { el.style.background = '#fef08a'; el.scrollIntoView({ block: 'nearest' }); }
+        await speak(list[i]); if (el) el.style.background = ''; if (only) return;
+      }
+    };
+    const family = () => "'" + style[2] + "','Noto Naskh Arabic',serif";
+    const sampleText = () => ta.value.trim().split('\n')[0].slice(0, 60) || (style[0] === 'uthmani' ? 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ' : 'اللغة العربية لغة القرآن');
+    const khatt = async (id) => {
+      style = KHATT.find(k => k[0] === id) || KHATT[0];
+      box.querySelectorAll('[data-a^="k-"]').forEach(b => { b.style.borderColor = b.dataset.a === 'k-' + style[0] ? '#0369a1' : '#cbd5e1'; });
+      $('[data-kinfo]').textContent = style[3];
+      if (style[0] !== 'thuluth') await loadFont(document, style[2]).catch(() => { status.textContent = 'تعذّر تحميل الخط، تأكد من الاتصال'; });
+      else if (!hasLocalFont(style[2])) $('[data-kinfo]').textContent = style[3] + ' تنبيه: خط الثلث غير مثبت في هذا الجهاز، فالمعروض خط نسخ بديل.';
+      const s = $('[data-sample]'); s.style.fontFamily = family(); s.textContent = sampleText();
+    };
+    const trace = async () => {
+      await khatt(style[0]);
+      const cv = document.createElement('canvas'), g = cv.getContext('2d'), t = sampleText(); cv.width = 1400; cv.height = 640;
+      let size = 130; g.font = size + 'px ' + family(); while (size > 40 && g.measureText(t).width > 1320) { size -= 6; g.font = size + 'px ' + family(); }
+      g.direction = 'rtl'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+      [200, 480].forEach(y => { g.strokeStyle = '#94a3b8'; g.beginPath(); g.moveTo(20, y); g.lineTo(1380, y); g.stroke(); });
+      g.fillStyle = '#111827'; g.fillText(t, 700, 200); g.fillStyle = 'rgba(17,24,39,.2)'; g.fillText(t, 700, 480);
+      addImage(cv.toDataURL('image/png'), 700, 320); say('أضيف نموذج الخط إلى السبورة، اكتب فوق الباهت');
+    };
+    const setText = (t) => { ta.value = t; render(); };
+    const fromImage = async (file) => { status.textContent = 'أقرأ النص من الصورة… (أول مرة تحتاج وقتًا أطول)'; try { setText(await ocrArabic(file)); status.textContent = ta.value ? 'راجع النص وصحّحه قبل عرضه على الطلاب' : 'لم أجد نصًا واضحًا'; } catch (e) { status.textContent = 'تعذّرت قراءة الصورة على هذا الجهاز. انسخ النص والصقه هنا'; } };
+    const paintIrab = () => { $('[data-irab]').innerHTML = Object.keys(irab).sort((a, b) => a - b).map(i => '<div><b style="color:#dc2626;">' + escHtml(words[i]) + '</b>: ' + escHtml(irab[i]) + '</div>').join(''); };
+    ta.addEventListener('input', () => { stop(); render(); });
+    ta.addEventListener('paste', (e) => { const it = Array.from(e.clipboardData.items || []).find(v => /^image\//.test(v.type)); if (it) { e.preventDefault(); e.stopPropagation(); fromImage(it.getAsFile()); } });
+    box.addEventListener('change', async (e) => {
+      e.stopPropagation(); const f = e.target.files && e.target.files[0]; if (!f) return;
+      if (e.target.matches('[data-ftxt]')) setText(await f.text());
+      else if (e.target.matches('[data-fimg]')) await fromImage(f);
+      else { status.textContent = 'أقرأ صفحة PDF…'; try { const r = await pdfPageText(f, Number($('[data-num]').value) || 1, $('[data-asimg]').checked); setText(r.text); status.textContent = 'الصفحة ' + r.n + ' من ' + r.total + (r.text ? '. راجع النص قبل القراءة' : ': لم أجد نصًا'); } catch (x) { status.textContent = 'تعذّرت قراءة الملف. انسخ النص منه والصقه هنا'; } }
+      e.target.value = '';
+    });
+    box.addEventListener('click', async (e) => {
+      const s = e.target.closest('[data-s]'); if (s) return read(Number(s.dataset.s), true);
+      const w = e.target.closest('[data-wi]');
+      if (w) { word = Number(w.dataset.wi); box.querySelectorAll('[data-wi]').forEach(b => { b.style.background = b === w ? '#fef08a' : '#fff'; }); return; }
+      const fx = e.target.closest('[data-fix]');
+      if (fx) { const p = AR_FIX[Number(fx.dataset.fix)]; setText(ta.value.replace(arWordRe(p[0]), '$1' + p[1])); return fx.closest('div').remove(); }
+      const b = e.target.closest('[data-a]'); if (!b) return; const k = b.dataset.a;
+      if (k.startsWith('tab-')) show(k.slice(4));
+      else if (k.startsWith('k-')) khatt(k.slice(2));
+      else if (k === 'trace') trace();
+      else if (k === 'file') $('[data-ftxt]').click();
+      else if (k === 'img') $('[data-fimg]').click();
+      else if (k === 'pdf') $('[data-fpdf]').click();
+      else if (k === 'read') read(0);
+      else if (k === 'stop') stop();
+      else if (k === 'board') { if (!ta.value.trim()) return say('أضف النص أولًا'); addText(ta.value.trim()); say('أضيف النص إلى السبورة'); }
+      else if (k === 'check') {
+        const found = AR_FIX.map((p, i) => [i, p, (ta.value.match(arWordRe(p[0])) || []).length]).filter(x => x[2]);
+        $('[data-fixes]').innerHTML = found.length ? found.map(x => '<div style="display:flex;gap:8px;align-items:center;padding:3px 0;"><span style="color:#dc2626;font-weight:800;">' + escHtml(x[1][0]) + '</span>←<span style="color:#15803d;font-weight:800;">' + escHtml(x[1][1]) + '</span><button type="button" data-fix="' + x[0] + '" style="' + arBt + '">صحّح</button></div>').join('') : '<b>لم أجد خطأً من القائمة الشائعة. هذا لا يعني خلو النص من الأخطاء.</b>';
+      }
+      else if (k === 'words') { words = ta.value.trim().split(/\s+/).filter(Boolean).slice(0, 40); irab = {}; word = -1; paintIrab(); $('[data-words]').innerHTML = words.map((x, i) => '<button type="button" data-wi="' + i + '" style="' + arBt + 'font:inherit;">' + escHtml(x) + '</button>').join(''); }
+      else if (k === 'set') { if (word < 0) return say('اضغط على الكلمة أولًا'); const sg = $('[data-sign]').value; irab[word] = $('[data-role]').value + (sg === '—' ? '' : '، ' + sg); paintIrab(); }
+      else if (k === 'irab-board') { const t = Object.keys(irab).sort((a, b) => a - b).map(i => words[i] + ': ' + irab[i]).join('\n'); if (!t) return say('أضف إعراب كلمة أولًا'); addText(t); say('أضيف الإعراب إلى السبورة'); }
+      else if (k === 'ai') { if (!ta.value.trim()) return say('أضف الجملة أولًا'); try { await navigator.clipboard.writeText('أعرب الجملة الآتية إعرابًا تامًا، كلمة كلمة، بأسلوب يناسب طلاب المدرسة، ونبّه على ما يحتمل أكثر من وجه:\n' + ta.value.trim()); say('نُسخ الطلب، الصقه في مساعدك الذكي وراجع الإجابة'); } catch (x) { say('تعذّر النسخ'); } }
+    });
+    show('read');
+    new MutationObserver((m, o) => { if (!box.isConnected) { stop(); o.disconnect(); } }).observe(root, { childList: true });
+  }
+
+  // مسائل تدريبية مؤلَّفة في الأداة بأرقام تتغير؛ ليست أسئلة رسمية من اختبارات سابقة
+  const drRnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  const drGcd = (a, b) => b ? drGcd(b, a % b) : a;
+  const drFrac = (n, d) => { const g = drGcd(n, d); return d / g === 1 ? String(n / g) : (n / g) + '/' + (d / g); };
+  const drQ = (q, right, wrong, steps) => {
+    const set = [String(right)];
+    wrong.map(String).forEach(w => { if (set.length < 4 && !set.includes(w)) set.push(w); });
+    for (let i = 1; set.length < 4; i++) { const w = String(Number(right) + i); if (!isNaN(w) && !set.includes(w)) set.push(w); else if (isNaN(w) && !set.includes(i + '/' + (i + 11))) set.push(i + '/' + (i + 11)); }
+    const options = set.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(v => v[1]);
+    return { q, options, a: options.indexOf(String(right)), steps };
+  };
+  const DRILLS = {
+    qudrat: ['القدرات (كمي)', [
+      () => { const p = drRnd(1, 9) * 5, n = drRnd(2, 20) * 20, r = n * p / 100; return drQ('كم يساوي ' + p + '% من ' + n + '؟', r, [r + p, r * 2, n - r], ['10% من العدد = ' + n / 10, p + '% = ' + n + ' × ' + p + ' ÷ 100', 'الناتج = ' + r]); },
+      () => { const v = drRnd(5, 12) * 10, t = drRnd(2, 6), d = v * t; return drQ('سيارة تقطع ' + d + ' كيلومترًا في ' + t + ' ساعات بسرعة ثابتة. ما سرعتها بالكيلومتر في الساعة؟', v, [v + 10, v - 10, d - t], ['السرعة = المسافة ÷ الزمن', d + ' ÷ ' + t + ' = ' + v]); },
+      () => { const m = drRnd(20, 80), k = drRnd(2, 8), a = m - k, c = m + k; return drQ('متوسط ثلاثة أعداد ' + m + '، وعددان منها ' + a + ' و' + c + '. ما العدد الثالث؟', m, [m + k, m - k, 3 * m], ['مجموع الأعداد = المتوسط × 3 = ' + 3 * m, 'الثالث = ' + 3 * m + ' − ' + a + ' − ' + c + ' = ' + m]); },
+      () => { const s = drRnd(2, 12), d = drRnd(3, 9), t = [0, 1, 2, 3].map(i => s + i * d), r = s + 4 * d; return drQ('ما العدد التالي: ' + t.join('، ') + '، …؟', r, [r + d, r - 1, r + 1], ['الفرق بين كل حدين متتاليين = ' + d, t[3] + ' + ' + d + ' = ' + r]); },
+      () => { const x = drRnd(3, 15), k = drRnd(2, 6), c = drRnd(1, 20); return drQ('إذا كان ' + k + 'س + ' + c + ' = ' + (k * x + c) + ' فما قيمة س؟', x, [x + 1, x - 1, x + k], ['نطرح ' + c + ' من الطرفين: ' + k + 'س = ' + k * x, 'نقسم على ' + k + ': س = ' + x]); }
+    ]],
+    g3: ['نافس — الثالث الابتدائي', [
+      () => { const a = drRnd(125, 480), b = drRnd(110, 490), r = a + b; return drQ('ما ناتج ' + a + ' + ' + b + '؟', r, [r + 10, r - 10, r + 100], ['نجمع الآحاد ثم العشرات ثم المئات مع إعادة التجميع', 'الناتج = ' + r]); },
+      () => { const a = drRnd(3, 9), b = drRnd(3, 9), r = a * b; return drQ('في الصف ' + a + ' مجموعات، في كل مجموعة ' + b + ' أقلام. كم قلمًا؟', r, [a + b, r + a, r - b], ['عدد الأقلام = عدد المجموعات × ما في كل مجموعة', a + ' × ' + b + ' = ' + r]); },
+      () => { const l = drRnd(5, 12), w = drRnd(2, 4), r = 2 * (l + w); return drQ('مستطيل طوله ' + l + ' سم وعرضه ' + w + ' سم. ما محيطه بالسنتمتر؟', r, [l + w, l * w, r + 2], ['المحيط = مجموع أطوال الأضلاع الأربعة', l + ' + ' + w + ' + ' + l + ' + ' + w + ' = ' + r]); }
+    ]],
+    g6: ['نافس — السادس الابتدائي', [
+      () => { const d = [6, 8, 10, 12][drRnd(0, 3)], a = drRnd(1, d - 2), b = drRnd(1, d - 1 - a); return drQ('ما ناتج ' + a + '/' + d + ' + ' + b + '/' + d + ' في أبسط صورة؟', drFrac(a + b, d), [(a + b) + '/' + (2 * d), drFrac(a + b + 1, d), drFrac(a * b, d)], ['المقامان متساويان فنجمع البسطين: ' + (a + b) + '/' + d, 'أبسط صورة: ' + drFrac(a + b, d)]); },
+      () => { const v = [drRnd(10, 30), drRnd(10, 30), drRnd(10, 30), 0]; const m = Math.ceil((v[0] + v[1] + v[2]) / 4) + drRnd(1, 6); v[3] = 4 * m - v[0] - v[1] - v[2]; return drQ('ما المتوسط الحسابي للأعداد: ' + v.join('، ') + '؟', m, [m + 1, m - 1, m + 4], ['مجموع الأعداد = ' + 4 * m, 'المتوسط = ' + 4 * m + ' ÷ 4 = ' + m]); },
+      () => { const b = drRnd(4, 14) * 2, h = drRnd(3, 9), r = b * h / 2; return drQ('مثلث قاعدته ' + b + ' سم وارتفاعه ' + h + ' سم. ما مساحته بالسنتمتر المربع؟', r, [b * h, b + h, r + h], ['مساحة المثلث = القاعدة × الارتفاع ÷ 2', b + ' × ' + h + ' ÷ 2 = ' + r]); }
+    ]],
+    m3: ['نافس — الثالث المتوسط', [
+      () => { const k = [[3, 4, 5], [6, 8, 10], [5, 12, 13], [8, 15, 17], [9, 12, 15]][drRnd(0, 4)]; return drQ('مثلث قائم ضلعا القائمة فيه ' + k[0] + ' و' + k[1] + '. ما طول الوتر؟', k[2], [k[0] + k[1], k[2] + 1, k[2] - 1], ['الوتر² = ' + k[0] + '² + ' + k[1] + '² = ' + k[2] * k[2], 'الوتر = ' + k[2]]); },
+      () => { const m = drRnd(2, 6), x = drRnd(0, 4), y = drRnd(1, 9), dx = drRnd(1, 4); return drQ('ما ميل المستقيم المار بالنقطتين (' + x + '، ' + y + ') و(' + (x + dx) + '، ' + (y + m * dx) + ')؟', m, [m + 1, m * dx + 1, -m], ['الميل = فرق الصادات ÷ فرق السينات', (m * dx) + ' ÷ ' + dx + ' = ' + m]); },
+      () => { const r = drRnd(2, 6), b = drRnd(2, 6), t = r + b; return drQ('صندوق فيه ' + r + ' كرات حمراء و' + b + ' زرقاء. ما احتمال سحب كرة حمراء؟', drFrac(r, t), [drFrac(r, b), drFrac(b, t), '1/' + t], ['الاحتمال = عدد الحمراء ÷ العدد الكلي', r + ' من ' + t + ' = ' + drFrac(r, t)]); },
+      () => { const x = drRnd(2, 9), a = drRnd(3, 7), c = drRnd(1, a - 1), d = drRnd(1, 12), e = (a - c) * x + d; return drQ('حل المعادلة: ' + a + 'س + ' + d + ' = ' + c + 'س + ' + e, x, [x + 1, x - 1, x + 2], ['ننقل حدود س إلى طرف والأعداد إلى الآخر: ' + (a - c === 1 ? '' : a - c) + 'س = ' + e + ' − ' + d + ' = ' + (e - d), 'س = ' + x]); }
+    ]]
+  };
+  const sayMath = (t) => String(t).replace(/(\d+)\/(\d+)/g, '$1 على $2').replace(/×/g, ' في ').replace(/÷/g, ' على ').replace(/\s\+\s/g, ' زائد ').replace(/\s−\s|−/g, ' ناقص ').replace(/=/g, ' يساوي ').replace(/%/g, ' بالمئة ').replace(/²/g, ' تربيع ').replace(/(\d)س/g, '$1 سين').replace(/(^|\s)س(?=\s|$|:)/g, '$1سين');
+  // أسئلة المعلم الملصقة: السؤال | الصحيح | خطأ | خطأ | خطأ | الشرح
+  const parseOwn = (t) => String(t).split('\n').map(l => l.split('|').map(x => x.trim())).filter(p => p.length >= 3 && p[0] && p[1]).map(p => {
+    const set = [p[1]].concat(p.slice(2, 5).filter(Boolean)), options = set.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(v => v[1]);
+    return { q: p[0], options, a: options.indexOf(p[1]), steps: p[5] ? [p[5]] : [] };
+  });
+  function drillWindow(root, id, addText, say) {
+    const keys = id === 'qudrat' ? ['qudrat'] : ['g3', 'g6', 'm3'];
+    const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;';
+    box.innerHTML = '<div style="padding:8px;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid #e2e8f0;"><div style="display:flex;gap:6px;flex-wrap:wrap;">' + keys.map(k => arBtn('g-' + k, DRILLS[k][0])).join('') + arBtn('own', 'أسئلتي') + '</div>' + voiceBar() + '<div style="font-size:11.5px;color:#64748b;">مسائل تدريبية من تأليف الأداة بأرقام متجددة، وليست أسئلة رسمية من اختبارات سابقة.</div></div>' +
+      '<div style="flex:1;overflow:auto;padding:10px 14px;"><div data-ownbox style="display:none;"><textarea data-own dir="rtl" placeholder="سؤال في كل سطر:  السؤال | الإجابة الصحيحة | خطأ | خطأ | خطأ | الشرح" style="width:100%;box-sizing:border-box;height:90px;"></textarea>' + arBtn('load', 'اعرض أسئلتي') + '</div><div data-q></div></div>';
+    if (!panel(root, id, id === 'qudrat' ? 'قسم القدرات' : 'قسم نافس', box, { w: 700, h: 620 })) return;
+    const $ = (s) => box.querySelector(s), speak = voiceSetup(box), view = $('[data-q]');
+    let key = keys[0], cur = null, mine = [], at = 0, turn = 0, run = 0;
+    const draw = () => {
+      run++; hush();
+      if (!cur) { view.innerHTML = '<p>ألصق أسئلتك ثم اضغط «اعرض أسئلتي».</p>'; return; }
+      view.innerHTML = '<div style="font-size:21px;font-weight:800;line-height:1.9;">' + escHtml(cur.q) + '</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0;">' + cur.options.map((o, i) => '<button type="button" data-o="' + i + '" style="' + arBt + 'font-size:19px;padding:10px;"><bdi>' + escHtml(o) + '</bdi></button>').join('') + '</div><div data-res style="font-weight:800;min-height:24px;"></div><div data-steps style="display:none;background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:8px 14px;font-size:17px;line-height:2;">' + (cur.steps.length ? cur.steps.map(s => '<div>' + escHtml(s) + '</div>').join('') : 'لا يوجد شرح لهذا السؤال') + '</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">' + arBtn('hear', '🔊 اقرأ السؤال') + arBtn('explain', '💡 الشرح') + arBtn('hear-ex', '🔊 اقرأ الشرح') + arBtn('board', 'إلى السبورة') + arBtn('next', 'سؤال آخر ←') + '</div>';
+    };
+    const next = () => { if (key === 'own') { cur = mine.length ? mine[at++ % mine.length] : null; } else { const list = DRILLS[key][1]; cur = list[turn++ % list.length](); } draw(); };
+    const pick = (k) => { key = k; turn = 0; $('[data-ownbox]').style.display = k === 'own' ? 'block' : 'none'; box.querySelectorAll('[data-a^="g-"],[data-a="own"]').forEach(b => { const on = b.dataset.a === (k === 'own' ? 'own' : 'g-' + k); b.style.background = on ? '#0369a1' : '#fff'; b.style.color = on ? '#fff' : '#1f2937'; }); next(); };
+    const readAll = async (list) => { run++; hush(); const my = run; for (const t of list) { if (my !== run || !box.isConnected) return; await speak(sayMath(t)); } };
+    box.addEventListener('change', (e) => e.stopPropagation());
+    box.addEventListener('click', (e) => {
+      const o = e.target.closest('[data-o]');
+      if (o && cur) { const ok = Number(o.dataset.o) === cur.a; o.style.background = ok ? '#dcfce7' : '#fee2e2'; const r = view.querySelector('[data-res]'); r.textContent = ok ? 'إجابة صحيحة، أحسنت' : 'حاول مرة أخرى'; r.style.color = ok ? '#15803d' : '#b42318'; return; }
+      const b = e.target.closest('[data-a]'); if (!b) return; const k = b.dataset.a;
+      if (k.startsWith('g-')) pick(k.slice(2));
+      else if (k === 'own') pick('own');
+      else if (k === 'load') { mine = parseOwn($('[data-own]').value); at = 0; if (!mine.length) return say('اكتب السؤال ثم | ثم الإجابة الصحيحة ثم | ثم خطأ'); next(); }
+      else if (!cur) return;
+      else if (k === 'next') next();
+      else if (k === 'explain') view.querySelector('[data-steps]').style.display = 'block';
+      else if (k === 'hear') readAll([cur.q].concat(cur.options.map((x, i) => ['الأول', 'الثاني', 'الثالث', 'الرابع'][i] + '، ' + x)));
+      else if (k === 'hear-ex') { view.querySelector('[data-steps]').style.display = 'block'; readAll(cur.steps); }
+      else if (k === 'board') { addText(cur.q + '\n' + cur.options.map((x, i) => ['أ', 'ب', 'ج', 'د'][i] + ') ' + x).join('     ')); say('أضيف السؤال إلى السبورة'); }
+    });
+    pick(keys[0]);
+    new MutationObserver((m, o) => { if (!box.isConnected) { run++; hush(); o.disconnect(); } }).observe(root, { childList: true });
+  }
+
   // ---------- رسم بياني وهندسة: محرك داخلي دون مكتبات خارجية ----------
   function graphWindow(root, addImage, say) {
     const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;';
@@ -6433,9 +6691,9 @@
   // تجمع أزرار السبورة في مجموعات تفتح كل منها لوحة عائمة، والأزرار نفسها تبقى كما هي
   function groupTools(root, p, css) {
     const GROUPS = {
-      ext: ['🌐', 'خدمات', ['yt', 'labs', 'maps', 'quran', 'english', 'desmos', 'ggb']],
+      ext: ['🌐', 'خدمات', ['yt', 'labs', 'maps', 'quran', 'arabic', 'english', 'desmos', 'ggb']],
       write: ['✏️', 'الكتابة', ['t:pen', 't:hl', 't:er', 't:line', 't:text', 'shapes', 'colors', 'sizes']],
-      math: ['📐', 'الهندسة', ['graph', 'fn', 'geo', 'calc']],
+      math: ['📐', 'الهندسة', ['graph', 'fn', 'geo', 'calc', 'qudrat', 'nafs']],
       view: ['🎯', 'الصف', ['wheel', 'spot', 'mag', 'play', 'bgs', 'img', 'zin', 'zfit', 'zout', 't:pan']],
       file: ['💾', 'الملفات', ['open', 'save', 'pdf', 'rec', 'clear']]
     };
@@ -6481,6 +6739,7 @@
       '<div style="' + bar + 'border-bottom:1px solid ' + p.borderSoft + ';">' +
         '<b style="color:' + p.brandDark + ';white-space:nowrap;margin-inline-end:auto;"><span dir="ltr">TH993 board</span>' + (x ? ' — ' + escHtml(x.subjectName + ' · ' + x.gradeName + ' ' + x.sectionCode) : '') + '</b>' +
         b('open', icon('file') + 'فتح ملف', 'PDF وWord وExcel وPowerPoint وفيديو وصور') + b('yt', '<span style="width:22px;height:22px;border-radius:50%;background:#dc2626;color:#fff;font-size:10px;display:inline-flex;align-items:center;justify-content:center;">▶</span> يوتيوب', 'عرض مقطع يوتيوب') + b('labs', icon('lab') + 'المعامل', 'معامل الفيزياء والكيمياء والأحياء داخل السبورة') + b('graph', '📈 رسم وهندسة', 'رسم الدوال والأشكال الهندسية داخل السبورة') + b('maps', '🌍 الخرائط', 'خرائط سياسية وكرة أرضية وخرائط جوجل') + b('quran', '📖 القرآن', 'مصحف المدينة وتلاوات أئمة الحرمين') + b('english', 'ABC English', 'مساعد اللغة الإنجليزية') + b('desmos', 'Desmos ⧉', 'ديزموس في نافذة عائمة') + b('ggb', 'GeoGebra ⧉', 'جيوجبرا في نافذة عائمة') + b('fn', 'ƒ(x)', 'رسم الدوال') +
+        b('arabic', '<span style="font-family:\'Noto Naskh Arabic\',Tahoma,serif;font-size:21px;font-weight:700;line-height:1;">ع</span> العربية', 'القراءة والإملاء والإعراب والخط العربي') + b('qudrat', '🧠 القدرات', 'مسائل القدرات مع الشرح') + b('nafs', '🎯 نافس', 'مسائل نافس مع الشرح') +
         b('prev', '‹', 'الصفحة السابقة') + '<span data-page style="flex:none;font-weight:800;font-size:13px;min-width:44px;text-align:center;"></span>' + b('next', '›', 'الصفحة التالية') + b('add', '＋', 'صفحة جديدة') +
         b('full', '⛶', 'ملء الشاشة') + b('close', '✕', 'إغلاق السبورة') + '</div>' +
       '<div data-stage style="flex:1;position:relative;overflow:hidden;touch-action:none;"><canvas data-bgc style="position:absolute;inset:0;"></canvas><canvas data-ink style="position:absolute;inset:0;"></canvas><canvas data-top style="position:absolute;inset:0;pointer-events:none;"></canvas></div>' +
@@ -7117,6 +7376,10 @@
       else if (act === 'quran') return quranWindow(root);
       else if (act === 'english') return englishWindow(root, (text) => { commit({ t: 'text', c: board.color, w: 2, x: Math.round((W * 0.6 - view.x) / view.k), y: Math.round((60 - view.y) / view.k), s: '\u200E' + text }); render(); }, note);
       else if (act === 'graph') graphWindow(root, addImage, note);
+      else if (act === 'arabic' || act === 'qudrat' || act === 'nafs') {
+        const put = (text) => { commit({ t: 'text', c: board.color, w: 2, x: Math.round((W * 0.9 - view.x) / view.k), y: Math.round((60 - view.y) / view.k), s: '\u200F' + text }); render(); };
+        return act === 'arabic' ? arabicWindow(root, put, addImage, note) : drillWindow(root, act, put, note);
+      }
       else if (act === 'pdf') return exportPdf();
       else if (act === 'save') download(snapshot(document.createElement('canvas')).toDataURL('image/png'), 'السبورة صفحة ' + (board.i + 1) + '.png');
       else if (act === 'rec') return record(el);
@@ -7526,7 +7789,7 @@
       autoSay('يحضّر ' + todo.length);
       await quickDirect(todo, { kind: 'التحضير التلقائي', quick: false, auto: true, addsOf: autoAddsOf });
     } catch (e) {
-      console.warn('[TD5][auto]', e); lastAuto = Date.now() - 540000; autoSay('تعذّرت قراءة الجدول، يعيد المحاولة بعد دقيقة');
+      console.warn('[TD5][auto]', e); lastAuto = Date.now() - 540000; autoSay(sessionLost ? SESSION_MSG : 'تعذّرت قراءة الجدول، يعيد المحاولة بعد دقيقة');
       if (byHand) showToast('التحضير التلقائي: تعذّرت قراءة الجدول، وسأعيد المحاولة بعد دقيقة', 'error');
     }
     finally { autoBusy = false; }
@@ -8361,7 +8624,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '16.8', source: scanSource, url: location.pathname,
+      version: '17.0', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -8371,7 +8634,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 16.8'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 17.0'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -8471,7 +8734,7 @@
           '<span>التحضير التلقائي</span><span dir="ltr" style="width:34px;height:18px;border-radius:99px;position:relative;background:' + (autoOn() ? p.ok : '#cbd5e1') + ';"><span style="position:absolute;top:2px;left:' + (autoOn() ? '18px' : '2px') + ';width:14px;height:14px;border-radius:50%;background:#fff;"></span></span></button>' +
         '<button data-action="autoatt-toggle" type="button" role="switch" aria-checked="' + autoAttOn() + '" title="يفتح كشف الحضور عند بدء الحصة، والحفظ بضغطتك" style="' + smallBtn + 'display:flex;align-items:center;gap:6px;">' +
           '<span>كشف الحضور التلقائي</span><span dir="ltr" style="width:34px;height:18px;border-radius:99px;position:relative;background:' + (autoAttOn() ? p.ok : '#cbd5e1') + ';"><span style="position:absolute;top:2px;left:' + (autoAttOn() ? '18px' : '2px') + ';width:14px;height:14px;border-radius:50%;background:#fff;"></span></span></button>' +
-        (!autoOn() || Object.values(getDists()).some(d => d.approved) ? '' : '<select id="td-per" title="عدد الحصص لكل درس" style="padding:7px;border-radius:8px;border:1px solid ' + p.ok + ';font-family:inherit;font-weight:700;">' +
+        (!autoOn() || Object.values(getDists()).some(d => d.approved) ? '' : '<select id="td-per" title="عدد الحصص لكل درس" style="' + smallBtn + 'font-family:inherit;width:auto;height:auto;margin:0;">' +
           [1, 2, 3, 4].map(n => '<option value="' + n + '"' + (perLesson() === n ? ' selected' : '') + '>' + ['حصة', 'حصتان', '3 حصص', '4 حصص'][n - 1] + ' لكل درس</option>').join('') + '</select>') +
         '<button data-action="ics" type="button" style="' + smallBtn + '">' + (getState('td_v5_ics_sig') && getState('td_v5_ics_sig') !== slotsSig() ? 'تنبيهات الحصص ●' : 'تنبيهات الحصص') + '</button>' +
         '<button data-action="quick-all" type="button" title="يحضّر كل الحصص القابلة للتحضير المعروضة، بإثراء واحد لكل درس" style="background:#b45309;color:#fff;border:0;border-radius:7px;padding:6px 16px;font-family:inherit;font-size:11.5px;font-weight:800;cursor:pointer;">⚡ تحضير سريع</button>' +
@@ -8672,8 +8935,13 @@
       remountOverlays();
   }
 
+  // صفحة الدخول أو الصفحات العامة: فيها رابط «تسجيل الدخول» ولا اسم لمعلم
+  const loggedOut = () => /^\/Auth\//i.test(location.pathname) ||
+    (!headerTeacher() && Array.from(document.querySelectorAll('a[href*="/Auth/Sign" i]')).some(a => !/signout/i.test(a.getAttribute('href')) && !a.closest('#td-app')));
   function buildUI() {
-    if (!document.body || document.getElementById('td-app')) return;
+    if (!document.body) return;
+    if (loggedOut()) { ['td-app', 'td-fab-min', 'td-now', 'td-remind'].forEach(id => { const e = document.getElementById(id); if (e) e.remove(); }); return; }
+    if (document.getElementById('td-app')) return;
     const p = palette();
     const startFull = (ssGet(K_UI_MODE) || 'minimized') === 'full';
     const app = document.createElement('div');
@@ -8689,7 +8957,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 16.8</div>' +
+          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 17.0</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + hubName() + '</button>' +
@@ -8796,7 +9064,7 @@
       else if (act === 'autoatt-toggle') { toggleAutoAtt(); }
       else if (act === 'this-week') { goThisWeek(); }
       else if (act === 'stop-run') { abortRun('تم إيقاف الأتمتة', 'warn', true); }
-      else if (act === 'sync-schedule' && canDirect()) { if (getState(K_PREP_BUSY) === '1' && !getRun()) abortRun(null); syncNow(true).then(ok => showToast(ok ? 'تم تحديث الجدول' : 'تعذّر تحديث الجدول، حدّث الصفحة', ok ? 'success' : 'warn')); }
+      else if (act === 'sync-schedule' && canDirect()) { if (getState(K_PREP_BUSY) === '1' && !getRun()) abortRun(null); syncNow(true).then(ok => showToast(ok ? 'تم تحديث الجدول' : Date.now() - sessionLost < 20000 ? SESSION_MSG : 'تعذّر تحديث الجدول، حدّث الصفحة', ok ? 'success' : 'warn')); }
       else if (act === 'sync-schedule') { if (getState(K_PREP_BUSY) === '1' && !getRun()) abortRun(null); lastSig = ''; const l = scrapeSchedule(); showToast(l.length ? 'تم استيراد ' + l.length + ' حصة' : 'لم أجد الجدول — جاري فتحه…', l.length ? 'success' : 'warn'); if (!l.length) { requestImport(); if (!openScheduleNow()) tryOpenSchedule(true); } renderDashboard(); }
       else if (act === 'prepare-slot') { prepareOne(el.getAttribute('data-slot-id')); }
       else if (act === 'select-unprepared') { const o = otherSchools(getWeekDatesMap(currentWeekOffset)); saveSelectedIds(liveSlots.filter(s => s.status === 'pending' && !isHolidaySlot(s)).map(s => selKey(o.week, o.curSid, s.id))); renderDashboard(); }
@@ -8883,6 +9151,7 @@
   setInterval(() => {
     try {
       buildUI();
+      if (loggedOut()) return;
       const busy = getState(K_PREP_BUSY) === '1';
       renderRunBanner();
       if (!getAct()) autoSyncTick();
