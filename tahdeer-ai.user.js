@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      17.2
+// @version      17.3
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://althagafi993.github.io/tahdeerAi/*
@@ -22,7 +22,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '17.2'); return; }
+  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '17.3'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -3599,31 +3599,40 @@
   setInterval(() => { try { learnSchoolName(); } catch (e) {} }, 3000);
   function schoolChip(hello, on) {
     let c = document.getElementById('td-school-chip');
-    const list = safeParse(getState(K_SCHOOLS), []);
-    const label = list.length > 1 ? 'مدارسي ▾' : (list.length ? list[0].n : getState('td_v5_school_name')) || '';
+    const stored = safeParse(getState(K_SCHOOLS), []), choices = viewChoices();
+    const picked = choices.find(x => x[0] === viewFilter());
+    // تصفية قديمة لم تعد ضمن الخيارات تعود إلى «الكل»
+    if (on && choices.length && viewFilter() !== 'all' && !picked) setState('td_v5_filter', 'all');
+    const label = choices.length ? (picked ? picked[1] : 'مدارسي') : ((stored[0] && stored[0].n) || getState('td_v5_school_name') || '');
     if (!on || !label) { if (c) c.remove(); return; }
     if (!c) {
       c = document.createElement('button'); c.type = 'button'; c.id = 'td-school-chip';
       hello.parentNode.insertBefore(c, hello.nextSibling);
     }
-    const p = palette(), text = '🏫 ' + (list.length > 1 ? label : label.split(' ').slice(0, window.innerWidth < 1600 ? 2 : 3).join(' '));
-    c.style.cssText = 'height:32px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1.5px solid ' + p.brand + ';background:' + p.surface + ';color:' + p.brandDark + ';border-radius:99px;padding:0 13px;font-family:inherit;font-weight:800;font-size:12px;cursor:' + (list.length > 1 ? 'pointer' : 'default') + ';';
+    const p = palette(), text = '🏫 ' + label + (choices.length ? ' ▾' : '');
+    c.style.cssText = 'height:32px;border:1.5px solid ' + p.brand + ';background:' + p.surface + ';color:' + p.brandDark + ';border-radius:99px;padding:0 13px;font-family:inherit;font-weight:800;font-size:' + (window.innerWidth < 1600 ? 11.5 : 12) + 'px;cursor:' + (choices.length ? 'pointer' : 'default') + ';';
     if (c.textContent !== text) c.textContent = text;
     c.title = label;
   }
   function schoolMenu(anchor) {
     const old = document.getElementById('td-schoolmenu'); if (old) return old.remove();
-    const list = safeParse(getState(K_SCHOOLS), []); if (list.length < 2) return;
-    const p = palette(), m = document.createElement('div'), r = anchor.getBoundingClientRect(), cur = getState(K_SCHOOL);
+    const choices = viewChoices(); if (!choices.length) return;
+    const p = palette(), m = document.createElement('div'), r = anchor.getBoundingClientRect(), cur = viewFilter();
     m.id = 'td-schoolmenu'; m.dir = 'rtl';
-    m.style.cssText = 'position:fixed;top:' + (r.bottom + 6) + 'px;left:' + Math.max(8, r.left + r.width / 2 - 120) + 'px;width:240px;z-index:2147483646;background:' + p.surface + ';border:1px solid ' + p.border + ';border-radius:12px;box-shadow:0 14px 34px rgba(15,23,42,.25);overflow:hidden;';
-    m.innerHTML = list.map((x, i) => '<button type="button" data-school="' + i + '" style="display:block;width:100%;text-align:right;border:0;border-bottom:1px solid ' + p.borderSoft + ';background:' + (x.n === cur ? p.surfaceSoft : 'none') + ';color:' + p.text + ';padding:11px 14px;font-family:inherit;font-weight:800;font-size:13px;cursor:pointer;">🏫 ' + escHtml(x.n) + '</button>').join('');
+    m.style.cssText = 'position:fixed;top:' + (r.bottom + 6) + 'px;left:' + Math.max(8, r.left + r.width / 2 - 130) + 'px;width:260px;z-index:2147483646;background:' + p.surface + ';border:1px solid ' + p.border + ';border-radius:12px;box-shadow:0 14px 34px rgba(15,23,42,.25);overflow:hidden;';
+    m.innerHTML = [['all', 'الكل']].concat(choices).map(x => '<button type="button" data-view="' + escHtml(x[0]) + '" style="display:block;width:100%;text-align:right;border:0;border-bottom:1px solid ' + p.borderSoft + ';background:' + (x[0] === cur ? p.surfaceSoft : 'none') + ';color:' + p.text + ';padding:11px 14px;font-family:inherit;font-weight:800;font-size:13px;cursor:pointer;">' + (x[0] === cur ? '✓ ' : '') + escHtml(x[1]) + '</button>').join('');
     (document.getElementById('td-app') || document.body).appendChild(m);
   }
   document.addEventListener('click', (e) => {
-    const chip = e.target.closest && e.target.closest('#td-school-chip');
-    if (chip) return schoolMenu(chip);
-    const m = document.getElementById('td-schoolmenu'); if (m) setTimeout(() => m.remove(), 0);
+    const t = e.target.closest ? e.target : null; if (!t) return;
+    if (t.closest('#td-school-chip')) return schoolMenu(t.closest('#td-school-chip'));
+    const m = document.getElementById('td-schoolmenu'); if (!m) return;
+    const b = t.closest('#td-schoolmenu button[data-view]');
+    if (b) {
+      setState('td_v5_filter', b.dataset.view);
+      activeTab = 'schedule'; setState(K_TAB, activeTab); lastSig = ''; renderDashboard(); greet();
+    }
+    m.remove();
   }, true);
   setInterval(greet, 800);
   // روابط الحساب هي روابط قائمة مدرستي نفسها
@@ -4356,16 +4365,21 @@
     const f = viewFilter();
     return f === 'all' || (f.indexOf('st:') === 0 ? stageOf(slot.gradeName) === f.slice(3) : f === sid);
   }
-  function filterSelect(other, p) {
-    const list = schoolList(); if (!list.length || list[0].solo) return '';
-    const stages = Array.from(new Set(liveSlots.concat(...other.list.map(x => x.data ? x.data.slots : [])).map(x => stageOf(x.gradeName)).filter(Boolean)));
-    const opt = (v, t) => '<option value="' + escHtml(v) + '"' + (viewFilter() === v ? ' selected' : '') + '>' + escHtml(t) + '</option>';
-    const NAMES = { 'ابتدا': 'المرحلة الابتدائية', 'متوسط': 'المرحلة المتوسطة', 'ثانوي': 'المرحلة الثانوية' };
-    return '<select id="td-filter" aria-label="المدرسة" style="border:1.5px solid ' + p.brand + ';background:' + p.surface + ';color:' + p.brandDark + ';border-radius:8px;padding:5px 8px;font-family:inherit;font-size:12px;font-weight:800;max-width:220px;">' +
-      opt('all', '🏫 كل المدارس') + list.map(x => opt(sidOf(x.u), '🏫 ' + shortSchool(x.n))).join('') +
-      (stages.length > list.length ? stages.map(k => opt('st:' + k, NAMES[k] || k)).join('') : '') + '</select>';
+  const STAGE_NAMES = { 'ابتدا': 'المرحلة الابتدائية', 'متوسط': 'المرحلة المتوسطة', 'ثانوي': 'المرحلة الثانوية' };
+  let slotStages = [];
+  // مراحل الحصص المقروءة من الجدول، لتظهر في قائمة «مدارسي»
+  function noteStages(other) {
+    slotStages = liveSlots.concat(...other.list.map(x => x.data ? x.data.slots : [])).map(x => stageOf(x.gradeName)).filter(Boolean);
+    return '';
   }
-  document.addEventListener('change', (e) => { if (e.target && e.target.id === 'td-filter') { setState('td_v5_filter', e.target.value); renderDashboard(); } });
+  // المراحل إن تعددت، وإلا المدارس إن تعددت
+  function viewChoices() {
+    const list = schoolList().filter(x => !x.solo);
+    const names = list.map(x => stageOf(x.n)).filter(Boolean);
+    const stages = Object.keys(STAGE_NAMES).filter(k => slotStages.includes(k) || names.includes(k));
+    if (stages.length > 1) return stages.map(k => ['st:' + k, STAGE_NAMES[k]]);
+    return list.length > 1 ? list.map(x => [sidOf(x.u), x.n]) : [];
+  }
   // الهاتف: يوم واحد في الشاشة
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('#td-app button[data-day-tab]'); if (!b) return;
@@ -8693,7 +8707,7 @@
 
   const dayIdx = (s) => Math.max(0, WEEK_DAYS.findIndex(d => d.key === s.dayName));
   function isHolidaySlot(s) { try { return resolveCurriculumMatch(s, getWeekDatesMap(currentWeekOffset)[s.dayName], getCfg()).reason === 'holiday'; } catch (e) { return false; } }
-  const SUPPORT_EMAIL = 'althagafi993@gmail.com';
+  const SUPPORT_EMAIL = 'edu.service.2034@gmail.com';
   function supportCard() {
     const p = palette(), b = 'border:1px solid ' + p.brand + ';border-radius:8px;padding:8px 16px;font-size:12.5px;font-weight:800;cursor:pointer;';
     return '<div style="border:1px solid ' + p.borderSoft + ';border-radius:12px;padding:12px;margin-top:14px;color:' + p.text + ';">' +
@@ -8720,7 +8734,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '17.2', source: scanSource, url: location.pathname,
+      version: '17.3', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -8730,7 +8744,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 17.2'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 17.3'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -8818,7 +8832,7 @@
     bodyEl.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;padding-bottom:5px;border-bottom:1px solid ' + p.borderSoft + ';">' +
         '<div class="td-top">' +
-        '<div class="td-top-s">' + filterSelect(oth, p) + '</div>' +
+        '<div class="td-top-s">' + noteStages(oth) + '</div>' +
         '<div class="td-week-nav">' +
           '<button data-action="nav-prev" type="button" title="الأسبوع السابق" aria-label="الأسبوع السابق" class="td-arrow" style="background:' + p.brand + ';">→</button>' +
           '<div style="text-align:center;"><div style="font-weight:800;font-size:18px;color:' + p.text + ';white-space:nowrap;">' + escHtml(rangeLabel) + '</div>' +
@@ -9055,7 +9069,7 @@
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
           '<div class="td-ttl" style="display:flex;align-items:center;gap:8px;padding:3px 16px 3px 8px;border-radius:14px;background:linear-gradient(135deg,#0369a1,#0284c7);color:#fff;box-shadow:0 4px 12px rgba(3,105,161,.3);white-space:nowrap;">' +
             '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="#fff" fill-opacity=".18"/><path d="M8 17l5.5 5.5L24 10.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">17.2</small></div>' +
+            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">17.3</small></div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + hubName() + '</button>' +
