@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      17.4
+// @version      17.5
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://althagafi993.github.io/tahdeerAi/*
@@ -22,7 +22,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '17.4'); return; }
+  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '17.5'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -1371,10 +1371,26 @@
     if (tile) { hardClick(tile); patchRun({ contentClicked: true }); await sleep(800); }
   }
 
+  const hwDays = () => { const n = parseInt(getState('td_v5_hwdays'), 10); return n >= 1 && n <= 10 ? n : 5; };
+  document.addEventListener('change', (e) => { if (e.target && e.target.id === 'td-hwdays') { setState('td_v5_hwdays', e.target.value); showToast('مهلة حل الواجب: ' + e.target.value + ' أيام', 'success'); } });
+  // نافذة «معلومات الواجب/النشاط»: نكتب عدد الأيام ثم «حفظ»
+  function fillDeadline(m) {
+    if (!m || !/مهلة\s*حل\s*(الواجب|النشاط)/.test(txt(m))) return false;
+    const inp = Array.from(m.querySelectorAll('input')).find(i => !['hidden', 'checkbox', 'radio', 'button', 'submit', 'file'].includes((i.type || 'text').toLowerCase()) && !i.disabled && isVisible(i));
+    const save = Array.from(m.querySelectorAll('button,a,input[type="submit"],input[type="button"]')).find(b => isVisible(b) && nrm(getControlLabel(b)) === nrm('حفظ'));
+    if (!inp || !save) return false;
+    engineSay('تحديد مهلة الحل: ' + hwDays() + ' أيام…');
+    setNativeValue(inp, String(hwDays()));
+    if (window.jQuery) window.jQuery(inp).val(String(hwDays())).trigger('keyup').trigger('change');
+    inp.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+    hardClick(save);
+    return true;
+  }
   async function fillModal(modal, run, cfg, tpl) {
     engineSay('تعبئة نافذة الإضافة تلقائياً…');
     await sleep(200);
     const M = () => (modal.isConnected ? modal : (findTopModal() || modal));
+    if (fillDeadline(M())) return !!(await waitFor(() => !findTopModal(), 12000));
     const d = new Date(); d.setDate(d.getDate() + (cfg.assignmentDaysAhead || 2));
     const iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     const title = ((tpl && (tpl.enrichmentTitle || tpl.assignmentTitle)) || cfg.assignmentTitle || 'حل تمارين الدرس') + ((run.ctx && run.ctx.lesson) ? ' — ' + run.ctx.lesson : '');
@@ -1700,12 +1716,12 @@
     setStep(5);
     engineSay('اختيار أول عنصر من البنك…');
     const mine = ((run.created || {})[kind]) || null;
-    let btn = await pickWhenReady(18000, 3000);
+    let btn = await pickWhenReady(18000, 1800);
     if (!btn) {
       // زر البحث داخل البنك فقط، لا بحث المنصة العام في أعلى الصفحة
       const search = Array.from(document.querySelectorAll('button,input[type="submit"],input[type="button"],a,[role="button"]')).find(x => !inApp(x) && isVisible(x) && nrm(getControlLabel(x)) === nrm('بحث')
         && !x.closest('header,nav,.navbar') && !/modal/i.test((x.getAttribute('data-toggle') || '') + (x.getAttribute('data-bs-toggle') || '')));
-      if (search) { hardClick(search); await sleep(500); btn = await pickWhenReady(12000, 3000); }
+      if (search) { hardClick(search); await sleep(500); btn = await pickWhenReady(12000, 1800); }
     }
     if (btn && mine) btn = pickNamed(mine) || btn;
     const goBack = async () => {
@@ -1734,10 +1750,12 @@
     patchRun({ assignDone: !multi, done: (((getRun() || run).done) || []).concat(kind) });
     hardClick(btn);
     // المنصة تنتقل وحدها إلى صفحة الحفظ: ننتظرها ولا نضغط «عودة» بعد الاختيار
-    let confirmed = false;
+    let confirmed = false, timed = false;
     const left = await waitFor(() => {
       if (!currentBank() && isLessonPrepStep2()) return true;
-      const m = !confirmed && findTopModal();
+      const top = findTopModal();
+      if (top && /مهلة\s*حل\s*(الواجب|النشاط)/.test(txt(top))) { if (!timed) timed = fillDeadline(top); return null; }
+      const m = !confirmed && top;
       // اختيار الواجب يفتح نافذة تواريخ تنتهي بزر «حفظ»
       // نافذة مواعيد الواجب أو النشاط أو الاختبار: نكمل مدة الاختبار ثم «حفظ»
       const dated = m && /(بداية|نهاية)\s*(الواجب|النشاط|الاختبار|الإختبار)/.test(txt(m));
@@ -8748,7 +8766,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '17.4', source: scanSource, url: location.pathname,
+      version: '17.5', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -8758,7 +8776,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 17.4'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 17.5'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -8792,10 +8810,12 @@
     };
     const smallBtn = 'border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:7px;padding:6px 10px;font-size:11.5px;font-weight:700;cursor:pointer;';
     const openSlots = liveSlots.filter(s => !s.lessonPrepared && s.status !== 'missed');
+    const hwSelect = '<label style="display:flex;gap:6px;align-items:center;font-size:12px;font-weight:800;color:#4f46e5;border:1.5px solid #4f46e5;border-radius:99px;padding:1px 6px 1px 10px;">مهلة حل الواجب<select id="td-hwdays" style="border:0;background:transparent;color:#4f46e5;font-family:inherit;font-weight:800;font-size:12px;cursor:pointer;width:auto;height:auto;margin:0;padding:1px 2px;">' +
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => '<option value="' + n + '"' + (hwDays() === n ? ' selected' : '') + '>' + n + (n === 1 ? ' يوم' : n === 2 ? ' يومان' : ' أيام') + '</option>').join('') + '</select></label>';
     const addBar = openSlots.length ? '<div class="td-adds" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0 0;"><span style="font-size:12px;font-weight:800;color:' + p.text + ';">يُرفق مع كل الحصص:</span>' + ADD_KINDS.map(k => {
       const n = openSlots.filter(s => addsFor(s.id, cfg).includes(k[0])).length, all = n === openSlots.length;
       return '<button type="button" data-action="addon-all" data-k="' + k[0] + '" style="display:flex;gap:6px;align-items:center;border:1.5px ' + (n && !all ? 'dashed' : 'solid') + ' ' + k[2] + ';background:' + (all ? k[2] : 'transparent') + ';color:' + (all ? '#fff' : k[2]) + ';border-radius:99px;padding:2px 10px;font-size:11.5px;font-weight:800;cursor:pointer;font-family:inherit;"><span style="display:inline-block;width:14px;height:14px;line-height:13px;border:1.5px solid currentColor;border-radius:4px;text-align:center;font-size:11px;">' + (all ? '✓' : n ? '−' : '') + '</span>' + k[1] + (n && !all ? ' (' + n + ')' : '') + '</button>';
-    }).join('') + '</div>' : '';
+    }).join('') + hwSelect + '</div>' : '<div class="td-adds" style="display:flex;margin:4px 0 0;">' + hwSelect + '</div>';
     const other = otherSchools(dates), miss = safeParse(getState(K_MISS), {});
     const dayTabs = [];
     weekCss();
@@ -9084,7 +9104,7 @@
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
           '<div class="td-ttl" style="display:flex;align-items:center;gap:8px;padding:3px 16px 3px 8px;border-radius:14px;background:linear-gradient(135deg,#0369a1,#0284c7);color:#fff;box-shadow:0 4px 12px rgba(3,105,161,.3);white-space:nowrap;">' +
             '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="#fff" fill-opacity=".18"/><path d="M8 17l5.5 5.5L24 10.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">17.4</small></div>' +
+            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">17.5</small></div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + hubName() + '</button>' +
