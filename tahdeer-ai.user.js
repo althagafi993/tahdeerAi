@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      16.6
+// @version      16.8
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://althagafi993.github.io/tahdeerAi/*
@@ -22,7 +22,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '16.6'); return; }
+  if (location.hostname === 'althagafi993.github.io') { document.documentElement.setAttribute('data-td-installed', '16.8'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -2117,6 +2117,25 @@
       box: box || cell
     };
   }
+  // جدول الابتدائي يكتب الصف وحده («سادس») بلا مرحلة، فنقرأ البطاقة من عناصرها
+  const BARE_GRADE = /^(?:الصف\s+)?((?:ال)?(?:أول|اول|ثاني|ثالث|رابع|خامس|سادس))(?![ء-ي])\s*[-\/\\]?\s*(.*)$/;
+  function cardSlot(dayName, order, cell, card) {
+    const txt = (q) => { const e = card.querySelector(q); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; };
+    const out = buildSlot(dayName, order, cell, card), v = out.slot;
+    const subj = txt('h2'), cls = txt('small'), m = toLatinDigits(cls).match(BARE_GRADE);
+    if (m) {
+      const school = String(getState(K_SCHOOL) || '');
+      const stage = /رابع|خامس|سادس/.test(m[1]) ? 'ابتدائي' : /متوسط/.test(school) ? 'متوسط' : /ثانو/.test(school) ? 'ثانوي' : 'ابتدائي';
+      v.gradeName = m[1] + ' ' + stage; v.sectionCode = m[2].trim() || '—';
+    } else if (cls) v.sectionCode = cls;
+    v.subjectName = subj;
+    v.id = (dayName + '_' + order + '_' + subj + '_' + v.sectionCode + (m ? '_' + m[1] : '')).replace(/\s+/g, '_');
+    v.attendanceDone = parseAttendanceDone(txt('.badge'));
+    if (/نشاط/.test(subj) && !card.classList.contains('done') && !card.classList.contains('waiting')) { v.status = 'missed'; v.lessonPrepared = false; v.activity = true; }
+    let box = card; while (box.parentElement && box.parentElement !== cell) box = box.parentElement;
+    out.box = box;
+    return out;
+  }
   function tableScan(root) {
     const out = [];
     for (const tbl of (root || document).querySelectorAll('table')) {
@@ -2145,7 +2164,12 @@
         if (!dayName) continue;
         cells.forEach((cell, ci) => {
           const order = hdr[ci];
-          if (!order || !GRADE_RE.test(cell.textContent || '')) return;
+          if (!order) return;
+          if (!GRADE_RE.test(cell.textContent || '')) {
+            const card = cell.querySelector('.schedule-card');
+            if (card && card.querySelector('h2')) out.push(cardSlot(dayName, order, cell, card));
+            return;
+          }
           let leaf = null;
           cell.querySelectorAll('*').forEach(e => { if (GRADE_RE.test(e.textContent || '') && !Array.from(e.children).some(c2 => GRADE_RE.test(c2.textContent || ''))) leaf = e; });
           let box = leaf || cell;
@@ -3551,7 +3575,7 @@
   }
   setInterval(greet, 800);
   const ownerKey = (name) => { const w = nrm(name).split(/\s+/).filter(Boolean); return w.length ? w[0] + ' ' + w[w.length - 1] : ''; };
-  const ownKeys = () => ['td_v5_all', 'td_v5_missing', 'td_v5_rec', 'td_v5_studsrc', 'td_v5_classes', 'td_v5_roster', 'td_v5_register', K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_sid1', 'td_v5_gender', 'td_v5_noplan', 'td_v5_anchor', 'td_v5_attlog', 'td_v5_roster'];
+  const ownKeys = () => ['td_v5_all', 'td_v5_missing', 'td_v5_rec', 'td_v5_studsrc', 'td_v5_classes', 'td_v5_roster', 'td_v5_register', K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_sid1', 'td_v5_gender', 'td_v5_ctx', 'td_v5_noplan', 'td_v5_anchor', 'td_v5_attlog', 'td_v5_roster'];
   const dropState = (k) => { try { localStorage.removeItem(k); } catch (e) {} try { sessionStorage.removeItem(k); } catch (e) {} };
   // لكل معلم على المتصفح نفسه بياناته: تُحفظ بيانات السابق وتُستعاد بيانات الحالي
   function syncAccount() {
@@ -3567,6 +3591,8 @@
     const mine = safeParse(getState('td_v5_acc|' + key), {});
     ownKeys().forEach(k => { dropState(k); if (mine[k] !== undefined) setState(k, mine[k]); });
     setState(K_OWNER, key); dropState(K_PREP_BUSY);
+    const seen = safeParse(getState('td_v5_seen'), null);
+    if (seen && Date.now() - seen.t < 600000) setState(K_SCHOOLS, JSON.stringify(seen.list));
     dropState(K_LIVE_SLOTS); liveSlots = [];
     distPick = ''; Object.assign(bank, { scope: null, state: '', list: [], sel: new Set(), type: '', n: {} });
     loadEv(); showToast('هذا حساب ' + name + ': تظهر لك بياناتك ومقرراتك وحدك', 'info'); redraw();
@@ -3601,6 +3627,7 @@
     const list = Array.from(document.querySelectorAll(SCHOOL_LINK)).filter(a => !inApp(a)).map(a => ({ n: schoolName(a), u: a.href })).filter(x => x.n);
     if (!list.length) return;
     const next = JSON.stringify(list);
+    setState('td_v5_seen', JSON.stringify({ list, t: Date.now() }));
     if (next !== getState(K_SCHOOLS)) { setState(K_SCHOOLS, next); redraw(); }
   }
   setInterval(learnSchools, 1500);
@@ -3624,8 +3651,19 @@
   const SCHOOL_COLORS = ['#0369a1', '#7c3aed', '#b45309', '#be185d'];
   const schoolColor = (sid) => SCHOOL_COLORS[Math.max(0, schoolList().findIndex(x => sidOf(x.u) === sid)) % SCHOOL_COLORS.length];
   const shortSchool = (n) => String(n || '').replace(/^(مدرسة)\s+/, '').slice(0, 28);
+  function dropForeign(sid) {
+    const has = (l) => l.some(x => sidOf(x.u) === sid), stored = safeParse(getState(K_SCHOOLS), []);
+    if (!stored.length || has(stored)) return;
+    const seen = (safeParse(getState('td_v5_seen'), null) || {}).list || [], next = has(seen) ? seen : [];
+    if (next.length) setState(K_SCHOOLS, JSON.stringify(next)); else dropState(K_SCHOOLS);
+    const all = safeParse(getState(K_ALL), {}), keep = new Set(next.map(x => sidOf(x.u)).concat(sid));
+    setState(K_ALL, JSON.stringify(Object.fromEntries(Object.entries(all).filter(([k]) => keep.has(k)))));
+    [K_SCHOOL, K_SID1, K_MINE, 'td_v5_filter', 'td_v5_ctx', 'td_pending', K_LIVE_SLOTS].forEach(dropState);
+    liveSlots = []; windowList = null; lastSync = 0; lastSig = ''; redraw();
+  }
   function cacheSchool() {
     const sid = sidNow(); if (!sid || document.visibilityState === 'hidden') return;
+    dropForeign(sid);
     const sc = schoolList().find(x => sidOf(x.u) === sid); if (!sc) return;
     const moved = getState(K_SCHOOL) !== sc.n;
     const g = gridScan(true), real = syncRealWeekDateFromMadrasati(); if (!g || !g.length || !real) return;
@@ -3675,6 +3713,7 @@
   function pullOthers() {
     const sid = sidNow(), q = weekParams(), real = syncRealWeekDateFromMadrasati();
     if (!sid || !q || !real || document.visibilityState === 'hidden') return;
+    dropForeign(sid);
     const week = normHijri(real.rawStart), all = safeParse(getState(K_ALL), {});
     schoolList().forEach(x => {
       const id = sidOf(x.u), key = id + '|' + week, have = all[id] && all[id].weeks && all[id].weeks[week];
@@ -8322,7 +8361,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '16.6', source: scanSource, url: location.pathname,
+      version: '16.8', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -8332,7 +8371,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 16.6'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 16.8'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -8650,7 +8689,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 16.6</div>' +
+          '<div class="td-ttl" style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:21px;color:' + p.brandDark + ';white-space:nowrap;">التحضير الذكي 16.8</div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + hubName() + '</button>' +
