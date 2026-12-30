@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         التحضير الذكي (تجريبي)
 // @namespace    https://tahdeer-ai.com/dev
-// @version      18.1
+// @version      19.1
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       التحضير الذكي
 // @match        https://tahdeer-ai.com/
@@ -23,7 +23,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '18.1'); return; }
+  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '19.1'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -5711,11 +5711,11 @@
     }
     box.textContent = 'تعذر تحميل المحاكاة. استخدم «فتح في نافذة».';
   }
-  function labsPanel(root) {
+  function labsPanel(root, snap) {
     const box = document.createElement('div'); box.style.cssText = 'padding:10px 14px;';
-    box.innerHTML = LABS.map(g => '<div style="font-weight:800;color:#0369a1;margin:6px 0;">' + g[0] + '</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;">' + g[1].map(s => '<button type="button" data-sim="' + s[0] + '" style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:10px;padding:10px;font-weight:700;font-size:12.5px;color:#1f2937;cursor:pointer;font-family:inherit;">' + s[1] + '</button>').join('') + '</div>').join('') +
+    box.innerHTML = '<button type="button" data-mathlab style="width:100%;border:0;border-radius:12px;padding:12px;margin-bottom:6px;cursor:pointer;font-family:inherit;font-weight:800;font-size:15px;color:#fff;background:linear-gradient(135deg,#0e7c6b,#0b4f5e);">∑ معمل الرياضيات: الدوال، المثلثات، القطوع، الهندسة، المجسمات، الاحتمالات</button>' + LABS.map(g => '<div style="font-weight:800;color:#0369a1;margin:6px 0;">' + g[0] + '</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;">' + g[1].map(s => '<button type="button" data-sim="' + s[0] + '" style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:10px;padding:10px;font-weight:700;font-size:12.5px;color:#1f2937;cursor:pointer;font-family:inherit;">' + s[1] + '</button>').join('') + '</div>').join('') +
       '<div style="font-size:11px;color:#64748b;margin-top:10px;">المحاكاة من PhET (جامعة كولورادو بولدر، CC BY 4.0) وتعمل في نافذة داخل السبورة.</div>';
-    box.addEventListener('click', (e) => { const x = e.target.closest('[data-sim]'); if (x) simWindow(root, x.dataset.sim, x.textContent); });
+    box.addEventListener('click', (e) => { if (e.target.closest('[data-mathlab]')) { const b = root.querySelector('[data-win="labs"] [data-x]'); if (b) b.click(); return mathLab(root, panel, snap); } const x = e.target.closest('[data-sim]'); if (x) simWindow(root, x.dataset.sim, x.textContent); });
     panel(root, 'labs', 'المعامل التفاعلية', box, { w: 620, h: 560 });
   }
 
@@ -6115,6 +6115,307 @@
     new MutationObserver((m, o) => { if (!box.isConnected) { stopAll(); o.disconnect(); } }).observe(root, { childList: true });
   }
 
+  // ---------- معمل الرياضيات: رسوم تفاعلية بمحرك داخلي (دون مكتبات ولا مواقع خارجية) ----------
+  const mathLab = (() => {
+    const PI = Math.PI, TAU = PI * 2, D = PI / 180;
+    const C = { ink: '#1e293b', grid: '#e2e8f0', axis: '#64748b', a: '#0369a1', b: '#dc2626', c: '#15803d', d: '#b45309', e: '#7c3aed', fa: 'rgba(3,105,161,.14)', fb: 'rgba(220,38,38,.13)', fc: 'rgba(21,128,61,.14)', fd: 'rgba(245,158,11,.2)' };
+    const r2 = (n) => Math.abs(n) < 5e-3 ? '0' : String(Math.round(n * 100) / 100);
+    const sg = (n) => (n < 0 ? ' − ' : ' + ') + r2(Math.abs(n));
+    const ltr = (s) => '<bdi dir="ltr" style="display:inline-block;">' + s + '</bdi>';
+    const row = (k, v, col) => '<div style="display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed #e2e8f0;padding:2px 0;"><span>' + k + '</span><b style="color:' + (col || C.ink) + '">' + ltr(v) + '</b></div>';
+    const dist = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+    const angleAt = (p, q, s) => { const u = [q.x - p.x, q.y - p.y], v = [s.x - p.x, s.y - p.y]; return Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v) || 1)))) / D; };
+    const meet = (p1, d1, p2, d2) => { const den = d1.x * d2.y - d1.y * d2.x; if (Math.abs(den) < 1e-9) return null; const t = ((p2.x - p1.x) * d2.y - (p2.y - p1.y) * d2.x) / den; return { x: p1.x + d1.x * t, y: p1.y + d1.y * t }; };
+    const sub = (p, q) => ({ x: p.x - q.x, y: p.y - q.y });
+    const mid = (p, q) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
+
+    // أدوات الرسم على اللوحة بإحداثيات رياضية
+    function pen(x, W, H, v) {
+      const u = Math.min(W / v.w, H / v.h);
+      const X = (a) => W / 2 + (a - v.x) * u, Y = (b) => H / 2 - (b - v.y) * u;
+      const g = {
+        x, W, H, u, X, Y, inv: (px, py) => ({ x: (px - W / 2) / u + v.x, y: v.y - (py - H / 2) / u }),
+        left: v.x - W / 2 / u, right: v.x + W / 2 / u, bottom: v.y - H / 2 / u, top: v.y + H / 2 / u,
+        poly(pts, stroke, fill, lw, close) { x.beginPath(); pts.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](X(p.x), Y(p.y))); if (close !== false) x.closePath(); if (fill) { x.fillStyle = fill; x.fill(); } if (stroke) { x.strokeStyle = stroke; x.lineWidth = lw || 2; x.stroke(); } },
+        seg(p, q, col, lw, dash) { x.setLineDash(dash ? [6, 5] : []); g.poly([p, q], col || C.ink, null, lw || 2, false); x.setLineDash([]); },
+        line(p, q, col, lw, dash) { const dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1, k = 4 * (v.w + v.h) / L; g.seg({ x: p.x - dx * k, y: p.y - dy * k }, { x: p.x + dx * k, y: p.y + dy * k }, col, lw, dash); },
+        circle(c, r, col, fill, lw) { x.beginPath(); x.arc(X(c.x), Y(c.y), Math.abs(r) * u, 0, TAU); if (fill) { x.fillStyle = fill; x.fill(); } if (col) { x.strokeStyle = col; x.lineWidth = lw || 2; x.stroke(); } },
+        dot(p, col, r) { x.beginPath(); x.arc(X(p.x), Y(p.y), r || 5, 0, TAU); x.fillStyle = col || C.ink; x.fill(); },
+        text(t, p, col, dx, dy, size) { x.font = '700 ' + (size || 14) + 'px Tahoma, sans-serif'; x.direction = /[\u0600-\u06FF]/.test(t) ? 'rtl' : 'ltr'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 3; x.strokeStyle = '#fff'; x.strokeText(t, X(p.x) + (dx || 0), Y(p.y) + (dy || 0)); x.fillStyle = col || C.ink; x.fillText(t, X(p.x) + (dx || 0), Y(p.y) + (dy || 0)); },
+        angle(o, p, q, col, r, label) { let a = Math.atan2(p.y - o.y, p.x - o.x), b = Math.atan2(q.y - o.y, q.x - o.x), d = ((b - a) % TAU + TAU) % TAU; if (d > PI) { a = b; d = TAU - d; } const R = r || 26; x.beginPath(); x.moveTo(X(o.x), Y(o.y)); x.arc(X(o.x), Y(o.y), R, -a, -(a + d), true); x.closePath(); x.fillStyle = col; x.globalAlpha = .25; x.fill(); x.globalAlpha = 1; x.strokeStyle = col; x.lineWidth = 1.5; x.stroke(); if (label) g.text(label, o, col, Math.cos(a + d / 2) * (R + 17), -Math.sin(a + d / 2) * (R + 17), 13); },
+        axes(piTicks) {
+          const step = piTicks ? PI / 2 : (v.w > 24 ? 5 : v.w > 12 ? 2 : 1), ys = v.h > 24 ? 5 : v.h > 12 ? 2 : 1;
+          x.lineWidth = 1; x.strokeStyle = C.grid; x.beginPath();
+          for (let a = Math.ceil(g.left / step) * step; a <= g.right; a += step) { x.moveTo(X(a), 0); x.lineTo(X(a), H); }
+          for (let b = Math.ceil(g.bottom / ys) * ys; b <= g.top; b += ys) { x.moveTo(0, Y(b)); x.lineTo(W, Y(b)); }
+          x.stroke(); g.seg({ x: g.left, y: 0 }, { x: g.right, y: 0 }, C.axis, 1.5); g.seg({ x: 0, y: g.bottom }, { x: 0, y: g.top }, C.axis, 1.5);
+          for (let a = Math.ceil(g.left / step) * step; a <= g.right; a += step) { const n = Math.round(a / step); if (!n) continue; g.text(piTicks ? (n === 2 ? 'π' : n === -2 ? '−π' : n % 2 ? (n === 1 ? '' : n === -1 ? '−' : n) + 'π/2' : (n / 2) + 'π') : String(Math.round(a)), { x: a, y: 0 }, C.axis, 0, 13, 11); }
+          for (let b = Math.ceil(g.bottom / ys) * ys; b <= g.top; b += ys) if (Math.round(b)) g.text(String(Math.round(b)), { x: 0, y: b }, C.axis, -13, 0, 11);
+          g.text('x', { x: g.right, y: 0 }, C.axis, -10, -12); g.text('y', { x: 0, y: g.top }, C.axis, 12, 10);
+        },
+        fn(f, col, lw, from, to) {
+          x.beginPath(); let on = false, last = 0; const a = from == null ? g.left : from, b = to == null ? g.right : to, n = 700;
+          for (let i = 0; i <= n; i++) { const t = a + (b - a) * i / n, y = f(t); if (!isFinite(y) || Math.abs(y - v.y) > v.h * 3 || (on && Math.abs(y - last) > v.h)) { on = false; continue; } x[on ? 'lineTo' : 'moveTo'](X(t), Y(y)); on = true; last = y; }
+          x.strokeStyle = col; x.lineWidth = lw || 2.5; x.stroke();
+        }
+      };
+      return g;
+    }
+    // إسقاط ثلاثي الأبعاد بسيط مع تدوير بالسحب
+    const rot = (p, s) => { const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), cp = Math.cos(s.pitch), sp = Math.sin(s.pitch); const a = p[0] * cy - p[1] * sy, b = p[0] * sy + p[1] * cy; return { x: a, y: p[2] * cp + b * sp, z: b * cp - p[2] * sp }; };
+    const faces3 = (g, s, list) => list.map(f => ({ f, P: f.p.map(p => rot(p, s)) })).sort((m, n) => n.P.reduce((t, p) => t + p.z, 0) / n.P.length - m.P.reduce((t, p) => t + p.z, 0) / m.P.length).forEach(o => g.poly(o.P, o.f.s === undefined ? C.a : o.f.s, o.f.c, o.f.w || 1.2));
+    const seg3 = (g, s, a, b, col, w, dash) => g.seg(rot(a, s), rot(b, s), col, w, dash);
+    const axes3 = (g, s, L) => [['x', [L, 0, 0]], ['y', [0, L, 0]], ['z', [0, 0, L]]].forEach(([n, p]) => { seg3(g, s, [0, 0, 0], p, C.axis, 1.5); g.text(n, rot(p.map(v => v * 1.08), s), C.axis); });
+    const ring = (r, z, n) => Array.from({ length: n }, (_, i) => [r * Math.cos(TAU * i / n), r * Math.sin(TAU * i / n), z]);
+
+    const FAMS = [['lin', 'خطية', (t) => t, 'x'], ['quad', 'تربيعية', (t) => t * t, 'x²'], ['cub', 'تكعيبية', (t) => t * t * t, 'x³'], ['abs', 'قيمة مطلقة', Math.abs, '|x|'], ['root', 'جذر تربيعي', Math.sqrt, '√x'], ['rec', 'مقلوب', (t) => 1 / t, '1/x'], ['exp', 'أسية', (t) => Math.pow(2, t), '2ˣ'], ['log', 'لوغاريتمية', (t) => Math.log2(t), 'log₂x']];
+    const CALC = { quad: ['x²/2 − 2', (t) => t * t / 2 - 2, (t) => t, (t) => t * t * t / 6 - 2 * t], cub: ['x³/6 − x', (t) => t * t * t / 6 - t, (t) => t * t / 2 - 1, (t) => t ** 4 / 24 - t * t / 2], sin: ['2 sin x', (t) => 2 * Math.sin(t), (t) => 2 * Math.cos(t), (t) => -2 * Math.cos(t)], exp: ['eˣ/2', (t) => Math.exp(t) / 2, (t) => Math.exp(t) / 2, (t) => Math.exp(t) / 2] };
+
+    const A = []; const add = (o) => A.push(o);
+    // ===== الدوال =====
+    add({ id: 'func', cat: 'الدوال والتفاضل والتكامل', name: 'الدوال وتحويلاتها', ic: 'ƒ(x)', view: { x: 0, y: 0, w: 14, h: 12 },
+      choose: ['fam', FAMS.map(f => [f[0], f[1]]), 'quad'], sliders: [['a', 'a  التمدد والانعكاس', -3, 3, .5, 1], ['h', 'h  الإزاحة الأفقية', -5, 5, .5, 0], ['k', 'k  الإزاحة الرأسية', -5, 5, .5, 0]],
+      about: 'المنحنى ' + ltr('y = a·f(x − h) + k') + ': قيمة h تزيحه يميناً أو يساراً، وk للأعلى أو الأسفل، وa تمدده رأسياً، وإذا كانت سالبة انعكس حول المحور الأفقي. المنحنى المتقطع هو الدالة الأم.',
+      ask: ['ماذا يحدث عندما تصبح a بين 0 و1؟', 'اكتب معادلة المنحنى بعد إزاحته 3 وحدات يساراً.'],
+      draw(g, s) { const F = FAMS.find(f => f[0] === s.fam), f = F[2]; g.axes(); g.x.setLineDash([6, 5]); g.fn(f, '#94a3b8', 1.8); g.x.setLineDash([]); g.fn((t) => s.a * f(t - s.h) + s.k, C.a);
+        return row('الدالة الأم', 'y = ' + F[3]) + row('المعادلة', 'y = ' + (s.a === 1 ? '' : r2(s.a) + '·') + 'f(x' + (s.h ? sg(-s.h) : '') + ')' + (s.k ? sg(s.k) : ''), C.a); } });
+    add({ id: 'deriv', cat: 'الدوال والتفاضل والتكامل', name: 'المشتقة وميل المماس', ic: "f′", view: { x: 0, y: 0, w: 12, h: 10 },
+      choose: ['f', Object.keys(CALC).map(k => [k, CALC[k][0]]), 'cub'], sliders: [['t', 'موضع النقطة x', -4, 4, .1, -2], ['h', 'Δx للقاطع', 0, 3, .1, 1.5]], toggles: [['d', 'منحنى المشتقة', true]], anim: 't',
+      about: 'ميل القاطع ' + ltr('(f(x+Δx) − f(x)) / Δx') + ' يقترب من ميل المماس كلما اقتربت Δx من الصفر، وتلك هي المشتقة.',
+      ask: ['اجعل Δx تقترب من صفر: ماذا يحدث للقاطع؟', 'عند أي نقاط يكون المماس أفقياً؟ وما علاقتها بالقيم العظمى والصغرى؟'],
+      draw(g, s) { const [, f, df] = CALC[s.f]; g.axes(); g.fn(f, C.a); if (s.d) g.fn(df, C.e, 1.8); const p = { x: s.t, y: f(s.t) }, m = df(s.t);
+        g.line(p, { x: p.x + 1, y: p.y + m }, C.b, 2); let sm = null; if (s.h > .001) { const q = { x: s.t + s.h, y: f(s.t + s.h) }; sm = (q.y - p.y) / s.h; g.line(p, q, C.d, 1.6, true); g.dot(q, C.d); }
+        g.dot(p, C.b, 6); return row('النقطة', '(' + r2(p.x) + ', ' + r2(p.y) + ')') + row('ميل القاطع', sm == null ? '—' : r2(sm), C.d) + row('ميل المماس f′(x)', r2(m), C.b) + row('الدالة هنا', Math.abs(m) < .05 ? '—' : m > 0 ? '↗' : '↘'); } });
+    add({ id: 'riem', cat: 'الدوال والتفاضل والتكامل', name: 'التكامل ومساحة ما تحت المنحنى', ic: '∫', view: { x: 0, y: 1, w: 12, h: 10 },
+      choose: ['f', Object.keys(CALC).map(k => [k, CALC[k][0]]), 'quad'], sliders: [['n', 'عدد المستطيلات n', 1, 80, 1, 6], ['a', 'بداية الفترة', -4, 0, .5, -1], ['b', 'نهاية الفترة', .5, 4, .5, 3], ['m', 'نقطة الارتفاع: 0 يسار، 0.5 وسط، 1 يمين', 0, 1, .5, 0]], anim: 'n',
+      about: 'مجموع ريمان يقرّب المساحة المحصورة (بإشارتها) بمستطيلات، وكلما زاد عددها اقترب المجموع من التكامل المحدد.',
+      ask: ['قارن الخطأ عند n = 4 ثم n = 40.', 'لماذا تُحسب المساحة تحت محور x بالسالب؟'],
+      draw(g, s) { const [, f, , F] = CALC[s.f]; g.axes(); const w = (s.b - s.a) / s.n; let sum = 0;
+        for (let i = 0; i < s.n; i++) { const x0 = s.a + i * w, h = f(x0 + s.m * w); sum += h * w; g.poly([{ x: x0, y: 0 }, { x: x0 + w, y: 0 }, { x: x0 + w, y: h }, { x: x0, y: h }], h >= 0 ? C.a : C.b, h >= 0 ? C.fa : C.fb, 1); }
+        g.fn(f, C.ink); const ex = F(s.b) - F(s.a); return row('مجموع ريمان', r2(sum), C.a) + row('التكامل المحدد', ex.toFixed(3), C.c) + row('الفرق', Math.abs(ex - sum).toFixed(3), C.b); } });
+    // ===== المثلثات =====
+    add({ id: 'unit', cat: 'حساب المثلثات', name: 'دائرة الوحدة', ic: '◴', view: { x: 0, y: 0, w: 3.4, h: 3 },
+      sliders: [['t', 'الزاوية بالدرجات', 0, 360, 1, 40]], anim: 't', points: (s) => [{ x: Math.cos(s.t * D), y: Math.sin(s.t * D), set(p) { let a = (Math.atan2(p.y, p.x) / D + 360) % 360; const n = Math.round(a / 15) * 15; if (Math.abs(a - n) < 3) a = n % 360; s.t = Math.round(a); } }],
+      about: 'النقطة على دائرة نصف قطرها 1 إحداثياها ' + ltr('(cos θ , sin θ)') + '. اسحب النقطة الحمراء.',
+      ask: ['في أي الأرباع يكون cos سالباً و sin موجباً؟', 'ما الزاوية المرجعية للزاوية 150°؟'],
+      draw(g, s) { const a = s.t * D, c = Math.cos(a), n = Math.sin(a), P = { x: c, y: n }, O = { x: 0, y: 0 };
+        g.seg({ x: -1.5, y: 0 }, { x: 1.5, y: 0 }, C.axis, 1); g.seg({ x: 0, y: -1.4 }, { x: 0, y: 1.4 }, C.axis, 1); g.circle(O, 1, C.ink);
+        for (let k = 0; k < 360; k += 30) g.dot({ x: Math.cos(k * D), y: Math.sin(k * D) }, '#cbd5e1', 3);
+        if (s.t > 0) { g.x.beginPath(); g.x.arc(g.X(0), g.Y(0), 30, 0, -a, true); g.x.strokeStyle = C.d; g.x.lineWidth = 3; g.x.stroke(); }
+        g.seg(O, P, C.ink, 2); g.seg(O, { x: c, y: 0 }, C.a, 5); g.seg({ x: c, y: 0 }, P, C.c, 5); if (Math.abs(c) > .2) { g.seg({ x: 1, y: 0 }, { x: 1, y: Math.tan(a) }, C.e, 3); g.seg(P, { x: 1, y: Math.tan(a) }, C.e, 1, true); }
+        g.dot(P, C.b, 8); g.text('cos', { x: c / 2, y: 0 }, C.a, 0, n >= 0 ? 15 : -15); g.text('sin', { x: c, y: n / 2 }, C.c, c >= 0 ? -20 : 20, 0); g.text('(' + r2(c) + ' , ' + r2(n) + ')', P, C.b, c >= 0 ? 45 : -45, n >= 0 ? -16 : 16);
+        const EX = { 0: '0', 30: '1/2', 45: '√2/2', 60: '√3/2', 90: '1' }, ex = (deg, val) => { const k = EX[deg]; return k ? (val < -1e-9 ? '−' : '') + k : r2(val); }, ref = [s.t, 180 - s.t, s.t - 180, 360 - s.t][Math.min(3, Math.floor(s.t / 90))];
+        return row('θ', s.t + '° = ' + r2(s.t / 180) + 'π rad') + row('cos θ', ex(90 - ref, c), C.a) + row('sin θ', ex(ref, n), C.c) + row('tan θ', Math.abs(c) < 1e-9 ? 'غير معرف' : r2(n / c), C.e) + row('الزاوية المرجعية', ref + '°', C.d); } });
+    add({ id: 'wave', cat: 'حساب المثلثات', name: 'منحنيات الدوال المثلثية', ic: '∿', view: { x: 0, y: 0, w: 14, h: 9 },
+      choose: ['f', [['sin', 'sin'], ['cos', 'cos'], ['tan', 'tan']], 'sin'], sliders: [['a', 'a  السعة', -4, 4, .5, 2], ['b', 'b  التردد', .5, 4, .5, 1], ['h', 'h  إزاحة الطور', -3.14159, 3.14159, .7853975, 0], ['k', 'k  الإزاحة الرأسية', -3, 3, .5, 0]], anim: 'h',
+      about: ltr('y = a·sin b(x − h) + k') + ' : السعة ' + ltr('|a|') + '، وطول الدورة ' + ltr('2π/|b|') + ' (وللظل ' + ltr('π/|b|') + ')، وخط الوسط ' + ltr('y = k') + '.',
+      ask: ['كيف تتغير طول الدورة إذا تضاعفت b؟', 'ما إزاحة الطور التي تجعل sin ينطبق على cos؟'],
+      draw(g, s) { const f = Math[s.f]; g.axes(true); g.x.setLineDash([6, 5]); g.fn(f, '#94a3b8', 1.6); g.x.setLineDash([]); g.seg({ x: g.left, y: s.k }, { x: g.right, y: s.k }, C.d, 1.3, true); g.fn((t) => s.a * f(s.b * (t - s.h)) + s.k, C.a);
+        const T = (s.f === 'tan' ? PI : TAU) / s.b; return row('السعة', s.f === 'tan' ? 'غير معرفة' : r2(Math.abs(s.a))) + row('طول الدورة', r2(T / PI) + 'π', C.a) + row('إزاحة الطور', r2(s.h / PI) + 'π') + row('خط الوسط', 'y = ' + r2(s.k), C.d); } });
+    add({ id: 'sines', cat: 'حساب المثلثات', name: 'قانون الجيوب وجيوب التمام', ic: '△', view: { x: 0, y: 0, w: 16, h: 12 }, state: { P: [{ x: -5, y: -3 }, { x: 5, y: -2 }, { x: 0, y: 4 }] }, points: (s) => s.P,
+      about: ltr('a / sin A = b / sin B = c / sin C') + ' ، و ' + ltr('c² = a² + b² − 2ab·cos C') + '. اسحب رؤوس المثلث.',
+      ask: ['اجعل الزاوية C قائمة: ماذا يصبح قانون جيوب التمام؟'],
+      draw(g, s) { const [P, Q, R] = s.P, a = dist(Q, R), b = dist(P, R), c = dist(P, Q), A1 = angleAt(P, Q, R), B = angleAt(Q, P, R), Cc = 180 - A1 - B;
+        g.poly(s.P, C.a, C.fa); g.angle(P, Q, R, C.b, 24, 'A'); g.angle(Q, P, R, C.c, 24, 'B'); g.angle(R, P, Q, C.e, 24, 'C'); g.text('a = ' + r2(a), mid(Q, R), C.ink); g.text('b = ' + r2(b), mid(P, R), C.ink); g.text('c = ' + r2(c), mid(P, Q), C.ink); s.P.forEach(p => g.dot(p, C.ink, 7));
+        const k = (l, an) => an < .5 ? '—' : r2(l / Math.sin(an * D));
+        return row('A', r2(A1) + '°', C.b) + row('B', r2(B) + '°', C.c) + row('C', r2(Cc) + '°', C.e) + row('a / sin A', k(a, A1)) + row('b / sin B', k(b, B)) + row('c / sin C', k(c, Cc)) + row('c²', r2(c * c)) + row('a²+b²−2ab cos C', r2(a * a + b * b - 2 * a * b * Math.cos(Cc * D))); } });
+    // ===== القطوع المخروطية =====
+    add({ id: 'conic', cat: 'القطوع المخروطية', name: 'معادلات القطوع وبؤرها', ic: '⬭', view: { x: 0, y: 0, w: 18, h: 14 },
+      choose: ['f', [['cir', 'دائرة'], ['ell', 'قطع ناقص'], ['par', 'قطع مكافئ'], ['hyp', 'قطع زائد']], 'ell'], sliders: [['a', 'a  (أو r أو p)', .5, 6, .5, 5], ['b', 'b', .5, 6, .5, 3], ['h', 'h', -4, 4, 1, 0], ['k', 'k', -4, 4, 1, 0], ['t', 'حرّك النقطة P', 0, 6.28, .05, 1]], anim: 't',
+      about: 'لكل قطع خاصية هندسية: الدائرة بعدها ثابت عن المركز، والناقص مجموع البعدين عن البؤرتين ثابت، والزائد الفرق المطلق ثابت، والمكافئ بعده عن البؤرة يساوي بعده عن الدليل.',
+      ask: ['حرّك P وراقب المجموع أو الفرق: هل يتغير؟', 'ماذا يحدث للقطع الناقص حين تقترب a من b؟'],
+      draw(g, s) { g.axes(); const { a, b, h, k, t } = s, O = { x: h, y: k }; let P, html = ''; const pts = (fx) => Array.from({ length: 241 }, (_, i) => fx(i));
+        const F = (p, n) => { g.dot(p, C.b); g.text(n, p, C.b, 0, 16); };
+        if (s.f === 'cir') { g.circle(O, a, C.a); P = { x: h + a * Math.cos(t), y: k + a * Math.sin(t) }; g.seg(O, P, C.c, 2); F(O, 'C'); html = row('المعادلة', '(x' + sg(-h) + ')² + (y' + sg(-k) + ')² = ' + r2(a * a), C.a) + row('بعد P عن المركز', r2(dist(O, P)), C.c); }
+        else if (s.f === 'par') { const p = a / 2; g.poly(pts(i => { const y = -12 + i / 10; return { x: h + y * y / (4 * p), y: k + y }; }), C.a, null, 2.5, false); const Fp = { x: h + p, y: k }; g.seg({ x: h - p, y: g.bottom }, { x: h - p, y: g.top }, C.e, 2, true); const yy = 5 * Math.sin(t); P = { x: h + yy * yy / (4 * p), y: k + yy }; g.seg(P, Fp, C.c); g.seg(P, { x: h - p, y: P.y }, C.d); F(Fp, 'F'); g.text('الدليل', { x: h - p, y: g.top }, C.e, 0, 16); html = row('المعادلة', '(y' + sg(-k) + ')² = ' + r2(4 * p) + '(x' + sg(-h) + ')', C.a) + row('p', r2(p)) + row('PF', r2(dist(P, Fp)), C.c) + row('بعد P عن الدليل', r2(P.x - h + p), C.d) + row('الاختلاف المركزي e', '1'); }
+        else if (s.f === 'ell') { const major = Math.max(a, b), c = Math.sqrt(Math.abs(a * a - b * b)), f1 = a >= b ? { x: h - c, y: k } : { x: h, y: k - c }, f2 = a >= b ? { x: h + c, y: k } : { x: h, y: k + c }; g.poly(pts(i => ({ x: h + a * Math.cos(i / 240 * TAU), y: k + b * Math.sin(i / 240 * TAU) })), C.a); P = { x: h + a * Math.cos(t), y: k + b * Math.sin(t) }; g.seg(P, f1, C.c); g.seg(P, f2, C.d); F(f1, 'F₁'); F(f2, 'F₂'); html = row('المعادلة', '(x' + sg(-h) + ')²/' + r2(a * a) + ' + (y' + sg(-k) + ')²/' + r2(b * b) + ' = 1', C.a) + row('c', r2(c)) + row('PF₁ + PF₂', r2(dist(P, f1) + dist(P, f2)), C.c) + row('طول المحور الأكبر', r2(2 * major)) + row('e = c / الأكبر', r2(c / major)); }
+        else { const c = Math.hypot(a, b), f1 = { x: h - c, y: k }, f2 = { x: h + c, y: k }; [1, -1].forEach(z => g.poly(pts(i => { const q = -3 + i / 40; return { x: h + z * a * Math.cosh(q), y: k + b * Math.sinh(q) }; }), C.a, null, 2.5, false)); [1, -1].forEach(z => g.line(O, { x: h + a, y: k + z * b }, '#94a3b8', 1.3, true)); g.poly([{ x: h - a, y: k - b }, { x: h + a, y: k - b }, { x: h + a, y: k + b }, { x: h - a, y: k + b }], '#cbd5e1', null, 1); const q = 1.6 * Math.sin(t); P = { x: h + a * Math.cosh(q), y: k + b * Math.sinh(q) }; g.seg(P, f1, C.c); g.seg(P, f2, C.d); F(f1, 'F₁'); F(f2, 'F₂'); html = row('المعادلة', '(x' + sg(-h) + ')²/' + r2(a * a) + ' − (y' + sg(-k) + ')²/' + r2(b * b) + ' = 1', C.a) + row('c', r2(c)) + row('|PF₁ − PF₂|', r2(Math.abs(dist(P, f1) - dist(P, f2))), C.c) + row('خطا التقارب', 'y' + sg(-k) + ' = ±' + r2(b / a) + '(x' + sg(-h) + ')') + row('e = c/a', r2(c / a)); }
+        g.dot(P, C.ink, 6); g.text('P', P, C.ink, 12, -12); return html; } });
+    add({ id: 'cone', cat: 'القطوع المخروطية', name: 'قطع المخروط بمستوى', ic: '⌛', view: { x: 0, y: 0, w: 8.5, h: 7 }, spin: true, state: { yaw: .3, pitch: .25 },
+      sliders: [['t', 'ميل المستوى بالدرجات', 0, 90, 1, 30], ['d', 'ارتفاع المستوى', -2, 2, .1, 1]], anim: 't',
+      about: 'المخروط المزدوج هنا راسمه يميل 45° عن المحور. مستوى أفقي يعطي دائرة، وأقل من 45° قطعاً ناقصاً، وعند 45° (موازياً للراسم) مكافئاً، وأكثر من 45° زائداً يقطع المخروطين. اسحب الرسم لتدويره.',
+      ask: ['ماذا يحدث إذا مر المستوى برأس المخروط (الارتفاع 0)؟'],
+      draw(g, s) { const R = 2.6, n = 36, list = []; [1, -1].forEach(z => { const c = ring(R, z * R, n); c.forEach((p, i) => list.push({ p: [[0, 0, 0], p, c[(i + 1) % n]], c: 'rgba(3,105,161,.09)', s: 'rgba(3,105,161,.25)', w: .6 })); });
+        faces3(g, s, list); const T = s.t * D, m = Math.tan(Math.min(T, 89.9 * D)), e = R * 1.15;
+        const plane = s.t > 70 ? (() => { const cot = 1 / m; return [[-s.d * cot - R * cot, -e, -R], [-s.d * cot + R * cot, -e, R], [-s.d * cot + R * cot, e, R], [-s.d * cot - R * cot, e, -R]]; })() : [[-e, -e, s.d - m * e], [e, -e, s.d + m * e], [e, e, s.d + m * e], [-e, e, s.d - m * e]];
+        if (s.t <= 45 || s.t > 70) g.poly(plane.map(p => rot(p, s)), C.d, C.fd, 1); else g.poly([[-e, -e, s.d - e], [e, -e, s.d + e], [e, e, s.d + e], [-e, e, s.d - e]].map(p => [p[0] * Math.cos(T) * 1.4, p[1], s.d + p[0] * Math.sin(T) * 1.4]).map(p => rot(p, s)), C.d, C.fd, 1);
+        // نقاط التقاطع على كل راسم: z = d + x·tanθ
+        [1, -1].forEach(z => { let prev = null; for (let i = 0; i <= 720; i++) { const q = i / 720 * TAU, cx = Math.cos(q), den = z * Math.cos(T) - cx * Math.sin(T), r = Math.abs(den) < 1e-6 ? -1 : s.d * Math.cos(T) / den; if (r < 0 || r > R) { prev = null; continue; } const p = [r * cx, r * Math.sin(q), z * r]; if (prev) seg3(g, s, prev, p, C.b, 3.5); prev = p; } });
+        const kind = Math.abs(s.d) < .05 ? (s.t < 45 ? 'نقطة (قطع منحل)' : s.t === 45 ? 'مستقيم (قطع منحل)' : 'مستقيمان متقاطعان (منحل)') : s.t === 0 ? 'دائرة' : s.t < 45 ? 'قطع ناقص' : s.t === 45 ? 'قطع مكافئ' : 'قطع زائد';
+        return row('ميل المستوى', s.t + '°') + '<div style="font-size:20px;font-weight:800;color:' + C.b + ';text-align:center;margin:8px 0;">' + kind + '</div>'; } });
+    // ===== الهندسة المستوية =====
+    add({ id: 'centers', cat: 'الهندسة المستوية', name: 'المثلث: زواياه ومراكزه', ic: '▲', view: { x: 0, y: 0, w: 16, h: 12 }, state: { P: [{ x: -5, y: -3 }, { x: 5, y: -3 }, { x: 1, y: 4 }] }, points: (s) => s.P,
+      choose: ['f', [['ang', 'مجموع الزوايا'], ['med', 'القطع المتوسطة'], ['alt', 'الارتفاعات'], ['bis', 'منصفات الزوايا'], ['per', 'الأعمدة المنصفة'], ['ext', 'الزاوية الخارجة'], ['mids', 'القطعة المنصفة']], 'ang'],
+      about: 'اسحب رؤوس المثلث وتحقق أن العلاقة تبقى صحيحة مهما تغير شكله.', ask: ['متى يقع ملتقى الارتفاعات خارج المثلث؟', 'ماذا تلاحظ على المراكز في المثلث المتطابق الأضلاع؟'],
+      draw(g, s) { const P = s.P, [X1, Y1, Z] = P, ang = P.map((p, i) => angleAt(p, P[(i + 1) % 3], P[(i + 2) % 3])), N = ['A', 'B', 'C']; g.poly(P, C.a, C.fa, 2.5); let html = '';
+        const conc = (lines, col, name) => { lines.forEach(([p, q]) => g.seg(p, q, col, 1.8)); const [l1, l2] = lines, o = meet(l1[0], sub(l1[1], l1[0]), l2[0], sub(l2[1], l2[0])); if (o) { g.dot(o, col, 7); g.text(name, o, col, 0, -17); } return o; };
+        if (s.f === 'ang') { P.forEach((p, i) => g.angle(p, P[(i + 1) % 3], P[(i + 2) % 3], [C.b, C.c, C.e][i], 30, Math.round(ang[i] * 10) / 10 + '°')); html = ang.map((v, i) => row('زاوية ' + N[i], r2(v) + '°', [C.b, C.c, C.e][i])).join('') + row('المجموع', '180°'); }
+        if (s.f === 'med') { const o = conc(P.map((p, i) => [p, mid(P[(i + 1) % 3], P[(i + 2) % 3])]), C.c, 'مركز المثلث'); if (o) html = row('من الرأس إلى المركز', r2(dist(X1, o))) + row('من المركز إلى منتصف الضلع', r2(dist(o, mid(Y1, Z)))) + row('النسبة', r2(dist(X1, o) / dist(o, mid(Y1, Z))) + ' : 1', C.c); }
+        if (s.f === 'alt') { const foot = (p, q, t) => { const d = sub(t, q), k = ((p.x - q.x) * d.x + (p.y - q.y) * d.y) / (d.x * d.x + d.y * d.y || 1); return { x: q.x + d.x * k, y: q.y + d.y * k }; }; const L = P.map((p, i) => [p, foot(p, P[(i + 1) % 3], P[(i + 2) % 3])]); L.forEach(([, f], i) => g.seg(P[(i + 1) % 3], f, '#94a3b8', 1, true)); conc(L, C.d, 'ملتقى الارتفاعات'); html = row('نوع المثلث', Math.max(...ang) > 90.5 ? 'منفرج' : Math.max(...ang) > 89.5 ? 'قائم' : 'حاد'); }
+        if (s.f === 'bis') { const a = dist(Y1, Z), b = dist(X1, Z), c = dist(X1, Y1), I = { x: (a * X1.x + b * Y1.x + c * Z.x) / (a + b + c), y: (a * X1.y + b * Y1.y + c * Z.y) / (a + b + c) }; P.forEach(p => g.seg(p, I, C.e, 1.8)); const area = Math.abs((Y1.x - X1.x) * (Z.y - X1.y) - (Z.x - X1.x) * (Y1.y - X1.y)) / 2, r = 2 * area / (a + b + c); g.circle(I, r, C.e); g.dot(I, C.e, 7); g.text('مركز الدائرة الداخلية', I, C.e, 0, -17); html = row('بعد المركز عن كل ضلع', r2(r), C.e) + row('المساحة', r2(area)); }
+        if (s.f === 'per') { const L = P.map((p, i) => { const q = P[(i + 1) % 3], m = mid(p, q); return [m, { x: m.x - (q.y - p.y), y: m.y + (q.x - p.x) }]; }); L.forEach(([p, q]) => g.line(p, q, C.b, 1.3, true)); const o = meet(L[0][0], sub(L[0][1], L[0][0]), L[1][0], sub(L[1][1], L[1][0])); if (o) { g.circle(o, dist(o, X1), C.b); g.dot(o, C.b, 7); g.text('مركز الدائرة الخارجية', o, C.b, 0, -17); html = row('بعد المركز عن كل رأس', r2(dist(o, X1)), C.b); } }
+        if (s.f === 'ext') { const d = sub(Y1, X1), E = { x: Y1.x + d.x * .45, y: Y1.y + d.y * .45 }; g.seg(Y1, E, C.ink, 2); g.angle(Y1, E, Z, C.b, 34, r2(180 - ang[1]) + '°'); g.angle(X1, Y1, Z, C.c, 28, r2(ang[0]) + '°'); g.angle(Z, X1, Y1, C.e, 28, r2(ang[2]) + '°'); html = row('الزاوية الخارجة', r2(180 - ang[1]) + '°', C.b) + row('مجموع البعيدتين', r2(ang[0] + ang[2]) + '°', C.c); }
+        if (s.f === 'mids') { const M = mid(X1, Z), Nn = mid(Y1, Z); g.seg(M, Nn, C.b, 3); g.dot(M, C.b); g.dot(Nn, C.b); g.text('M', M, C.b, -14, 0); g.text('N', Nn, C.b, 14, 0); html = row('MN', r2(dist(M, Nn)), C.b) + row('AB', r2(dist(X1, Y1))) + row('AB ÷ MN', r2(dist(X1, Y1) / dist(M, Nn))) + '<div>MN ∥ AB</div>'; }
+        P.forEach((p, i) => { g.dot(p, C.ink, 7); g.text(N[i], p, C.ink, i === 0 ? -16 : i === 1 ? 16 : 0, i === 2 ? -18 : 14, 16); }); return html; } });
+    add({ id: 'pyth', cat: 'الهندسة المستوية', name: 'نظرية فيثاغورس وبرهانها', ic: 'c²', view: { x: 0, y: 0, w: 22, h: 19 },
+      choose: ['f', [['sq', 'المربعات على الأضلاع'], ['proof', 'البرهان بإعادة الترتيب']], 'sq'], sliders: [['a', 'الضلع a', 2, 6, .5, 4], ['b', 'الضلع b', 2, 6, .5, 3], ['t', 'حرّك المثلثات (البرهان)', 0, 1, .01, 0]], anim: 't',
+      about: 'في المثلث القائم: مربع الوتر يساوي مجموع مربعي الضلعين ' + ltr('c² = a² + b²') + '. في البرهان: المربع الكبير وأربعة المثلثات لا تتغير، فالمساحة الباقية ثابتة.',
+      ask: ['قبل التحريك كانت المساحة الفارغة c²، فماذا أصبحت بعده؟', 'هل تصح العلاقة في مثلث غير قائم؟'],
+      draw(g, s) { const { a, b } = s, c = Math.hypot(a, b), P = (x, y) => ({ x, y });
+        if (s.f === 'sq') { const o = P(-a / 2, -b / 2), A1 = P(o.x + a, o.y), B = P(o.x, o.y + b); g.poly([o, A1, P(A1.x, o.y - a), P(o.x, o.y - a)], C.a, C.fa); g.poly([o, B, P(o.x - b, B.y), P(o.x - b, o.y)], C.c, C.fc); g.poly([A1, B, P(B.x + b, B.y + a), P(A1.x + b, A1.y + a)], C.b, C.fb); g.poly([o, A1, B], C.ink, '#fff', 2.5);
+          g.text('a² = ' + r2(a * a), P(o.x + a / 2, o.y - a / 2), C.a, 0, 0, 17); g.text('b² = ' + r2(b * b), P(o.x - b / 2, o.y + b / 2), C.c, 0, 0, 17); g.text('c² = ' + r2(c * c), P((A1.x + B.x + b) / 2, (A1.y + B.y + a) / 2), C.b, 0, 0, 17); }
+        else { const n = a + b, o = -n / 2, Q = (x, y) => P(o + x, o + y); g.poly([Q(0, 0), Q(n, 0), Q(n, n), Q(0, n)], C.ink, s.t < .5 ? C.fb : '#fff', 2.5); if (s.t >= .5) { g.poly([Q(0, 0), Q(a, 0), Q(a, a), Q(0, a)], null, C.fa); g.poly([Q(a, a), Q(n, a), Q(n, n), Q(a, n)], null, C.fc); }
+          const from = [[[0, 0], [a, 0], [0, b]], [[n, 0], [n, a], [a, 0]], [[n, n], [b, n], [n, a]], [[0, n], [0, b], [b, n]]];
+          const to = [[[a, 0], [n, 0], [a, a]], [[n, 0], [n, a], [a, a]], [[0, a], [a, a], [0, n]], [[a, a], [a, n], [0, n]]];
+          const sm = s.t * s.t * (3 - 2 * s.t); from.forEach((tri, i) => g.poly(tri.map((p, j) => Q(p[0] + (to[i][j][0] - p[0]) * sm, p[1] + (to[i][j][1] - p[1]) * sm)), C.d, 'rgba(245,158,11,.75)', 2));
+          if (s.t < .04) g.text('c²', P(0, 0), C.b, 0, 0, 26); if (s.t > .96) { g.text('a²', Q(a / 2, a / 2), C.a, 0, 0, 24); g.text('b²', Q(a + b / 2, a + b / 2), C.c, 0, 0, 24); } }
+        return row('a', r2(a), C.a) + row('b', r2(b), C.c) + row('c', r2(c), C.b) + row('a² + b²', r2(a * a + b * b)) + row('c²', r2(c * c), C.b); } });
+    add({ id: 'para', cat: 'الهندسة المستوية', name: 'التوازي والقاطع', ic: '∥', view: { x: 0, y: 0, w: 16, h: 11 }, state: { P: [{ x: -1.5, y: 2 }, { x: 1.5, y: -2 }] }, points: (s) => [{ x: s.P[0].x, y: 2, set(p) { s.P[0].x = p.x; } }, { x: s.P[1].x, y: -2, set(p) { s.P[1].x = p.x; } }],
+      choose: ['f', [['cor', 'الزاويتان المتناظرتان'], ['alt', 'المتبادلتان داخلياً'], ['ext', 'المتبادلتان خارجياً'], ['con', 'المتحالفتان'], ['ver', 'المتقابلتان بالرأس']], 'cor'],
+      about: 'إذا قطع مستقيمٌ مستقيمين متوازيين: المتناظرتان متطابقتان (مسلمة)، والمتبادلتان متطابقتان، والمتحالفتان متكاملتان. اسحب نقطتي التقاطع.',
+      ask: ['متى تكون جميع الزوايا الثماني متطابقة؟'],
+      draw(g, s) { const [P, Q] = s.P, y = (v) => ({ x: v, y: 0 }); g.line({ x: 0, y: 2 }, { x: 1, y: 2 }, C.a, 2.5); g.line({ x: 0, y: -2 }, { x: 1, y: -2 }, C.a, 2.5); g.line(P, Q, C.ink, 2.5);
+        const up = { x: 2 * P.x - Q.x, y: 2 * P.y - Q.y }, dn = { x: 2 * Q.x - P.x, y: 2 * Q.y - P.y }, R = (p) => ({ x: p.x + 3, y: p.y }), L = (p) => ({ x: p.x - 3, y: p.y }); const t = angleAt(P, R(P), up), su = 180 - t;
+        const M = { cor: [[P, R(P), up], [Q, R(Q), P]], alt: [[P, L(P), Q], [Q, R(Q), P]], ext: [[P, L(P), up], [Q, R(Q), dn]], con: [[P, R(P), Q], [Q, R(Q), P]], ver: [[P, R(P), up], [P, L(P), Q]] }[s.f];
+        const vals = M.map(([o, a, b], i) => { const v = angleAt(o, a, b); g.angle(o, a, b, i ? C.c : C.b, 32, r2(v) + '°'); return v; }); g.dot(P, C.ink, 7); g.dot(Q, C.ink, 7);
+        return row('الزاوية الأولى', r2(vals[0]) + '°', C.b) + row('الزاوية الثانية', r2(vals[1]) + '°', C.c) + (s.f === 'con' ? row('مجموعهما', r2(vals[0] + vals[1]) + '°') : '<div style="font-weight:800;">الزاويتان متطابقتان</div>'); } });
+    add({ id: 'circle', cat: 'الهندسة المستوية', name: 'نظريات الدائرة', ic: '◯', view: { x: 0, y: 0, w: 15, h: 13 }, state: { q: [210, 330, 90, 20] }, points: (s) => s.q.slice(0, s.f === 'quad' ? 4 : s.f === 'cen' ? 3 : s.f === 'semi' ? 1 : s.f === 'tan' ? 1 : 4).map((v, i) => ({ x: 5 * Math.cos(v * D), y: 5 * Math.sin(v * D), set(p) { s.q[i] = (Math.atan2(p.y, p.x) / D + 360) % 360; } })),
+      choose: ['f', [['cen', 'المركزية والمحيطية'], ['semi', 'المحيطية على القطر'], ['quad', 'الرباعي الدائري'], ['tan', 'المماس ونصف القطر'], ['chord', 'تقاطع وترين']], 'cen'],
+      about: 'اسحب النقاط على الدائرة وتأكد من ثبات العلاقة.', ask: ['انقل رأس الزاوية المحيطية على القوس نفسه: هل يتغير قياسها؟'],
+      draw(g, s) { const O = { x: 0, y: 0 }, at = (d) => ({ x: 5 * Math.cos(d * D), y: 5 * Math.sin(d * D) }), [p, q, r, w] = s.q.map(at); g.circle(O, 5, C.ink); g.dot(O, C.ink, 4); g.text('O', O, C.ink, 0, 15); let html = '', show = [];
+        if (s.f === 'cen') { const arcHasR = (((s.q[2] - s.q[0]) % 360) + 360) % 360 < (((s.q[1] - s.q[0]) % 360) + 360) % 360; let cen = angleAt(O, p, q); const insc = angleAt(r, p, q); if (Math.abs(cen - 2 * insc) > 1) cen = 360 - cen; g.seg(O, p, C.b); g.seg(O, q, C.b); g.seg(r, p, C.c); g.seg(r, q, C.c); g.angle(O, p, q, C.b, 26); g.angle(r, p, q, C.c, 30, r2(insc) + '°'); show = [p, q, r]; html = row('المركزية على القوس نفسه', r2(cen) + '°', C.b) + row('المحيطية', r2(insc) + '°', C.c) + row('المركزية ÷ المحيطية', r2(cen / insc)); }
+        if (s.f === 'semi') { const A1 = at(180), B = at(0); g.seg(A1, B, C.ink, 2); g.seg(p, A1, C.c); g.seg(p, B, C.c); g.angle(p, A1, B, C.b, 26, r2(angleAt(p, A1, B)) + '°'); show = [p]; g.dot(A1); g.dot(B); html = row('الزاوية المقابلة للقطر', r2(angleAt(p, A1, B)) + '°', C.b); }
+        if (s.f === 'quad') { const Q = s.q.slice().sort((m, n) => m - n).map(at); g.poly(Q, C.a, C.fa); const v = Q.map((t, i) => angleAt(t, Q[(i + 1) % 4], Q[(i + 3) % 4])); Q.forEach((t, i) => g.angle(t, Q[(i + 1) % 4], Q[(i + 3) % 4], i % 2 ? C.c : C.b, 24, r2(v[i]) + '°')); show = Q; html = row('مجموع المتقابلتين الأولى والثالثة', r2(v[0] + v[2]) + '°', C.b) + row('الثانية والرابعة', r2(v[1] + v[3]) + '°', C.c); }
+        if (s.f === 'tan') { const T = { x: p.x - p.y, y: p.y + p.x }; g.line(p, T, C.b, 2.5); g.seg(O, p, C.c, 2.5); g.angle(p, O, T, C.d, 22, '90°'); show = [p]; html = row('الزاوية بين المماس ونصف القطر', '90°', C.d) + row('نصف القطر', '5'); }
+        if (s.f === 'chord') { g.seg(p, r, C.a, 2.5); g.seg(q, w, C.c, 2.5); const m = meet(p, sub(r, p), q, sub(w, q)); if (m && Math.hypot(m.x, m.y) < 5) { g.dot(m, C.b, 7); g.text('E', m, C.b, 12, -12); html = row('AE × EC', r2(dist(p, m) * dist(m, r)), C.a) + row('BE × ED', r2(dist(q, m) * dist(m, w)), C.c); } else html = '<div>حرّك النقاط حتى يتقاطع الوتران داخل الدائرة</div>'; ['A', 'B', 'C', 'D'].forEach((n, i) => g.text(n, [p, q, r, w][i], C.ink, 0, -18)); show = [p, q, r, w]; }
+        show.forEach(t => g.dot(t, C.ink, 7)); return html; } });
+    add({ id: 'ineq', cat: 'الهندسة المستوية', name: 'متباينة المثلث', ic: '⊿', view: { x: 0, y: 1.5, w: 26, h: 16 },
+      sliders: [['a', 'القطعة الأولى', 1, 12, .5, 5], ['b', 'القطعة الثانية', 1, 12, .5, 4], ['c', 'القاعدة', 1, 12, .5, 11]],
+      about: 'لا يتكون المثلث إلا إذا كان مجموع طولي أي ضلعين أكبر من طول الضلع الثالث.', ask: ['أعطِ ثلاثة أطوال لا تكوّن مثلثاً.', 'إذا كان ضلعان 5 و4 فما مدى أطوال الثالث؟'],
+      draw(g, s) { const { a, b, c } = s, L = { x: -c / 2, y: 0 }, R = { x: c / 2, y: 0 }, ok = a + b > c && a + c > b && b + c > a; g.circle(L, a, '#bae6fd'); g.circle(R, b, '#bbf7d0'); g.seg(L, R, C.ink, 4);
+        if (ok) { const x = (a * a - b * b + c * c) / (2 * c), T = { x: L.x + x, y: Math.sqrt(Math.max(0, a * a - x * x)) }; g.poly([L, R, T], C.ink, C.fd, 2); g.seg(L, T, C.a, 4); g.seg(R, T, C.c, 4); g.dot(T, C.b, 7); }
+        else { const k = Math.min(a, c); g.seg(L, { x: L.x + a * .97, y: a * .24 }, C.a, 4); g.seg(R, { x: R.x - b * .97, y: b * .24 }, C.c, 4); }
+        return '<div style="font-size:19px;font-weight:800;text-align:center;color:' + (ok ? C.c : C.b) + '">' + (ok ? 'يتكون مثلث' : 'لا يتكون مثلث') + '</div>' + row('الممكن للقاعدة', r2(Math.abs(a - b)) + ' < c < ' + r2(a + b)); } });
+    add({ id: 'trans', cat: 'الهندسة المستوية', name: 'التحويلات الهندسية', ic: '⇄', view: { x: 0, y: 0, w: 18, h: 16 }, state: { P: [{ x: 2, y: 1 }, { x: 5, y: 1 }, { x: 4, y: 4 }] }, points: (s) => s.P,
+      choose: ['f', [['tr', 'انسحاب'], ['rx', 'انعكاس في محور x'], ['ry', 'انعكاس في محور y'], ['rl', 'انعكاس في y = x'], ['rot', 'دوران'], ['dil', 'تمدد']], 'tr'], sliders: [['a', 'انسحاب أفقي', -8, 8, 1, -6], ['b', 'انسحاب رأسي', -8, 8, 1, -4], ['t', 'زاوية الدوران', 0, 360, 15, 90], ['k', 'معامل التمدد', -2, 2, .5, 1.5]], anim: 't',
+      about: 'الانسحاب والانعكاس والدوران تحافظ على الأطوال والزوايا، أما التمدد فيحافظ على الزوايا ويضرب الأطوال في ' + ltr('|k|') + '.', ask: ['ما صورة النقطة (x , y) بعد دوران 90° حول الأصل؟'],
+      draw(g, s) { g.axes(); const c = Math.cos(s.t * D), n = Math.sin(s.t * D), M = { tr: [(p) => ({ x: p.x + s.a, y: p.y + s.b }), '(x' + sg(s.a) + ' , y' + sg(s.b) + ')'], rx: [(p) => ({ x: p.x, y: -p.y }), '(x , −y)'], ry: [(p) => ({ x: -p.x, y: p.y }), '(−x , y)'], rl: [(p) => ({ x: p.y, y: p.x }), '(y , x)'], rot: [(p) => ({ x: p.x * c - p.y * n, y: p.x * n + p.y * c }), 'R(' + s.t + '°)'], dil: [(p) => ({ x: p.x * s.k, y: p.y * s.k }), '(' + r2(s.k) + 'x , ' + r2(s.k) + 'y)'] }[s.f];
+        const Q = s.P.map(M[0]); if (s.f === 'rl') g.line({ x: 0, y: 0 }, { x: 1, y: 1 }, C.e, 1.5, true); g.poly(s.P, C.a, C.fa); g.poly(Q, C.b, C.fb); s.P.forEach((p, i) => { g.seg(p, Q[i], '#94a3b8', 1, true); g.dot(p, C.a, 6); g.dot(Q[i], C.b); g.text('ABC'[i], p, C.a, 0, -15); g.text('ABC'[i] + '′', Q[i], C.b, 0, -15); });
+        return row('القاعدة', '(x , y) → ' + M[1], C.b) + s.P.map((p, i) => row(ltr('ABC'[i] + ' → ' + 'ABC'[i] + '′'), '(' + r2(p.x) + ',' + r2(p.y) + ') → (' + r2(Q[i].x) + ',' + r2(Q[i].y) + ')')).join(''); } });
+    // ===== الفراغية =====
+    add({ id: 'solid', cat: 'الهندسة الفراغية وثلاثية الأبعاد', name: 'المجسمات وحجومها', ic: '⬢', view: { x: 0, y: 0, w: 10, h: 9 }, spin: true, state: { yaw: .6, pitch: .45 },
+      choose: ['f', [['box', 'متوازي مستطيلات'], ['prism', 'منشور ثلاثي'], ['pyr', 'هرم رباعي'], ['cyl', 'أسطوانة'], ['cone', 'مخروط'], ['sph', 'كرة']], 'box'], sliders: [['a', 'الطول / نصف القطر', 1, 4, .5, 2], ['b', 'العرض', 1, 4, .5, 3], ['h', 'الارتفاع', 1, 5, .5, 3]],
+      about: 'اسحب المجسم لتدويره، وغيّر أبعاده وراقب الحجم ومساحة السطح.', ask: ['كم مرة يتسع حجم المخروط في أسطوانة لها القاعدة والارتفاع أنفسهما؟', 'ماذا يحدث للحجم إذا تضاعفت كل الأبعاد؟'],
+      draw(g, s) { const { a, b, h } = s, z = h / 2, list = [], col = 'rgba(3,105,161,.16)', F = (p) => list.push({ p, c: col }); let html;
+        const loft = (base, top) => { base.forEach((p, i) => { const j = (i + 1) % base.length; top.length === 1 ? F([p, base[j], top[0]]) : F([p, base[j], top[j], top[i]]); }); F(base); if (top.length > 1) F(top); };
+        const sq = (zz) => [[-a / 2, -b / 2, zz], [a / 2, -b / 2, zz], [a / 2, b / 2, zz], [-a / 2, b / 2, zz]];
+        const euler = (V, E, Fc) => row('الرؤوس − الأحرف + الأوجه', V + ' − ' + E + ' + ' + Fc + ' = ' + (V - E + Fc), C.e);
+        if (s.f === 'box') { loft(sq(-z), sq(z)); html = row('الحجم = l·w·h', r2(a * b * h), C.b) + row('مساحة السطح', r2(2 * (a * b + a * h + b * h)), C.c) + row('القطر الفراغي', r2(Math.hypot(a, b, h))) + euler(8, 12, 6); seg3(g, s, [-a / 2, -b / 2, -z], [a / 2, b / 2, z], C.b, 1.5, true); }
+        if (s.f === 'prism') { const t = (y) => [[-a / 2, y, -z], [a / 2, y, -z], [0, y, z]]; loft(t(-b / 2), t(b / 2)); const side = Math.hypot(a / 2, h); html = row('الحجم = مساحة القاعدة × الطول', r2(a * h / 2 * b), C.b) + row('مساحة السطح', r2(a * h + b * (a + 2 * side)), C.c) + euler(6, 9, 5); }
+        if (s.f === 'pyr') { loft(sq(-z), [[0, 0, z]]); html = row('الحجم = ⅓ مساحة القاعدة × الارتفاع', r2(a * b * h / 3), C.b) + row('مساحة السطح', r2(a * b + a * Math.hypot(b / 2, h) + b * Math.hypot(a / 2, h)), C.c) + euler(5, 8, 5); }
+        if (s.f === 'cyl') { loft(ring(a, -z, 36), ring(a, z, 36)); html = row('الحجم = πr²h', r2(PI * a * a * h), C.b) + row('المساحة = 2πrh + 2πr²', r2(TAU * a * h + TAU * a * a), C.c); }
+        if (s.f === 'cone') { loft(ring(a, -z, 36), [[0, 0, z]]); html = row('الحجم = ⅓πr²h', r2(PI * a * a * h / 3), C.b) + row('الراسم l', r2(Math.hypot(a, h))) + row('المساحة = πrl + πr²', r2(PI * a * Math.hypot(a, h) + PI * a * a), C.c); }
+        if (s.f === 'sph') { for (let i = 0; i < 12; i++) for (let j = 0; j < 24; j++) { const P = (m, n) => { const f = -PI / 2 + PI * m / 12, q = TAU * n / 24; return [a * Math.cos(f) * Math.cos(q), a * Math.cos(f) * Math.sin(q), a * Math.sin(f)]; }; list.push({ p: [P(i, j), P(i, j + 1), P(i + 1, j + 1), P(i + 1, j)], c: 'rgba(3,105,161,.1)', s: 'rgba(3,105,161,.3)', w: .7 }); } html = row('الحجم = ⁴⁄₃πr³', r2(4 / 3 * PI * a ** 3), C.b) + row('المساحة = 4πr²', r2(4 * PI * a * a), C.c); }
+        faces3(g, s, list); return html; } });
+    add({ id: 'space', cat: 'الهندسة الفراغية وثلاثية الأبعاد', name: 'المتجهات في الفراغ', ic: '↗', view: { x: 0, y: .5, w: 14, h: 12 }, spin: true, state: { yaw: -2.3, pitch: .4 },
+      sliders: [['a', 'u : x', -4, 4, 1, 4], ['b', 'u : y', -4, 4, 1, 1], ['c', 'u : z', -4, 4, 1, 2], ['d', 'v : x', -4, 4, 1, 1], ['e', 'v : y', -4, 4, 1, 4], ['f', 'v : z', -4, 4, 1, 1]], toggles: [['x', 'الضرب الاتجاهي', false]],
+      about: 'الضرب القياسي ' + ltr('u·v = |u||v| cos θ') + '، والضرب الاتجاهي متجه عمودي على u و v. اسحب لتدوير المحاور.', ask: ['متى يكون الضرب القياسي صفراً؟'],
+      draw(g, s) { const u = [s.a, s.b, s.c], v = [s.d, s.e, s.f], w = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], len = (p) => Math.hypot(...p), dot = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+        for (let i = -4; i <= 4; i++) { seg3(g, s, [i, -4, 0], [i, 4, 0], C.grid, 1); seg3(g, s, [-4, i, 0], [4, i, 0], C.grid, 1); } axes3(g, s, 5);
+        g.poly([[0, 0, 0], u, u.map((t, i) => t + v[i]), v].map(p => rot(p, s)), null, C.fd);
+        const arrow = (p, col, n) => { seg3(g, s, [0, 0, 0], p, col, 3.5); g.dot(rot(p, s), col, 6); g.text(n, rot(p, s), col, 0, -16); seg3(g, s, p, [p[0], p[1], 0], col, 1, true); };
+        arrow(u, C.a, 'u'); arrow(v, C.c, 'v'); if (s.x) { const k = Math.min(1, 6 / (len(w) || 1)); arrow(w.map(t => t * k), C.b, 'u×v'); }
+        const th = Math.acos(Math.max(-1, Math.min(1, dot / (len(u) * len(v) || 1)))) / D;
+        return row('u', '⟨' + u.join(', ') + '⟩', C.a) + row('v', '⟨' + v.join(', ') + '⟩', C.c) + row('|u| , |v|', r2(len(u)) + ' , ' + r2(len(v))) + row('u · v', r2(dot), C.e) + row('θ', r2(th) + '°', C.d) + row('u × v', '⟨' + w.join(', ') + '⟩', C.b) + row('مساحة متوازي الأضلاع', r2(len(w))) + row('بعد رأسي المتجهين', r2(len(u.map((t, i) => t - v[i])))); } });
+    add({ id: 'post', cat: 'الهندسة الفراغية وثلاثية الأبعاد', name: 'المسلمات في الفراغ', ic: '▱', view: { x: 0, y: 0, w: 11, h: 9 }, spin: true, state: { yaw: .5, pitch: .5 },
+      choose: ['f', [['pts', 'ثلاث نقاط تعيّن مستوى'], ['two', 'تقاطع مستويين'], ['lp', 'مستقيم يقع في مستوى'], ['perp', 'مستقيم عمودي على مستوى'], ['skew', 'المستقيمان المتخالفان']], 'pts'], sliders: [['t', 'ميل المستوى / ارتفاع النقطة', -60, 60, 5, 25]],
+      about: 'اختر المسلمة ثم دوّر الرسم بالسحب لتراها من كل جهة.', ask: ['لماذا يثبت الكرسي ذو الأرجل الثلاث دائماً؟', 'هل يمكن لمستويين أن يشتركا في نقطة واحدة فقط؟'],
+      draw(g, s) { const t = s.t * D, E = 3, flat = (z, col, st) => g.poly([[-E, -E, z], [E, -E, z], [E, E, z], [-E, E, z]].map(p => rot(p, s)), st || C.a, col || C.fa, 1.5), pt = (p, n, col) => { g.dot(rot(p, s), col || C.ink, 6); g.text(n, rot(p, s), col || C.ink, 0, -15); };
+        const tilted = () => g.poly([[-E * Math.cos(t), -E, -E * Math.sin(t)], [E * Math.cos(t), -E, E * Math.sin(t)], [E * Math.cos(t), E, E * Math.sin(t)], [-E * Math.cos(t), E, -E * Math.sin(t)]].map(p => rot(p, s)), C.b, C.fb, 1.5);
+        if (s.f === 'pts') { const A1 = [-2, -1.5, 0], B = [2, -1, 0], Cc = [0, 2, Math.sin(t) * 2.5], n = (p, q, r) => { const k = 1.5, c = [(p[0] + q[0] + r[0]) / 3, (p[1] + q[1] + r[1]) / 3, (p[2] + q[2] + r[2]) / 3]; return [p, q, r].map(m => m.map((v, i) => c[i] + (v - c[i]) * k)); }; g.poly(n(A1, B, Cc).map(p => rot(p, s)), C.a, C.fa); pt(A1, 'A'); pt(B, 'B'); pt(Cc, 'C', C.b); return '<div>أي ثلاث نقاط <b>ليست على استقامة واحدة</b> يمر بها مستوى واحد فقط.</div>'; }
+        if (s.f === 'two') { flat(0); tilted(); seg3(g, s, [0, -E, 0], [0, E, 0], C.ink, 4); return '<div>إذا تقاطع مستويان فإن تقاطعهما <b>مستقيم</b>.</div>' + row('الزاوية بينهما', Math.abs(s.t) + '°'); }
+        if (s.f === 'lp') { flat(0); seg3(g, s, [-3.5, -2, 0], [3.5, 2, 0], C.b, 3.5); pt([-1.75, -1, 0], 'A'); pt([1.75, 1, 0], 'B'); return '<div>إذا وقعت نقطتان في مستوى، فإن المستقيم المار بهما يقع <b>كله</b> فيه.</div>'; }
+        if (s.f === 'perp') { flat(0); seg3(g, s, [0, 0, -2], [0, 0, 3], C.b, 3.5); [[2, 0, 0], [0, 2, 0], [-1.6, -1.6, 0]].forEach(p => { seg3(g, s, [0, 0, 0], p, C.c, 2.5); }); pt([0, 0, 0], 'P'); return '<div>المستقيم العمودي على مستوى يكون عمودياً على <b>كل</b> مستقيم فيه يمر بنقطة التقاطع.</div>'; }
+        flat(0); flat(2.2, C.fb, C.b); seg3(g, s, [-E, -1, 0], [E, -1, 0], C.a, 4); seg3(g, s, [-E * Math.sin(t), -E * Math.cos(t), 2.2], [E * Math.sin(t), E * Math.cos(t), 2.2], C.b, 4); return '<div><b>المتخالفان</b> لا يتقاطعان ولا يتوازيان، ولا يجمعهما مستوى واحد.</div>'; } });
+    // ===== الإحصاء والاحتمال =====
+    add({ id: 'prob', cat: 'الإحصاء والاحتمالات', name: 'الاحتمال التجريبي', ic: '⚄', view: { x: 0, y: 0, w: 14, h: 12 }, state: { n: null },
+      choose: ['f', [['coin', 'قطعة نقد'], ['die', 'مكعب أرقام'], ['two', 'مجموع مكعبين']], 'die'], actions: [['r10', '+10 رميات'], ['r100', '+100'], ['r1000', '+1000'], ['clr', 'من جديد']],
+      act(k, s) { const L = { coin: 2, die: 6, two: 11 }[s.f]; if (!s.n || s.n.length !== L || k === 'clr') s.n = Array(L).fill(0); const N = { r10: 10, r100: 100, r1000: 1000 }[k] || 0, d = () => Math.floor(Math.random() * 6); for (let i = 0; i < N; i++) s.n[s.f === 'coin' ? d() % 2 : s.f === 'die' ? d() : d() + d()]++; },
+      about: 'الأعمدة تمثل التكرار النسبي التجريبي، والعلامات الحمراء الاحتمال النظري. كلما كثرت الرميات اقترب التجريبي من النظري.', ask: ['لماذا يظهر المجموع 7 أكثر من المجموع 2؟'],
+      draw(g, s) { const L = { coin: 2, die: 6, two: 11 }[s.f]; if (!s.n || s.n.length !== L) s.n = Array(L).fill(0); const T = s.n.reduce((a, b) => a + b, 0), th = (i) => s.f === 'two' ? (6 - Math.abs(i - 5)) / 36 : 1 / L, max = Math.max(...s.n.map((v, i) => Math.max(T ? v / T : 0, th(i)))) * 1.2, w = 12 / L;
+        s.n.forEach((v, i) => { const x0 = -6 + i * w, p = T ? v / T : 0, h = p / max * 9, y = th(i) / max * 9 - 4.5; g.poly([{ x: x0 + w * .12, y: -4.5 }, { x: x0 + w * .88, y: -4.5 }, { x: x0 + w * .88, y: -4.5 + h }, { x: x0 + w * .12, y: -4.5 + h }], C.a, C.fa); g.seg({ x: x0 + w * .05, y }, { x: x0 + w * .95, y }, C.b, 3); g.text(s.f === 'coin' ? ['شعار', 'كتابة'][i] : String(i + (s.f === 'die' ? 1 : 2)), { x: x0 + w / 2, y: -4.5 }, C.ink, 0, 16); if (T) g.text(r2(p), { x: x0 + w / 2, y: -4.5 + h }, C.a, 0, -11, 12); });
+        return row('عدد الرميات', String(T), C.a) + (T ? row('أكبر فرق عن النظري', Math.max(...s.n.map((v, i) => Math.abs(v / T - th(i)))).toFixed(3), C.b) : '<div>اضغط «+10 رميات» للبدء.</div>'); } });
+    add({ id: 'normal', cat: 'الإحصاء والاحتمالات', name: 'التوزيع الطبيعي', ic: '⩍', view: { x: 0, y: 2.2, w: 17, h: 8 },
+      sliders: [['m', 'المتوسط μ', -3, 3, .5, 0], ['s', 'الانحراف المعياري σ', .6, 2.5, .1, 1.2], ['a', 'من (بوحدات σ)', -3, 3, .5, -1], ['b', 'إلى (بوحدات σ)', -3, 3, .5, 1]],
+      about: 'المساحة تحت المنحنى تساوي 1، ونحو 68% منها ضمن انحراف واحد عن المتوسط، و95% ضمن انحرافين، و99.7% ضمن ثلاثة.', ask: ['ماذا يحدث لشكل المنحنى عندما تزيد σ؟'],
+      draw(g, s) { const f = (t) => 12 * Math.exp(-(((t - s.m) / s.s) ** 2) / 2) / (s.s * Math.sqrt(TAU)), lo = Math.min(s.a, s.b), hi = Math.max(s.a, s.b); g.seg({ x: g.left, y: 0 }, { x: g.right, y: 0 }, C.axis, 1.5);
+        const x0 = s.m + lo * s.s, x1 = s.m + hi * s.s, pts = [{ x: x0, y: 0 }]; for (let i = 0; i <= 120; i++) { const t = x0 + (x1 - x0) * i / 120; pts.push({ x: t, y: f(t) }); } pts.push({ x: x1, y: 0 }); g.poly(pts, null, C.fa); g.fn(f, C.a);
+        for (let k = -3; k <= 3; k++) { const t = s.m + k * s.s; g.seg({ x: t, y: 0 }, { x: t, y: f(t) }, '#94a3b8', 1, true); g.text(k ? (k > 0 ? '+' : '−') + Math.abs(k) + 'σ' : 'μ', { x: t, y: 0 }, C.axis, 0, 15, 12); }
+        let area = 0; const N = 600; for (let i = 0; i < N; i++) { const z = lo + (hi - lo) * (i + .5) / N; area += Math.exp(-z * z / 2) / Math.sqrt(TAU) * (hi - lo) / N; }
+        return row('الفترة', r2(x0) + ' … ' + r2(x1)) + row('النسبة المظللة', (area * 100).toFixed(1) + '%', C.a); } });
+
+    const bt = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:8px;padding:6px 11px;font-family:inherit;font-weight:700;font-size:12.5px;cursor:pointer;';
+    return function (root, panel, snap) {
+      const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;min-height:0;background:#f8fafc;';
+      if (!panel(root, 'math', 'معمل الرياضيات', box, { w: 1180, h: 760 })) return;
+      let timer = 0, ro = null;
+      const stop = () => { if (timer) cancelAnimationFrame(timer); timer = 0; };
+      const home = () => {
+        stop(); if (ro) ro.disconnect();
+        const cats = [...new Set(A.map(a => a.cat))];
+        box.innerHTML = '<div style="flex:1;overflow:auto;padding:12px 16px;">' + cats.map(c => '<div style="font-weight:800;color:#0b5563;font-size:15px;margin:10px 0 6px;">' + c + '</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;">' + A.filter(a => a.cat === c).map(a => '<button type="button" data-go="' + a.id + '" style="' + bt + 'display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 8px;border-radius:14px;"><span dir="ltr" style="width:56px;height:56px;border-radius:14px;background:linear-gradient(145deg,#0e7c6b,#0b4f5e);color:#fff;display:flex;align-items:center;justify-content:center;font:700 24px \'Cambria Math\',\'Times New Roman\',serif;">' + a.ic + '</span><span style="font-size:13px;line-height:1.5;">' + a.name + '</span></button>').join('') + '</div>').join('') + '</div>';
+      };
+      const open = (id) => {
+        const a = A.find(v => v.id === id), s = Object.assign({ yaw: .5, pitch: .4 }, JSON.parse(JSON.stringify(a.state || {})));
+        if (a.choose) s[a.choose[0]] = a.choose[2]; (a.sliders || []).forEach(q => { s[q[0]] = q[5]; }); (a.toggles || []).forEach(q => { s[q[0]] = q[2]; });
+        box.innerHTML = '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 10px;border-bottom:1px solid #e2e8f0;background:#fff;"><button type="button" data-home style="' + bt + '">→ كل المعامل</button><b style="color:#0b5563;font-size:15px;margin-inline-end:auto;">' + a.name + '</b>' +
+          (a.anim ? '<button type="button" data-play style="' + bt + '">▶ تحريك</button>' : '') + '<button type="button" data-reset style="' + bt + '">إعادة</button>' + (snap ? '<button type="button" data-snap style="' + bt + '">إدراج في السبورة</button>' : '') + '</div>' +
+          (a.choose ? '<div style="display:flex;gap:5px;flex-wrap:wrap;padding:6px 10px;background:#fff;">' + a.choose[1].map(o => '<button type="button" data-ch="' + o[0] + '" style="' + bt + '">' + o[1] + '</button>').join('') + '</div>' : '') +
+          '<div data-body2 style="flex:1;min-height:0;display:flex;flex-wrap:wrap;overflow:auto;"><div data-stage2 style="flex:3 1 340px;min-height:280px;position:relative;background:#fff;"><canvas style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;"></canvas></div>' +
+          '<div style="flex:1 1 250px;max-width:100%;min-height:0;max-height:100%;overflow:auto;padding:8px 12px;border-inline-start:1px solid #e2e8f0;font-size:13.5px;line-height:1.9;box-sizing:border-box;">' +
+          (a.sliders || []).map(q => '<label style="display:block;font-weight:700;font-size:12.5px;">' + q[1] + ' <b data-val="' + q[0] + '" dir="ltr" style="color:#0369a1;"></b><input type="range" dir="ltr" data-s="' + q[0] + '" min="' + q[2] + '" max="' + q[3] + '" step="' + q[4] + '" style="width:100%;"></label>').join('') +
+          (a.toggles || []).map(q => '<label style="display:block;font-weight:700;"><input type="checkbox" data-tg="' + q[0] + '"' + (q[2] ? ' checked' : '') + '> ' + q[1] + '</label>').join('') +
+          (a.actions ? '<div style="display:flex;gap:5px;flex-wrap:wrap;">' + a.actions.map(q => '<button type="button" data-act2="' + q[0] + '" style="' + bt + '">' + q[1] + '</button>').join('') + '</div>' : '') +
+          '<div data-out style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin:8px 0;"></div><div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:10px;padding:8px 10px;">' + a.about + '</div>' +
+          '<details style="margin-top:8px;"><summary style="cursor:pointer;font-weight:800;color:#b45309;">اسأل طلابك</summary><ul style="margin:6px 0;padding-inline-start:18px;">' + a.ask.map(t => '<li>' + t + '</li>').join('') + '</ul></details></div></div>';
+        const cv = box.querySelector('canvas'), stage = box.querySelector('[data-stage2]'), out = box.querySelector('[data-out]'), x = cv.getContext('2d'); let G = null;
+        const paint = () => {
+          const W = stage.clientWidth, H = stage.clientHeight, k = window.devicePixelRatio || 1; if (!W || !H) return;
+          if (cv.width !== Math.round(W * k) || cv.height !== Math.round(H * k)) { cv.width = Math.round(W * k); cv.height = Math.round(H * k); }
+          x.setTransform(k, 0, 0, k, 0, 0); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); G = pen(x, W, H, a.view); out.innerHTML = a.draw(G, s);
+          (a.sliders || []).forEach(q => { const i = box.querySelector('[data-s="' + q[0] + '"]'); if (document.activeElement !== i) i.value = s[q[0]]; box.querySelector('[data-val="' + q[0] + '"]').textContent = q[4] === .7853975 ? r2(s[q[0]] / PI) + 'π' : r2(s[q[0]]); });
+          box.querySelectorAll('[data-ch]').forEach(b => { const on = b.dataset.ch === s[a.choose[0]]; b.style.background = on ? '#0b5563' : '#fff'; b.style.color = on ? '#fff' : '#1f2937'; });
+        };
+        box.querySelectorAll('[data-s]').forEach(i => i.addEventListener('input', () => { s[i.dataset.s] = Number(i.value); paint(); }));
+        box.querySelectorAll('[data-tg]').forEach(i => i.addEventListener('change', (e) => { e.stopPropagation(); s[i.dataset.tg] = i.checked; paint(); }));
+        let drag = null, last = null;
+        const at = (e) => { const r = cv.getBoundingClientRect(), k = stage.clientWidth / r.width; return { px: (e.clientX - r.left) * k, py: (e.clientY - r.top) * k }; };
+        cv.addEventListener('pointerdown', (e) => { e.stopPropagation(); if (!G) return; const q = at(e); drag = null; if (a.points) { let best = 30; a.points(s).forEach((p, i) => { const d = Math.hypot(G.X(p.x) - q.px, G.Y(p.y) - q.py); if (d < best) { best = d; drag = i; } }); } if (drag === null && a.spin) drag = 'spin'; if (drag !== null) { last = q; cv.setPointerCapture(e.pointerId); } });
+        cv.addEventListener('pointermove', (e) => { e.stopPropagation(); if (drag === null) return; const q = at(e);
+          if (drag === 'spin') { s.yaw += (q.px - last.px) * .01; s.pitch = Math.max(-1.45, Math.min(1.45, s.pitch + (q.py - last.py) * .01)); }
+          else { const p = a.points(s)[drag], w = G.inv(q.px, q.py); if (p.set) p.set(w); else { p.x = Math.round(w.x * 4) / 4; p.y = Math.round(w.y * 4) / 4; } }
+          last = q; paint(); });
+        ['pointerup', 'pointercancel'].forEach(n => cv.addEventListener(n, () => { drag = null; }));
+        box.__act = (t) => {
+          if (t.closest('[data-ch]')) { s[a.choose[0]] = t.closest('[data-ch]').dataset.ch; paint(); }
+          else if (t.closest('[data-act2]')) { a.act(t.closest('[data-act2]').dataset.act2, s); paint(); }
+          else if (t.closest('[data-reset]')) { stop(); open(id); }
+          else if (t.closest('[data-snap]')) { paint(); snap(cv.toDataURL('image/png'), stage.clientWidth, stage.clientHeight); }
+          else if (t.closest('[data-play]')) {
+            const b = t.closest('[data-play]'); if (timer) { stop(); b.textContent = '▶ تحريك'; return; }
+            const q = a.sliders.find(v => v[0] === a.anim); let dir = 1, prev = 0, val = s[q[0]]; b.textContent = '❚❚ إيقاف';
+            const step = (now) => { if (!box.isConnected || !cv.isConnected) return stop(); if (prev) { val += dir * (q[3] - q[2]) * Math.min(60, now - prev) / 7000; if (val >= q[3]) { val = q[3]; dir = -1; } if (val <= q[2]) { val = q[2]; dir = 1; } s[q[0]] = q[4] >= 1 ? Math.round(val) : val; paint(); } prev = now; timer = requestAnimationFrame(step); };
+            timer = requestAnimationFrame(step);
+          }
+        };
+        if (ro) ro.disconnect(); if (window.ResizeObserver) { ro = new ResizeObserver(paint); ro.observe(stage); }
+        paint();
+      };
+      box.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) return open(g.dataset.go); if (e.target.closest('[data-home]')) return home(); if (box.__act) box.__act(e.target); });
+      home();
+    };
+  })();
+
   // ---------- حزمة اللغة العربية وتدريبات القدرات ونافس ----------
   const AR_MALE = /hamed|naayf|shakir|majed|maged|tarik|fahed|hamdan|bassel|taim|moaz|omar|rami|saleh|jamal|abdullah|ali\b|male/i;
   const AR_FEMALE = /zariyah|hoda|salma|laila|amira|mariam|fatima|sana|amal|amany|noura|rana|iman|layla|mouna|aysha|female|google/i;
@@ -6274,70 +6575,245 @@
     const options = set.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(v => v[1]);
     return { q, options, a: options.indexOf(String(right)), steps };
   };
-  const DRILLS = {
-    qudrat: ['القدرات (كمي)', [
-      () => { const p = drRnd(1, 9) * 5, n = drRnd(2, 20) * 20, r = n * p / 100; return drQ('كم يساوي ' + p + '% من ' + n + '؟', r, [r + p, r * 2, n - r], ['10% من العدد = ' + n / 10, p + '% = ' + n + ' × ' + p + ' ÷ 100', 'الناتج = ' + r]); },
-      () => { const v = drRnd(5, 12) * 10, t = drRnd(2, 6), d = v * t; return drQ('سيارة تقطع ' + d + ' كيلومترًا في ' + t + ' ساعات بسرعة ثابتة. ما سرعتها بالكيلومتر في الساعة؟', v, [v + 10, v - 10, d - t], ['السرعة = المسافة ÷ الزمن', d + ' ÷ ' + t + ' = ' + v]); },
-      () => { const m = drRnd(20, 80), k = drRnd(2, 8), a = m - k, c = m + k; return drQ('متوسط ثلاثة أعداد ' + m + '، وعددان منها ' + a + ' و' + c + '. ما العدد الثالث؟', m, [m + k, m - k, 3 * m], ['مجموع الأعداد = المتوسط × 3 = ' + 3 * m, 'الثالث = ' + 3 * m + ' − ' + a + ' − ' + c + ' = ' + m]); },
-      () => { const s = drRnd(2, 12), d = drRnd(3, 9), t = [0, 1, 2, 3].map(i => s + i * d), r = s + 4 * d; return drQ('ما العدد التالي: ' + t.join('، ') + '، …؟', r, [r + d, r - 1, r + 1], ['الفرق بين كل حدين متتاليين = ' + d, t[3] + ' + ' + d + ' = ' + r]); },
-      () => { const x = drRnd(3, 15), k = drRnd(2, 6), c = drRnd(1, 20); return drQ('إذا كان ' + k + 'س + ' + c + ' = ' + (k * x + c) + ' فما قيمة س؟', x, [x + 1, x - 1, x + k], ['نطرح ' + c + ' من الطرفين: ' + k + 'س = ' + k * x, 'نقسم على ' + k + ': س = ' + x]); }
-    ]],
-    g3: ['نافس — الثالث الابتدائي', [
-      () => { const a = drRnd(125, 480), b = drRnd(110, 490), r = a + b; return drQ('ما ناتج ' + a + ' + ' + b + '؟', r, [r + 10, r - 10, r + 100], ['نجمع الآحاد ثم العشرات ثم المئات مع إعادة التجميع', 'الناتج = ' + r]); },
-      () => { const a = drRnd(3, 9), b = drRnd(3, 9), r = a * b; return drQ('في الصف ' + a + ' مجموعات، في كل مجموعة ' + b + ' أقلام. كم قلمًا؟', r, [a + b, r + a, r - b], ['عدد الأقلام = عدد المجموعات × ما في كل مجموعة', a + ' × ' + b + ' = ' + r]); },
-      () => { const l = drRnd(5, 12), w = drRnd(2, 4), r = 2 * (l + w); return drQ('مستطيل طوله ' + l + ' سم وعرضه ' + w + ' سم. ما محيطه بالسنتمتر؟', r, [l + w, l * w, r + 2], ['المحيط = مجموع أطوال الأضلاع الأربعة', l + ' + ' + w + ' + ' + l + ' + ' + w + ' = ' + r]); }
-    ]],
-    g6: ['نافس — السادس الابتدائي', [
-      () => { const d = [6, 8, 10, 12][drRnd(0, 3)], a = drRnd(1, d - 2), b = drRnd(1, d - 1 - a); return drQ('ما ناتج ' + a + '/' + d + ' + ' + b + '/' + d + ' في أبسط صورة؟', drFrac(a + b, d), [(a + b) + '/' + (2 * d), drFrac(a + b + 1, d), drFrac(a * b, d)], ['المقامان متساويان فنجمع البسطين: ' + (a + b) + '/' + d, 'أبسط صورة: ' + drFrac(a + b, d)]); },
-      () => { const v = [drRnd(10, 30), drRnd(10, 30), drRnd(10, 30), 0]; const m = Math.ceil((v[0] + v[1] + v[2]) / 4) + drRnd(1, 6); v[3] = 4 * m - v[0] - v[1] - v[2]; return drQ('ما المتوسط الحسابي للأعداد: ' + v.join('، ') + '؟', m, [m + 1, m - 1, m + 4], ['مجموع الأعداد = ' + 4 * m, 'المتوسط = ' + 4 * m + ' ÷ 4 = ' + m]); },
-      () => { const b = drRnd(4, 14) * 2, h = drRnd(3, 9), r = b * h / 2; return drQ('مثلث قاعدته ' + b + ' سم وارتفاعه ' + h + ' سم. ما مساحته بالسنتمتر المربع؟', r, [b * h, b + h, r + h], ['مساحة المثلث = القاعدة × الارتفاع ÷ 2', b + ' × ' + h + ' ÷ 2 = ' + r]); }
-    ]],
-    m3: ['نافس — الثالث المتوسط', [
-      () => { const k = [[3, 4, 5], [6, 8, 10], [5, 12, 13], [8, 15, 17], [9, 12, 15]][drRnd(0, 4)]; return drQ('مثلث قائم ضلعا القائمة فيه ' + k[0] + ' و' + k[1] + '. ما طول الوتر؟', k[2], [k[0] + k[1], k[2] + 1, k[2] - 1], ['الوتر² = ' + k[0] + '² + ' + k[1] + '² = ' + k[2] * k[2], 'الوتر = ' + k[2]]); },
-      () => { const m = drRnd(2, 6), x = drRnd(0, 4), y = drRnd(1, 9), dx = drRnd(1, 4); return drQ('ما ميل المستقيم المار بالنقطتين (' + x + '، ' + y + ') و(' + (x + dx) + '، ' + (y + m * dx) + ')؟', m, [m + 1, m * dx + 1, -m], ['الميل = فرق الصادات ÷ فرق السينات', (m * dx) + ' ÷ ' + dx + ' = ' + m]); },
-      () => { const r = drRnd(2, 6), b = drRnd(2, 6), t = r + b; return drQ('صندوق فيه ' + r + ' كرات حمراء و' + b + ' زرقاء. ما احتمال سحب كرة حمراء؟', drFrac(r, t), [drFrac(r, b), drFrac(b, t), '1/' + t], ['الاحتمال = عدد الحمراء ÷ العدد الكلي', r + ' من ' + t + ' = ' + drFrac(r, t)]); },
-      () => { const x = drRnd(2, 9), a = drRnd(3, 7), c = drRnd(1, a - 1), d = drRnd(1, 12), e = (a - c) * x + d; return drQ('حل المعادلة: ' + a + 'س + ' + d + ' = ' + c + 'س + ' + e, x, [x + 1, x - 1, x + 2], ['ننقل حدود س إلى طرف والأعداد إلى الآخر: ' + (a - c === 1 ? '' : a - c) + 'س = ' + e + ' − ' + d + ' = ' + (e - d), 'س = ' + x]); }
-    ]]
-  };
   const sayMath = (t) => String(t).replace(/(\d+)\/(\d+)/g, '$1 على $2').replace(/×/g, ' في ').replace(/÷/g, ' على ').replace(/\s\+\s/g, ' زائد ').replace(/\s−\s|−/g, ' ناقص ').replace(/=/g, ' يساوي ').replace(/%/g, ' بالمئة ').replace(/²/g, ' تربيع ').replace(/(\d)س/g, '$1 سين').replace(/(^|\s)س(?=\s|$|:)/g, '$1سين');
   // أسئلة المعلم الملصقة: السؤال | الصحيح | خطأ | خطأ | خطأ | الشرح
   const parseOwn = (t) => String(t).split('\n').map(l => l.split('|').map(x => x.trim())).filter(p => p.length >= 3 && p[0] && p[1]).map(p => {
     const set = [p[1]].concat(p.slice(2, 5).filter(Boolean)), options = set.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(v => v[1]);
     return { q: p[0], options, a: options.indexOf(p[1]), steps: p[5] ? [p[5]] : [] };
   });
+  // ---------- القدرات ونافس: بنك تدريبي من تأليف الأداة مرتب حسب المهارة ----------
+  const QR = drRnd, QP = (a) => a[drRnd(0, a.length - 1)];
+  // سؤال بأرقام متجددة
+  const G = (q, right, wrong, steps) => drQ(q, right, wrong, steps);
+  // سؤال مقارنة بنمط القدرات
+  const CMP = (a, b, ta, tb, steps) => {
+    const options = ['القيمة الأولى أكبر', 'القيمة الثانية أكبر', 'القيمتان متساويتان', 'المعطيات غير كافية'];
+    return { q: 'قارن بين:\nالقيمة الأولى: ' + ta + '\nالقيمة الثانية: ' + tb, options, a: a > b ? 0 : a < b ? 1 : 2, steps: steps.concat('القيمة الأولى = ' + a + '، والثانية = ' + b), fixed: true };
+  };
+  // بنك نصي: [السؤال، الصحيح، خطأ، خطأ، خطأ، الشرح، (نص القراءة)]
+  const QBANK = (rows) => rows.map(r => () => { const o = drQ(r[0], r[1], r.slice(2, 5), [r[5]]); o.passage = r[6] || ''; return o; });
+
+  const P1 = 'النخلة شجرة تتحمل الحرارة وقلة الماء، وقد ارتبطت بحياة أهل الجزيرة العربية قروناً طويلة؛ فأكلوا ثمرها، وصنعوا من سعفها الحصر والسلال، واستعملوا جذوعها في سقف البيوت. ولا تزال المملكة من أكبر منتجي التمور في العالم.';
+  const P2 = 'يعتقد كثير من الناس أن السهر لإتمام المذاكرة يرفع التحصيل، غير أن النوم يساعد الدماغ على تثبيت ما تعلمه خلال اليوم. ولذلك فإن توزيع المذاكرة على أيام متعددة مع نوم كافٍ أنفع من جمعها في ليلة واحدة.';
+  const P3 = 'خرج سالم مع جده إلى المزرعة صباحاً. سقى الأشجار، ثم جمع البيض من الحظيرة، وحين اشتدت الشمس جلسا تحت شجرة كبيرة وشربا اللبن.';
+
+  const QUIZ = [
+    { id: 'kmi', name: 'القدرات: الكمي', skills: [
+      { name: 'الحساب والنسب', tip: 'ابدأ بحساب 10% ثم ابنِ عليها، وقدّر الناتج قبل الحساب لتستبعد الخيارات البعيدة.', gens: [
+        () => { const p = QR(1, 19) * 5, n = QR(2, 25) * 20, r = n * p / 100; return G('كم يساوي ' + p + '% من ' + n + '؟', r, [r + p, r + 10, n - r, r * 2], ['10% من العدد = ' + n / 10, p + '% = ' + n + ' × ' + p + ' ÷ 100 = ' + r]); },
+        () => { const price = QR(4, 40) * 20, d = QP([10, 20, 25, 30, 40]), r = price - price * d / 100; return G('سلعة ثمنها ' + price + ' ريالاً عليها خصم ' + d + '%. كم تدفع؟', r, [price - d, price * d / 100, r + 10, r - 10], ['الباقي = ' + (100 - d) + '% من الثمن', price + ' × ' + (100 - d) + ' ÷ 100 = ' + r]); },
+        () => { const a = QR(2, 5), b = a + QR(1, 4), k = QR(3, 12), t = (a + b) * k; return G('قُسم ' + t + ' ريالاً بين شخصين بنسبة ' + a + ' : ' + b + '. ما نصيب الأكبر؟', b * k, [a * k, t - b, b * k + k, t / 2], ['مجموع الأجزاء = ' + (a + b), 'قيمة الجزء = ' + t + ' ÷ ' + (a + b) + ' = ' + k, 'نصيب الأكبر = ' + b + ' × ' + k + ' = ' + b * k]); },
+        () => { const w = QR(3, 8), d = QR(4, 12), w2 = w * 2, r = d * 3; return G('إذا أنجز ' + w2 + ' عمال عملاً في ' + d + ' أيام، ففي كم يوماً ينجزه ' + w2 / 2 + ' عمال بالمعدل نفسه؟', d * 2, [d / 2, d + w, r, d], ['التناسب عكسي: العمال × الأيام ثابت', w2 + ' × ' + d + ' = ' + w2 * d, w2 * d + ' ÷ ' + w + ' = ' + d * 2]); }
+      ] },
+      { name: 'الأسس والجذور', tip: 'وحّد الأساس أولاً، وتذكر: عند ضرب القوى المتشابهة الأساس نجمع الأسس.', gens: [
+        () => { const b = QP([2, 3, 5]), m = QR(2, 5), n = QR(2, 4); const up = (v) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[v]; return G('إذا كان ' + b + up(m) + ' × ' + b + up(n) + ' = ' + b + 'ⁿ فما قيمة n؟', m + n, [m * n, Math.abs(m - n), m + n + 1], ['نجمع الأسس: ' + m + ' + ' + n + ' = ' + (m + n)]); },
+        () => { const a = QR(2, 12), b = QR(2, 9); return G('ما قيمة √' + a * a + ' + √' + b * b + '؟', a + b, [a * b, a + b + 1, a * a + b * b, a + b - 1], ['√' + a * a + ' = ' + a + ' ، √' + b * b + ' = ' + b]); },
+        () => { const n = QR(11, 39), d = QR(1, 4), a = n + d, b = n - d; return G('ما ناتج ' + a + ' × ' + b + ' بأسرع طريقة؟', a * b, [n * n, n * n + d * d, a * b + 10, a * b - 10], ['فرق مربعين: (' + n + ' + ' + d + ')(' + n + ' − ' + d + ')', n + '² − ' + d + '² = ' + n * n + ' − ' + d * d + ' = ' + a * b]); }
+      ] },
+      { name: 'الجبر والمتتابعات', tip: 'جرّب الخيارات في المعادلة حين يكون ذلك أسرع من الحل.', gens: [
+        () => { const x = QR(3, 15), k = QR(2, 9), c = QR(1, 30); return G('إذا كان ' + k + 'س + ' + c + ' = ' + (k * x + c) + ' فما قيمة س؟', x, [x + 1, x - 1, x + k], ['نطرح ' + c + ': ' + k + 'س = ' + k * x, 'نقسم على ' + k + ': س = ' + x]); },
+        () => { const x = QR(5, 30), y = QR(1, x - 1); return G('عددان مجموعهما ' + (x + y) + ' والفرق بينهما ' + (x - y) + '. ما العدد الأكبر؟', x, [y, x + 1, x + y, x - 1], ['الأكبر = (المجموع + الفرق) ÷ 2', '(' + (x + y) + ' + ' + (x - y) + ') ÷ 2 = ' + x]); },
+        () => { const s = QR(2, 9), t = [0, 1, 2, 3, 4].map(i => s + i * (i + 1) / 2 * 2), r = s + 30; return G('ما الحد التالي: ' + t.join('، ') + '، …؟', r, [r - 2, r + 2, t[4] + 8, r + 4], ['الفروق: 2، 4، 6، 8 ثم 10', t[4] + ' + 10 = ' + r]); },
+        () => { const now = QR(6, 15), k = QR(3, 4), after = QR(2, 8); return G('عمر الأب ' + k + ' أمثال عمر ابنه، وعمر الابن ' + now + ' سنة. كم يكون عمر الأب بعد ' + after + ' سنوات؟', k * now + after, [k * (now + after), k * now, now + after, k * now - after], ['عمر الأب الآن = ' + k + ' × ' + now + ' = ' + k * now, 'بعد ' + after + ' سنوات = ' + (k * now + after)]); }
+      ] },
+      { name: 'الهندسة', tip: 'ارسم الشكل وضع عليه المعطيات قبل اختيار القانون.', gens: [
+        () => { const s = QR(3, 15); return G('مربع محيطه ' + 4 * s + ' سم. ما مساحته؟', s * s, [4 * s, 2 * s, 16 * s, s * s + s], ['الضلع = ' + 4 * s + ' ÷ 4 = ' + s, 'المساحة = ' + s + '² = ' + s * s]); },
+        () => { const a = QR(25, 80), b = QR(25, 80), c = 180 - a - b; return G('زاويتان في مثلث قياسهما ' + a + '° و' + b + '°. ما قياس الثالثة؟', c, [a + b, 180 - a, c + 10, c - 10], ['مجموع زوايا المثلث 180°', '180 − ' + a + ' − ' + b + ' = ' + c]); },
+        () => { const k = QR(2, 4); return G('إذا ضوعف ضلع مربع ' + k + ' مرات، فكم مرة تتضاعف مساحته؟', k * k, [k, 2 * k, k * k * k, 4 * k], ['المساحة تتناسب مع مربع الضلع: ' + k + '² = ' + k * k]); }
+      ] },
+      { name: 'الإحصاء والاحتمال', tip: 'المتوسط × العدد = المجموع، وهي أسرع طريق لأغلب مسائل المتوسط.', gens: [
+        () => { const m = QR(20, 80), k = QR(2, 9), a = m - k, c = m + k; return G('متوسط ثلاثة أعداد ' + m + '، وعددان منها ' + a + ' و' + c + '. ما العدد الثالث؟', m, [m + k, m - k, 3 * m], ['المجموع = ' + 3 * m, 'الثالث = ' + 3 * m + ' − ' + a + ' − ' + c + ' = ' + m]); },
+        () => { const r = QR(2, 7), b = QR(2, 7); return G('صندوق فيه ' + r + ' كرات حمراء و' + b + ' زرقاء. ما احتمال سحب كرة زرقاء؟', drFrac(b, r + b), [drFrac(b, r), drFrac(r, r + b), '1/' + (r + b), drFrac(b + 1, r + b)], ['الزرقاء ÷ الكل = ' + b + ' من ' + (r + b)]); }
+      ] },
+      { name: 'المقارنة', tip: 'بسّط القيمتين بالعملية نفسها، وجرّب أعداداً سالبة وكسوراً إذا كان في المسألة متغير.', gens: [
+        () => { const a = QR(12, 60), b = QR(12, 60); return CMP(a * b / 100, b * a / 100, a + '% من ' + b, b + '% من ' + a, ['النسبة المئوية تبديلية']); },
+        () => { const a = QR(2, 9), b = QR(2, 9); return CMP((a + b) * (a + b), a * a + b * b, '(' + a + ' + ' + b + ')²', a + '² + ' + b + '²', ['مربع المجموع يزيد على مجموع المربعين بمقدار 2 × ' + a + ' × ' + b]); },
+        () => { const r = QR(3, 9); return CMP(2 * (2 * r), 6 * r, 'محيط مربع ضلعه ' + r, 'محيط دائرة نصف قطرها ' + r + ' (اعتبر ط = 3)', ['محيط المربع = 4 × ' + r + '، ومحيط الدائرة = 2 × 3 × ' + r]); },
+        () => { const d = QR(3, 9), n = QR(1, d - 1); return CMP(Math.round(n / d * 1000) / 1000, Math.round((n + 1) / (d + 1) * 1000) / 1000, n + '/' + d, (n + 1) + '/' + (d + 1), ['إضافة 1 إلى بسط ومقام كسر أصغر من 1 تكبّره']); }
+      ] }
+    ] },
+    { id: 'lfz', name: 'القدرات: اللفظي', skills: [
+      { name: 'التناظر اللفظي', tip: 'كوّن جملة تربط الكلمتين، ثم طبقها على كل خيار.', gens: QBANK([
+        ['قلم : كتابة', 'مقص : قص', 'ورق : شجر', 'باب : بيت', 'ماء : نهر', 'العلاقة: أداة ووظيفتها.'],
+        ['طبيب : مستشفى', 'معلم : مدرسة', 'نجار : خشب', 'كتاب : مكتبة', 'سائق : رخصة', 'العلاقة: صاحب مهنة ومكان عمله.'],
+        ['قطرة : مطر', 'حبة : رمل', 'غيمة : سماء', 'شاطئ : بحر', 'ثلج : برد', 'العلاقة: جزء صغير من كلّ.'],
+        ['جوع : طعام', 'عطش : ماء', 'نوم : سرير', 'تعب : عمل', 'برد : شتاء', 'العلاقة: حاجة وما يسدها.'],
+        ['شبل : أسد', 'حمل : خروف', 'ناقة : جمل', 'دجاجة : بيضة', 'حصان : إسطبل', 'العلاقة: الصغير والكبير من الحيوان نفسه.'],
+        ['ميزان : وزن', 'مسطرة : طول', 'ساعة : حائط', 'مجهر : مختبر', 'خريطة : ورق', 'العلاقة: أداة وما تقيسه.'],
+        ['غلاف : كتاب', 'قشرة : ثمرة', 'ورقة : دفتر', 'نافذة : جدار', 'لب : بذرة', 'العلاقة: ما يغطي الشيء ويحميه.'],
+        ['فجر : نهار', 'طفولة : حياة', 'ظهر : ليل', 'غروب : شمس', 'أمس : تاريخ', 'العلاقة: بداية الشيء.']
+      ]) },
+      { name: 'إكمال الجمل', tip: 'حدّد من أدوات الربط هل المعنى متفق أم متضاد قبل النظر في الخيارات.', gens: QBANK([
+        ['من زرع الجِدَّ في شبابه ..... الراحة في كبره.', 'حصد', 'نسي', 'أضاع', 'كره', 'الزرع يقابله الحصاد.'],
+        ['على الرغم من ..... الطريق، وصل المتسابقون في الموعد.', 'وعورة', 'سهولة', 'قِصَر', 'وضوح', '«على الرغم من» تقتضي عائقاً.'],
+        ['القراءة ..... العقل كما يغذي الطعام الجسد.', 'تغذي', 'ترهق', 'تحجب', 'تهمل', 'التشبيه يقتضي الفعل نفسه.'],
+        ['لا يُعرف قدر الصحة إلا عند .....', 'فقدها', 'دوامها', 'زيادتها', 'وصفها', 'قيمة الشيء تظهر بغيابه.'],
+        ['كان خطيباً ..... ؛ تصل كلماته إلى القلوب بيسر.', 'بليغاً', 'متردداً', 'غامضاً', 'صامتاً', 'ما بعد الفاصلة يفسر الصفة.'],
+        ['ترشيد استهلاك الماء ..... وليس خياراً، لقلة موارده.', 'ضرورة', 'ترف', 'هواية', 'مصادفة', '«وليس خياراً» تقتضي الإلزام.']
+      ]) },
+      { name: 'الخطأ السياقي', tip: 'ابحث عن الكلمة التي تعكس معنى الجملة، وهي صحيحة لغوياً لكنها لا تناسب السياق.', gens: QBANK([
+        ['النظام في العمل يؤدي إلى ضياع الوقت وزيادة الإنتاج.', 'ضياع', 'النظام', 'الإنتاج', 'العمل', 'الصواب: توفير الوقت.'],
+        ['الصديق الوفي يبتعد عنك في الشدة ويقف معك حتى تتجاوزها.', 'يبتعد', 'الوفي', 'الشدة', 'تتجاوزها', 'الصواب: يقترب منك.'],
+        ['كلما زاد علم الإنسان زاد غروره بجهله وسعى إلى التعلم.', 'غروره', 'علم', 'سعى', 'التعلم', 'الصواب: إدراكه لجهله.'],
+        ['الرياضة المنتظمة تضعف القلب وتقي من كثير من الأمراض.', 'تضعف', 'المنتظمة', 'تقي', 'الأمراض', 'الصواب: تقوي القلب.'],
+        ['من أسباب نجاح الفريق تعاون أفراده وتنازعهم على الهدف.', 'تنازعهم', 'نجاح', 'تعاون', 'الهدف', 'الصواب: اتفاقهم على الهدف.']
+      ]) },
+      { name: 'المفردة الشاذة', tip: 'جد الصفة المشتركة بين ثلاث كلمات.', gens: QBANK([
+        ['أي الكلمات لا تنتمي للمجموعة؟', 'المريخ', 'النيل', 'الفرات', 'دجلة', 'المريخ كوكب، والباقي أنهار.'],
+        ['أي الكلمات لا تنتمي للمجموعة؟', 'مكتب', 'سيف', 'رمح', 'خنجر', 'المكتب ليس سلاحاً.'],
+        ['أي الكلمات لا تنتمي للمجموعة؟', 'حزن', 'كرم', 'صدق', 'أمانة', 'الحزن شعور، والباقي أخلاق.'],
+        ['أي الكلمات لا تنتمي للمجموعة؟', 'خفاش', 'صقر', 'نسر', 'حمامة', 'الخفاش من الثدييات، والباقي طيور.']
+      ]) },
+      { name: 'استيعاب المقروء', tip: 'اقرأ السؤال أولاً، ثم ابحث عن دليله في النص.', gens: QBANK([
+        ['ما الفكرة العامة للنص؟', 'أهمية النخلة في حياة أهل الجزيرة', 'طرق زراعة النخيل', 'أنواع التمور', 'صناعة السلال', 'النص يعدد منافع النخلة.', P1],
+        ['فيمَ استُعملت جذوع النخل؟', 'سقف البيوت', 'صنع الحصر', 'صنع السلال', 'الأكل', 'ورد ذلك صراحة.', P1],
+        ['ما الذي يخالف الكاتبُ فيه الرأيَ الشائع؟', 'أن السهر يرفع التحصيل', 'أن النوم مريح', 'أن المذاكرة مهمة', 'أن الدماغ يتعلم', 'بدأ النص بالرأي ثم اعترض بـ«غير أن».', P2],
+        ['ماذا يُستنتج من النص؟', 'المذاكرة الموزعة أنفع', 'النوم يغني عن المذاكرة', 'ليلة الاختبار تكفي', 'السهر لا يؤثر', 'خلاصة الجملة الأخيرة.', P2]
+      ]) }
+    ] },
+    { id: 'g3', name: 'نافس: الثالث الابتدائي', skills: [
+      { name: 'الرياضيات', tip: 'مثّل المسألة بالرسم أو بالمحسوسات.', gens: [
+        () => { const a = QR(125, 480), b = QR(110, 490); return G('ما ناتج ' + a + ' + ' + b + '؟', a + b, [a + b + 10, a + b - 10, a + b + 100], ['نجمع الآحاد ثم العشرات ثم المئات مع إعادة التجميع']); },
+        () => { const a = QR(500, 980), b = QR(110, 490); return G('ما ناتج ' + a + ' − ' + b + '؟', a - b, [a - b + 10, a - b - 10, a - b + 100], ['نطرح من الآحاد ونعيد التجميع عند الحاجة']); },
+        () => { const a = QR(3, 9), b = QR(3, 9); return G('في الصف ' + a + ' مجموعات، في كل مجموعة ' + b + ' أقلام. كم قلماً؟', a * b, [a + b, a * b + a, a * b - b], [a + ' × ' + b + ' = ' + a * b]); },
+        () => { const b = QR(2, 9), q = QR(2, 9); return G('وزّعنا ' + b * q + ' تمرة على ' + b + ' أطفال بالتساوي. كم تمرة لكل طفل؟', q, [q + 1, b * q - b, b], [b * q + ' ÷ ' + b + ' = ' + q]); },
+        () => { const l = QR(5, 12), w = QR(2, 4); return G('مستطيل طوله ' + l + ' سم وعرضه ' + w + ' سم. ما محيطه بالسنتمتر؟', 2 * (l + w), [l + w, l * w, 2 * (l + w) + 2], [l + ' + ' + w + ' + ' + l + ' + ' + w + ' = ' + 2 * (l + w)]); }
+      ] },
+      { name: 'العلوم', tip: 'اربط كل سؤال بشيء شاهدته.', gens: QBANK([
+        ['أي أجزاء النبات يمتص الماء من التربة؟', 'الجذر', 'الزهرة', 'الثمرة', 'الورقة', 'الجذور تمتص الماء وتثبت النبات.'],
+        ['ما الحالة التي يكون عليها الثلج؟', 'صلبة', 'سائلة', 'غازية', 'بخار', 'الثلج ماء متجمد.'],
+        ['ماذا يحتاج النبات ليصنع غذاءه؟', 'ضوء الشمس والماء والهواء', 'الظلام فقط', 'الرمل فقط', 'الملح', 'هذه عملية البناء الضوئي.'],
+        ['أي الحيوانات الآتية من الثدييات؟', 'الحوت', 'التمساح', 'الضفدع', 'السمكة', 'الحوت يرضع صغاره ويتنفس بالرئتين.'],
+        ['ما مصدر الضوء والحرارة الرئيس للأرض؟', 'الشمس', 'القمر', 'النجوم البعيدة', 'المصابيح', 'القمر يعكس ضوء الشمس.'],
+        ['ماذا يحدث للماء إذا غلى؟', 'يتحول إلى بخار', 'يتحول إلى ثلج', 'يصبح صلباً', 'لا يتغير', 'التسخين يبخر الماء.']
+      ]) },
+      { name: 'القراءة', tip: 'اقرأ النص كاملاً، ثم ضع إصبعك على الدليل.', gens: QBANK([
+        ['مع من خرج سالم؟', 'مع جده', 'مع أبيه', 'مع أخيه', 'وحده', 'أول جملة في النص.', P3],
+        ['ماذا فعل سالم بعد سقي الأشجار؟', 'جمع البيض', 'شرب اللبن', 'نام', 'عاد إلى البيت', 'كلمة «ثم» تدل على الترتيب.', P3],
+        ['لماذا جلسا تحت الشجرة؟', 'لأن الشمس اشتدت', 'لأن المطر نزل', 'ليقطفا الثمر', 'لأن الليل أقبل', 'وحين اشتدت الشمس.', P3],
+        ['ما مرادف «صباحاً»؟', 'بُكرة', 'ليلاً', 'عصراً', 'مساءً', 'البكرة أول النهار.', P3]
+      ]) }
+    ] },
+    { id: 'g6', name: 'نافس: السادس الابتدائي', skills: [
+      { name: 'الرياضيات', tip: 'بسّط الكسور وقدّر الناتج قبل الاختيار.', gens: [
+        () => { const d = QP([6, 8, 10, 12]), a = QR(1, d - 2), b = QR(1, d - 1 - a); return G('ما ناتج ' + a + '/' + d + ' + ' + b + '/' + d + ' في أبسط صورة؟', drFrac(a + b, d), [(a + b) + '/' + 2 * d, drFrac(a + b + 1, d), drFrac(a + b, d + 1), drFrac(a * b + 1, d)], ['نجمع البسطين: ' + (a + b) + '/' + d]); },
+        () => { const v = [QR(10, 30), QR(10, 30), QR(10, 30), 0], m = Math.ceil((v[0] + v[1] + v[2]) / 3) + QR(1, 5); v[3] = 4 * m - v[0] - v[1] - v[2]; return G('ما المتوسط الحسابي للأعداد: ' + v.join('، ') + '؟', m, [m + 1, m - 1, m + 4], ['المجموع ' + 4 * m + ' ÷ 4 = ' + m]); },
+        () => { const b = QR(4, 14) * 2, h = QR(3, 9); return G('مثلث قاعدته ' + b + ' سم وارتفاعه ' + h + ' سم. ما مساحته؟', b * h / 2, [b * h, b + h, b * h / 2 + h], [b + ' × ' + h + ' ÷ 2 = ' + b * h / 2]); },
+        () => { const a = QR(12, 95) / 10, b = QR(12, 95) / 10, f = (x) => x.toFixed(1); return G('ما ناتج ' + f(a) + ' + ' + f(b) + '؟', f(a + b), [f(a + b + 1), f(a + b - .1), f(a + b + .1)], ['نحاذي الفاصلة العشرية ثم نجمع']); },
+        () => { const k = QR(2, 9), a = QR(2, 7), b = QR(2, 7); return G('إذا كان ثمن ' + a + ' دفاتر ' + a * k + ' ريالاً، فما ثمن ' + (a + b) + ' دفاتر؟', (a + b) * k, [a * k + b, (a + b) * k + k, b * k], ['ثمن الدفتر = ' + k, (a + b) + ' × ' + k + ' = ' + (a + b) * k]); }
+      ] },
+      { name: 'العلوم', tip: 'استبعد الخيار المخالف لما تعرفه يقيناً أولاً.', gens: QBANK([
+        ['ما وحدة التركيب والوظيفة في المخلوقات الحية؟', 'الخلية', 'النسيج', 'العضو', 'الجهاز', 'كل مخلوق حي يتكون من خلية أو أكثر.'],
+        ['أي الأجزاء يوجد في الخلية النباتية ولا يوجد في الحيوانية؟', 'الجدار الخلوي', 'النواة', 'الغشاء الخلوي', 'السيتوبلازم', 'للنبات جدار خلوي وبلاستيدات خضراء.'],
+        ['ما الغاز الذي ينتجه النبات في البناء الضوئي؟', 'الأكسجين', 'ثاني أكسيد الكربون', 'النيتروجين', 'الهيدروجين', 'يأخذ CO₂ ويطلق الأكسجين.'],
+        ['ما الذي يسبب تعاقب الليل والنهار؟', 'دوران الأرض حول محورها', 'دوران الأرض حول الشمس', 'دوران القمر حول الأرض', 'ميل محور الأرض', 'دورة كاملة كل يوم تقريباً.'],
+        ['أي مما يأتي تغير كيميائي؟', 'صدأ الحديد', 'انصهار الثلج', 'تقطيع الورق', 'تبخر الماء', 'ينتج عنه مادة جديدة.'],
+        ['أي جهاز ينقل الأكسجين إلى أجزاء الجسم؟', 'الجهاز الدوراني', 'الجهاز الهضمي', 'الجهاز الهيكلي', 'الجهاز العصبي', 'الدم يحمل الأكسجين.']
+      ]) },
+      { name: 'القراءة', tip: 'ميّز بين ما قاله النص صراحة وما يُفهم منه.', gens: QBANK([
+        ['ما الذي صنعه أهل الجزيرة من السعف؟', 'الحصر والسلال', 'الأبواب', 'السفن', 'الأقلام', 'ورد صراحة.', P1],
+        ['ما معنى «تتحمل» في النص؟', 'تصبر على', 'تحمل فوقها', 'ترفض', 'تخشى', 'أي تصبر على الحرارة.', P1],
+        ['ما العنوان الأنسب للنص؟', 'النوم والمذاكرة', 'أضرار الدراسة', 'الدماغ البشري', 'أيام الأسبوع', 'النص يربط النوم بالتحصيل.', P2]
+      ]) }
+    ] },
+    { id: 'm3', name: 'نافس: الثالث المتوسط', skills: [
+      { name: 'الرياضيات', tip: 'اكتب القانون أولاً ثم عوّض.', gens: [
+        () => { const k = QP([[3, 4, 5], [6, 8, 10], [5, 12, 13], [8, 15, 17], [9, 12, 15], [7, 24, 25]]); return G('مثلث قائم ضلعا القائمة فيه ' + k[0] + ' و' + k[1] + '. ما طول الوتر؟', k[2], [k[0] + k[1], k[2] + 1, k[2] - 1], [k[0] + '² + ' + k[1] + '² = ' + k[2] * k[2]]); },
+        () => { const m = QR(2, 6), x = QR(0, 4), y = QR(1, 9), dx = QR(2, 4); return G('ما ميل المستقيم المار بالنقطتين (' + x + '، ' + y + ') و(' + (x + dx) + '، ' + (y + m * dx) + ')؟', m, [m + 1, m * dx, -m], ['فرق الصادات ÷ فرق السينات = ' + m * dx + ' ÷ ' + dx]); },
+        () => { const x = QR(2, 9), a = QR(4, 8), c = QR(1, a - 1), d = QR(1, 12), e = (a - c) * x + d; return G('حل المعادلة: ' + a + 'س + ' + d + ' = ' + c + 'س + ' + e, x, [x + 1, x - 1, x + 2], [(a - c) + 'س = ' + (e - d), 'س = ' + x]); },
+        () => { const p = QR(2, 6), q = QR(p + 1, 9); return G('أي مما يأتي تحليل: س² + ' + (p + q) + 'س + ' + p * q + '؟', '(س + ' + p + ')(س + ' + q + ')', ['(س − ' + p + ')(س − ' + q + ')', '(س + 1)(س + ' + p * q + ')', '(س + ' + (p + 1) + ')(س + ' + (q - 1) + ')', '(س + ' + (p + q) + ')(س + 1)'], ['عددان حاصل ضربهما ' + p * q + ' ومجموعهما ' + (p + q)]); },
+        () => { const r = QR(2, 6), b = QR(2, 6); return G('صندوق فيه ' + r + ' كرات حمراء و' + b + ' زرقاء. ما احتمال سحب كرة حمراء؟', drFrac(r, r + b), [drFrac(r, b), drFrac(b, r + b), '1/' + (r + b), drFrac(r + 1, r + b)], [r + ' من ' + (r + b)]); }
+      ] },
+      { name: 'العلوم', tip: 'انتبه لوحدة القياس في الخيارات.', gens: QBANK([
+        ['ما الجسيم السالب الشحنة في الذرة؟', 'الإلكترون', 'البروتون', 'النيوترون', 'النواة', 'البروتون موجب والنيوترون متعادل.'],
+        ['بم يتحدد العدد الذري للعنصر؟', 'عدد البروتونات', 'عدد النيوترونات', 'كتلة الذرة', 'عدد الجزيئات', 'العدد الذري = عدد البروتونات.'],
+        ['قطعت سيارة 120 م في 8 ث. ما متوسط سرعتها؟', '15 م/ث', '12 م/ث', '960 م/ث', '128 م/ث', '120 ÷ 8 = 15'],
+        ['ما وحدة قياس القوة؟', 'النيوتن', 'الجول', 'الواط', 'الكيلوجرام', 'الجول للشغل والواط للقدرة.'],
+        ['أي الروابط تنشأ عن مشاركة الإلكترونات؟', 'التساهمية', 'الأيونية', 'الفلزية', 'المغناطيسية', 'الأيونية تنشأ عن انتقال الإلكترونات.'],
+        ['ما المادة الوراثية التي تحمل الصفات؟', 'DNA', 'الجلوكوز', 'الهيموجلوبين', 'الإنزيم', 'توجد في نواة الخلية.']
+      ]) },
+      { name: 'القراءة', tip: 'ابحث عن أدوات الربط فهي تكشف العلاقة بين الأفكار.', gens: QBANK([
+        ['ما وظيفة «غير أن» في النص؟', 'الاستدراك على رأي شائع', 'التعليل', 'الترتيب الزمني', 'التمثيل', 'تنقض ما قبلها.', P2],
+        ['ما العلاقة بين «ولذلك» وما قبلها؟', 'نتيجة لسبب', 'تضاد', 'تشبيه', 'استثناء', 'ما بعدها نتيجة.', P2],
+        ['أي العبارات رأي لا يؤيده النص؟', 'النخلة أجمل الأشجار', 'النخلة تتحمل قلة الماء', 'استُعملت جذوعها في السقف', 'المملكة من كبار منتجي التمور', 'الحكم بالجمال لم يرد.', P1]
+      ]) }
+    ] }
+  ];
+
   function drillWindow(root, addText, say) {
-    const id = 'drill', keys = ['qudrat', 'g3', 'g6', 'm3'];
-    const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;';
-    box.innerHTML = '<div style="padding:8px;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid #e2e8f0;"><div style="display:flex;gap:6px;flex-wrap:wrap;">' + keys.map(k => arBtn('g-' + k, DRILLS[k][0])).join('') + arBtn('own', 'أسئلتي') + '</div>' + voiceBar() + '<div style="font-size:11.5px;color:#64748b;">مسائل تدريبية من تأليف الأداة بأرقام متجددة، وليست أسئلة رسمية من اختبارات سابقة.</div></div>' +
-      '<div style="flex:1;overflow:auto;padding:10px 14px;"><div data-ownbox style="display:none;"><textarea data-own dir="rtl" placeholder="سؤال في كل سطر:  السؤال | الإجابة الصحيحة | خطأ | خطأ | خطأ | الشرح" style="width:100%;box-sizing:border-box;height:90px;"></textarea>' + arBtn('load', 'اعرض أسئلتي') + '</div><div data-q></div></div>';
-    if (!panel(root, id, 'القدرات ونافس', box, { w: 700, h: 620 })) return;
-    const $ = (s) => box.querySelector(s), speak = voiceSetup(box), view = $('[data-q]');
-    let key = keys[0], cur = null, mine = [], at = 0, turn = 0, run = 0;
-    const draw = () => {
-      run++; hush();
-      if (!cur) { view.innerHTML = '<p>ألصق أسئلتك ثم اضغط «اعرض أسئلتي».</p>'; return; }
-      view.innerHTML = '<div style="font-size:21px;font-weight:800;line-height:1.9;">' + escHtml(cur.q) + '</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0;">' + cur.options.map((o, i) => '<button type="button" data-o="' + i + '" style="' + arBt + 'font-size:19px;padding:10px;"><bdi>' + escHtml(o) + '</bdi></button>').join('') + '</div><div data-res style="font-weight:800;min-height:24px;"></div><div data-steps style="display:none;background:#f0f9ff;border:1px solid #bae6fd;border-radius:10px;padding:8px 14px;font-size:17px;line-height:2;">' + (cur.steps.length ? cur.steps.map(s => '<div>' + escHtml(s) + '</div>').join('') : 'لا يوجد شرح لهذا السؤال') + '</div><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">' + arBtn('hear', '🔊 اقرأ السؤال') + arBtn('explain', '💡 الشرح') + arBtn('hear-ex', '🔊 اقرأ الشرح') + arBtn('board', 'إلى السبورة') + arBtn('next', 'سؤال آخر ←') + '</div>';
+    const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;background:#f8fafc;';
+    if (!panel(root, 'drill', 'القدرات ونافس', box, { w: 1000, h: 740 })) return;
+    const pill = (attr, label, on) => '<button type="button" ' + attr + ' style="' + arBt + (on ? 'background:#0b5563;color:#fff;border-color:#0b5563;' : '') + '">' + label + '</button>';
+    let sec = 0, S = null, mine = [], tick = 0, run = 0;
+    const stopTick = () => { if (tick) clearInterval(tick); tick = 0; };
+    const home = () => {
+      stopTick(); run++; hush(); S = null; const q = QUIZ[sec];
+      box.innerHTML = '<div style="padding:8px 12px;display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #e2e8f0;background:#fff;">' + QUIZ.map((x, i) => pill('data-sec="' + i + '"', x.name, i === sec)).join('') + '</div>' +
+        '<div style="flex:1;overflow:auto;padding:12px 16px;"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;">' + q.skills.map((k, i) => '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;"><b style="font-size:16px;color:#0b5563;">' + k.name + '</b><div style="font-size:12.5px;color:#475569;line-height:1.8;flex:1;">' + k.tip + '</div><div style="display:flex;gap:6px;flex-wrap:wrap;">' + pill('data-go="' + i + '"', 'تدريب مع الشرح') + pill('data-test="' + i + '"', 'اختبار 10 بوقت') + '</div></div>').join('') + '</div>' +
+        '<div style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap;">' + pill('data-test="all"', '⏱ اختبار شامل لهذا القسم (20 سؤالاً)', true) + pill('data-own', 'أسئلتي') + '</div>' +
+        '<div data-ownbox style="display:none;margin-top:8px;"><textarea data-mine dir="rtl" placeholder="سؤال في كل سطر:  السؤال | الإجابة الصحيحة | خطأ | خطأ | خطأ | الشرح" style="width:100%;box-sizing:border-box;height:90px;"></textarea>' + pill('data-load', 'ابدأ بأسئلتي') + '</div>' +
+        '<div style="font-size:11.5px;color:#64748b;margin-top:10px;">أسئلة تدريبية من إعداد الأداة وليست أسئلة رسمية من هيئة تقويم التعليم والتدريب، وأرقام المسائل الحسابية تتجدد. يُنصح بمراجعة المعلم.</div></div>';
     };
-    const next = () => { if (key === 'own') { cur = mine.length ? mine[at++ % mine.length] : null; } else { const list = DRILLS[key][1]; cur = list[turn++ % list.length](); } draw(); };
-    const pick = (k) => { key = k; turn = 0; $('[data-ownbox]').style.display = k === 'own' ? 'block' : 'none'; box.querySelectorAll('[data-a^="g-"],[data-a="own"]').forEach(b => { const on = b.dataset.a === (k === 'own' ? 'own' : 'g-' + k); b.style.background = on ? '#0369a1' : '#fff'; b.style.color = on ? '#fff' : '#1f2937'; }); next(); };
-    const readAll = async (list) => { run++; hush(); const my = run; for (const t of list) { if (my !== run || !box.isConnected) return; await speak(sayMath(t)); } };
+    // يولّد أسئلة دون تكرار قدر الإمكان
+    const make = (skills, n) => {
+      const out = [], seen = new Set(); let bag = [];
+      for (let i = 0, guard = 0; out.length < n && guard < n * 12; guard++) {
+        if (!bag.length) bag = skills.flatMap(k => k.gens.map(g => [Math.random(), g, k])).sort((a, b) => a[0] - b[0]);
+        const [, g, k] = bag.pop(), q = g(), key = q.q + '|' + q.options[q.a] + '|' + (q.passage || '');
+        if (seen.has(key)) continue; seen.add(key); q.skill = k.name; q.tip = k.tip; out.push(q); i++;
+      }
+      return out;
+    };
+    const start = (list, test) => { if (!list.length) return say('لا توجد أسئلة'); S = { list, test, i: 0, picks: [], end: test ? Date.now() + list.length * 60000 : 0, big: S && S.big }; draw(); stopTick(); if (test) tick = setInterval(() => { if (!box.isConnected) return stopTick(); const left = Math.max(0, Math.round((S.end - Date.now()) / 1000)), t = box.querySelector('[data-clock]'); if (t) t.textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'); if (!left) report(); }, 500); };
+    const draw = () => {
+      run++; hush(); const q = S.list[S.i], n = S.list.length, pick = S.picks[S.i];
+      box.innerHTML = '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 10px;border-bottom:1px solid #e2e8f0;background:#fff;">' + pill('data-home', '→ رجوع') + '<b style="color:#0b5563;">' + escHtml(q.skill || 'أسئلتي') + '</b><span style="margin-inline-end:auto;font-size:12.5px;color:#64748b;">السؤال ' + (S.i + 1) + ' من ' + n + '</span>' + (S.test ? '<b data-clock dir="ltr" style="font-size:18px;color:#b42318;"></b>' : '') + pill('data-hear', '🔊 استمع') + pill('data-board', 'إلى السبورة') + pill('data-big', S.big ? 'خط عادي' : 'خط كبير') + '</div>' +
+        '<div style="height:5px;background:#e2e8f0;"><div style="height:100%;width:' + (S.i + 1) / n * 100 + '%;background:#0e7c6b;"></div></div>' +
+        '<div style="flex:1;overflow:auto;padding:14px 18px;font-size:' + (S.big ? 24 : 18) + 'px;line-height:2;">' + (q.passage ? '<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:10px 14px;margin-bottom:10px;font-size:.92em;">' + escHtml(q.passage) + '</div>' : '') +
+        '<div style="font-weight:800;white-space:pre-line;">' + escHtml(q.q) + '</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:12px 0;">' + q.options.map((o, i) => '<button type="button" data-o="' + i + '" style="' + arBt + 'font-size:1em;padding:12px;text-align:start;border-width:2px;' + (S.test && pick === i ? 'background:#e0f2fe;border-color:#0369a1;' : '') + '"><span style="color:#94a3b8;margin-inline-end:8px;">' + ['أ', 'ب', 'ج', 'د'][i] + '</span><bdi>' + escHtml(o) + '</bdi></button>').join('') + '</div>' +
+        '<div data-res style="font-weight:800;min-height:28px;"></div><div data-steps style="display:none;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:8px 14px;font-size:.9em;">' + q.steps.map(t => '<div>' + escHtml(t) + '</div>').join('') + '</div></div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;padding:8px 12px;border-top:1px solid #e2e8f0;background:#fff;">' + (S.i ? pill('data-prev', '→ السابق') : '') + (S.test ? '' : pill('data-show', 'اعرض الشرح') + (q.tip ? pill('data-tip', '💡 طريقة الحل') : '')) + '<span style="flex:1;"></span>' + (S.i < n - 1 ? pill('data-next', 'التالي ←', true) : pill('data-end', S.test ? 'أنهِ واعرض النتيجة' : 'النتيجة', true)) + '</div>';
+    };
+    const report = () => {
+      stopTick(); run++; hush(); const L = S.list, ok = L.filter((q, i) => S.picks[i] === q.a).length, by = {};
+      L.forEach((q, i) => { const k = q.skill || 'أسئلتي'; by[k] = by[k] || [0, 0]; by[k][1]++; if (S.picks[i] === q.a) by[k][0]++; });
+      box.innerHTML = '<div style="padding:6px 10px;border-bottom:1px solid #e2e8f0;background:#fff;">' + pill('data-home', '→ رجوع') + ' ' + pill('data-again', 'أعد المحاولة بأسئلة جديدة') + '</div><div style="flex:1;overflow:auto;padding:14px 18px;">' +
+        '<div style="text-align:center;font-size:44px;font-weight:800;color:#0b5563;"><bdi dir="ltr">' + ok + ' / ' + L.length + '</bdi></div>' +
+        Object.keys(by).map(k => '<div style="display:flex;align-items:center;gap:10px;margin:6px 0;font-weight:700;"><span style="width:150px;">' + escHtml(k) + '</span><span style="flex:1;height:12px;background:#e2e8f0;border-radius:99px;overflow:hidden;"><span style="display:block;height:100%;width:' + by[k][0] / by[k][1] * 100 + '%;background:' + (by[k][0] / by[k][1] >= .7 ? '#15803d' : '#d97706') + ';"></span></span><span dir="ltr">' + by[k][0] + '/' + by[k][1] + '</span></div>').join('') +
+        '<h4 style="margin:14px 0 6px;">مراجعة ما لم يُجب عنه إجابة صحيحة</h4>' + (L.map((q, i) => S.picks[i] === q.a ? '' : '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:8px 14px;margin:8px 0;line-height:1.9;"><b style="white-space:pre-line;">' + escHtml(q.q) + '</b><div style="color:#15803d;">الصحيح: <bdi>' + escHtml(q.options[q.a]) + '</bdi></div><div style="color:#475569;font-size:13px;">' + q.steps.map(escHtml).join(' · ') + '</div></div>').join('') || '<div>لا أخطاء، أحسنت.</div>') + '</div>';
+    };
     box.addEventListener('change', (e) => e.stopPropagation());
     box.addEventListener('click', (e) => {
-      const o = e.target.closest('[data-o]');
-      if (o && cur) { const ok = Number(o.dataset.o) === cur.a; o.style.background = ok ? '#dcfce7' : '#fee2e2'; const r = view.querySelector('[data-res]'); r.textContent = ok ? 'إجابة صحيحة، أحسنت' : 'حاول مرة أخرى'; r.style.color = ok ? '#15803d' : '#b42318'; return; }
-      const b = e.target.closest('[data-a]'); if (!b) return; const k = b.dataset.a;
-      if (k.startsWith('g-')) pick(k.slice(2));
-      else if (k === 'own') pick('own');
-      else if (k === 'load') { mine = parseOwn($('[data-own]').value); at = 0; if (!mine.length) return say('اكتب السؤال ثم | ثم الإجابة الصحيحة ثم | ثم خطأ'); next(); }
-      else if (!cur) return;
-      else if (k === 'next') next();
-      else if (k === 'explain') view.querySelector('[data-steps]').style.display = 'block';
-      else if (k === 'hear') readAll([cur.q].concat(cur.options.map((x, i) => ['الأول', 'الثاني', 'الثالث', 'الرابع'][i] + '، ' + x)));
-      else if (k === 'hear-ex') { view.querySelector('[data-steps]').style.display = 'block'; readAll(cur.steps); }
-      else if (k === 'board') { addText(cur.q + '\n' + cur.options.map((x, i) => ['أ', 'ب', 'ج', 'د'][i] + ') ' + x).join('     ')); say('أضيف السؤال إلى السبورة'); }
+      const t = e.target.closest('button'); if (!t) return; const d = t.dataset, q = S && S.list[S.i];
+      if (d.sec != null) { sec = Number(d.sec); home(); }
+      else if (d.go != null) { S = null; start(make([QUIZ[sec].skills[d.go]], 10), false); }
+      else if (d.test != null) { S = null; start(d.test === 'all' ? make(QUIZ[sec].skills, 20) : make([QUIZ[sec].skills[d.test]], 10), true); }
+      else if (d.own != null) box.querySelector('[data-ownbox]').style.display = 'block';
+      else if (d.load != null) { mine = parseOwn(box.querySelector('[data-mine]').value); if (!mine.length) return say('اكتب السؤال ثم | ثم الإجابة الصحيحة ثم | ثم خطأ'); S = null; start(mine, false); }
+      else if (d.home != null) home();
+      else if (d.again != null) { const names = new Set(S.list.map(x => x.skill)); const skills = QUIZ[sec].skills.filter(k => names.has(k.name)); const test = S.test, n = S.list.length; S = null; start(skills.length ? make(skills, n) : mine, test); }
+      else if (!q) return;
+      else if (d.o != null) {
+        const i = Number(d.o);
+        if (S.test) { S.picks[S.i] = i; draw(); return; }
+        if (S.picks[S.i] === undefined) S.picks[S.i] = i; // تحتسب أول محاولة
+        const good = i === q.a; t.style.background = good ? '#dcfce7' : '#fee2e2'; t.style.borderColor = good ? '#15803d' : '#b42318';
+        const r = box.querySelector('[data-res]'); r.textContent = good ? 'إجابة صحيحة، أحسنت' : 'حاول مرة أخرى'; r.style.color = good ? '#15803d' : '#b42318';
+      }
+      else if (d.next != null) { S.i++; draw(); }
+      else if (d.prev != null) { S.i--; draw(); }
+      else if (d.end != null) report();
+      else if (d.show != null) box.querySelector('[data-steps]').style.display = 'block';
+      else if (d.tip != null) { const r = box.querySelector('[data-res]'); r.textContent = q.tip; r.style.color = '#b45309'; }
+      else if (d.big != null) { S.big = !S.big; draw(); }
+      else if (d.board != null) { addText((q.passage ? q.passage + '\n' : '') + q.q + '\n' + q.options.map((x, i) => ['أ', 'ب', 'ج', 'د'][i] + ') ' + x).join('     ')); say('أضيف السؤال إلى السبورة'); }
+      else if (d.hear != null) {
+        if (!window.speechSynthesis) return say('القراءة الصوتية غير متاحة في هذا المتصفح');
+        hush(); const u = new SpeechSynthesisUtterance(sayMath((q.passage ? q.passage + '. ' : '') + q.q + '. ' + q.options.join('، '))); const v = arVoices()[0]; if (v) u.voice = v; u.lang = 'ar-SA'; u.rate = .9; window.speechSynthesis.speak(u);
+      }
     });
-    pick(keys[0]);
-    new MutationObserver((m, o) => { if (!box.isConnected) { run++; hush(); o.disconnect(); } }).observe(root, { childList: true });
+    home();
+    new MutationObserver((m, o) => { if (!box.isConnected) { stopTick(); hush(); o.disconnect(); } }).observe(root, { childList: true, subtree: true });
   }
 
   // ---------- رسم بياني وهندسة: محرك داخلي دون مكتبات خارجية ----------
@@ -6916,7 +7392,7 @@
   // تجمع أزرار السبورة في مجموعات تفتح كل منها لوحة عائمة، والأزرار نفسها تبقى كما هي
   function groupTools(root, p, css) {
     const GROUPS = {
-      ext: ['🌐', 'خدمات', ['yt', 'labs', 'maps', 'quran', 'arabic', 'english', 'desmos']],
+      ext: ['🌐', 'خدمات', ['yt', 'math', 'labs', 'maps', 'quran', 'arabic', 'english', 'desmos']],
       write: ['✏️', 'الكتابة', ['t:pen', 't:hl', 't:er', 't:line', 't:text', 'shapes', 'colors', 'sizes']],
       math: ['📐', 'الهندسة', ['graph', 'fn', 'geo', 'calc', 'drill']],
       view: ['🎯', 'الصف', ['wheel', 'spot', 'mag', 'play', 'bgs', 'img', 'zin', 'zfit', 'zout', 't:pan']],
@@ -6980,8 +7456,8 @@
     const bar = 'display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px 10px;background:' + p.surfaceSoft + ';';
     root.innerHTML =
       '<div style="' + bar + 'border-bottom:1px solid ' + p.borderSoft + ';">' +
-        '<b style="color:' + p.brandDark + ';white-space:nowrap;margin-inline-end:auto;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="86 16 228 228" width="46" height="46" role="img" aria-label="TH993" style="width:46px!important;height:46px!important;min-width:46px;flex:none;overflow:visible;vertical-align:middle"><circle cx="200" cy="130" r="108" fill="#ffffff" stroke="#0e7c6b" stroke-width="7"/><circle cx="200" cy="130" r="99" fill="none" stroke="#c9a227" stroke-width="2.5"/><g fill="#0b4f5e" transform="translate(95.7295,138) scale(0.0576,-0.0576)"><path transform="translate(0,0)" d="M799 775Q722 775 679.0 817.5Q636 860 636 930Q636 997 692.5 1075.5Q749 1154 848.0 1224.0Q947 1294 1074 1337Q1122 1353 1186.0 1363.5Q1250 1374 1317.5 1379.0Q1385 1384 1440 1384Q1515 1384 1592.5 1374.5Q1670 1365 1716 1355Q1772 1345 1835.0 1340.0Q1898 1335 1927 1335Q2001 1335 2073.0 1360.0Q2145 1385 2202.0 1425.0Q2259 1465 2287 1509Q2294 1521 2298.5 1523.5Q2303 1526 2306 1526Q2317 1526 2317 1516Q2317 1502 2284 1460Q2234 1401 2148.5 1354.5Q2063 1308 1957.0 1281.0Q1851 1254 1739 1254Q1690 1254 1628.0 1261.5Q1566 1269 1471 1289Q1389 1305 1320.0 1312.0Q1251 1319 1204 1319Q1114 1319 1019.5 1282.0Q925 1245 844.5 1185.5Q764 1126 714.0 1057.0Q664 988 664 923Q664 876 695.0 841.5Q726 807 789 807Q846 807 915.0 852.5Q984 898 1049.0 965.5Q1114 1033 1160.0 1102.5Q1206 1172 1218 1221Q1222 1239 1224.5 1242.5Q1227 1246 1230 1246Q1241 1246 1241 1221Q1241 1138 1199.5 1058.5Q1158 979 1091.5 915.0Q1025 851 948.0 813.0Q871 775 799 775ZM259 -2Q191 -2 132.0 18.1Q73 38 36.5 75.5Q0 113 0 165Q0 210 31.5 229.5Q63 249 94 249Q110 249 127.0 238.0Q144 227 144 203Q144 184 127.5 168.5Q111 153 88 153Q75 153 62.5 155.0Q50 157 40 163V157Q40 90 105.5 58.0Q171 26 267 26Q418 26 581.5 136.5Q745 247 888 472Q932 540 988.0 612.0Q1044 684 1111 763Q1226 895 1328.5 990.0Q1431 1085 1503.0 1136.0Q1575 1187 1595 1187Q1609 1187 1609 1178Q1609 1167 1589 1155Q1536 1120 1498.5 1090.0Q1461 1060 1425.0 1017.5Q1389 975 1342.0 906.5Q1295 838 1223 726Q1049 457 883.0 297.0Q717 137 560.5 67.5Q404 -2 259 -2Z"/><path transform="translate(1127,0)" d="M190 -2Q111 -2 55.5 37.5Q0 77 0 132Q0 178 31.0 196.5Q62 215 93 215Q110 215 126.5 205.0Q143 195 143 170Q143 151 126.0 136.0Q109 121 86 121Q73 121 61.0 122.5Q49 124 39 130V124Q39 81 82.0 52.5Q125 24 198 24Q240 24 279.0 36.0Q318 48 359 68Q411 93 472.0 142.5Q533 192 617.0 283.5Q701 375 819 523Q758 505 712 490Q603 452 498.0 392.5Q393 333 338 250Q334 241 327 241Q320 241 322 249Q323 252 323.5 255.5Q324 259 329 269Q345 303 385.5 337.5Q426 372 475.0 403.0Q524 434 563 454Q608 477 676.0 502.0Q744 527 844 555Q967 722 1073.0 843.5Q1179 965 1241 1029Q1141 967 1073.5 943.5Q1006 920 957 920Q906 920 872.5 945.0Q839 970 839 1019Q839 1069 867.0 1118.1Q895 1167 977 1231Q1015 1262 1025.5 1275.0Q1036 1288 1036 1298Q1036 1328 1004.5 1347.0Q973 1366 905 1366Q831 1366 756.5 1338.5Q682 1311 623 1257Q608 1243 598 1243Q587 1243 587 1253Q587 1258 592.5 1264.0Q598 1270 605 1278Q661 1328 741.0 1357.5Q821 1387 905 1387Q988 1387 1034.0 1356.5Q1080 1326 1080 1273Q1080 1217 1048.5 1163.5Q1017 1110 926 1051Q894 1031 885.0 1020.5Q876 1010 876 996Q876 982 896.5 964.5Q917 947 970 947Q1033 947 1128.5 994.0Q1224 1041 1319 1124Q1411 1206 1472.0 1257.0Q1533 1308 1575.5 1338.5Q1618 1369 1654 1387Q1668 1393 1677.0 1397.0Q1686 1401 1690 1401Q1704 1401 1704 1394Q1704 1392 1683 1379Q1675 1375 1660.0 1365.5Q1645 1356 1610 1330Q1510 1248 1393.0 1099.0Q1276 950 1127 741Q1099 704 1071.0 669.5Q1043 635 1017 602Q1097 623 1193.0 646.5Q1289 670 1404 698Q1416 713 1429.0 728.0Q1442 743 1455 759Q1566 890 1693.5 1007.5Q1821 1125 1944.0 1215.5Q2067 1306 2169.5 1358.0Q2272 1410 2333 1410Q2377 1410 2400.0 1389.5Q2423 1369 2423 1339Q2423 1289 2362.0 1211.0Q2301 1133 2186.5 1044.0Q2072 955 1912.5 869.0Q1753 783 1555 718Q1450 590 1365.0 469.5Q1280 349 1229.5 255.5Q1179 162 1179 115Q1179 66 1198.0 44.5Q1217 23 1263 23Q1337 23 1417.5 80.0Q1498 137 1568.0 240.0Q1638 343 1679 480Q1687 510 1703 510Q1711 510 1714 481Q1718 438 1695.0 376.0Q1672 314 1627.0 248.5Q1582 183 1522.5 126.0Q1463 69 1394.5 33.5Q1326 -2 1255 -2Q1192 -2 1159.0 39.5Q1126 81 1126 127Q1126 222 1179.5 351.5Q1233 481 1379 667Q1288 642 1187.5 617.5Q1087 593 989 568Q834 381 707.0 259.0Q580 137 461 70Q394 31 322.5 14.5Q251 -2 190 -2ZM1585 753Q1754 817 1900.0 903.0Q2046 989 2155.5 1078.0Q2265 1167 2326.5 1241.0Q2388 1315 2388 1355Q2388 1389 2340 1389Q2282 1389 2195.5 1335.5Q2109 1282 2005.5 1191.5Q1902 1101 1794.0 987.0Q1686 873 1585 753Z"/></g><g fill="#a9851c" transform="translate(150.3232,200) scale(0.0254,-0.0254)"><path transform="translate(0,0)" d="M422 -2Q336 -2 272.5 26.0Q209 54 175.0 97.5Q141 141 141 185Q143 222 165.5 246.0Q188 270 225 270Q258 270 273.5 250.0Q289 230 288 211Q288 199 284.0 191.0Q280 183 272 171Q261 155 261 131Q260 107 284.5 82.0Q309 57 347.5 40.5Q386 24 427 24Q565 24 696.5 123.5Q828 223 941.0 404.0Q1054 585 1136 830Q1015 691 910.5 630.0Q806 569 714 569Q591 569 511.5 645.5Q432 722 448 856Q459 964 509.5 1063.5Q560 1163 638.5 1240.5Q717 1318 813.0 1363.0Q909 1408 1012 1408Q1178 1408 1255.5 1306.0Q1333 1204 1316 1025Q1304 895 1252.5 752.5Q1201 610 1116.5 475.5Q1032 341 919.5 231.5Q807 122 673 56Q609 25 545.5 11.5Q482 -2 422 -2ZM712 593Q794 593 880.5 647.0Q967 701 1041.0 788.5Q1115 876 1161.5 977.5Q1208 1079 1210 1173Q1214 1292 1169.5 1335.0Q1125 1378 1032 1378Q967 1378 899.0 1336.0Q831 1294 768.5 1225.0Q706 1156 656.0 1073.0Q606 990 576.0 906.5Q546 823 544 754Q543 685 584.0 639.0Q625 593 712 593Z"/><path transform="translate(1209,0)" d="M422 -2Q336 -2 272.5 26.0Q209 54 175.0 97.5Q141 141 141 185Q143 222 165.5 246.0Q188 270 225 270Q258 270 273.5 250.0Q289 230 288 211Q288 199 284.0 191.0Q280 183 272 171Q261 155 261 131Q260 107 284.5 82.0Q309 57 347.5 40.5Q386 24 427 24Q565 24 696.5 123.5Q828 223 941.0 404.0Q1054 585 1136 830Q1015 691 910.5 630.0Q806 569 714 569Q591 569 511.5 645.5Q432 722 448 856Q459 964 509.5 1063.5Q560 1163 638.5 1240.5Q717 1318 813.0 1363.0Q909 1408 1012 1408Q1178 1408 1255.5 1306.0Q1333 1204 1316 1025Q1304 895 1252.5 752.5Q1201 610 1116.5 475.5Q1032 341 919.5 231.5Q807 122 673 56Q609 25 545.5 11.5Q482 -2 422 -2ZM712 593Q794 593 880.5 647.0Q967 701 1041.0 788.5Q1115 876 1161.5 977.5Q1208 1079 1210 1173Q1214 1292 1169.5 1335.0Q1125 1378 1032 1378Q967 1378 899.0 1336.0Q831 1294 768.5 1225.0Q706 1156 656.0 1073.0Q606 990 576.0 906.5Q546 823 544 754Q543 685 584.0 639.0Q625 593 712 593Z"/><path transform="translate(2418,0)" d="M283 -238Q188 -238 105.0 -208.0Q22 -178 -29.0 -134.0Q-80 -90 -80 -49Q-80 -20 -62.5 -1.0Q-45 18 -17 18Q10 18 27.0 -1.0Q44 -20 44 -57Q44 -83 39 -110Q69 -159 141.0 -187.0Q213 -215 278 -215Q412 -215 539.0 -154.0Q666 -93 767.5 11.0Q869 115 929.0 245.5Q989 376 989 515Q989 562 962.0 586.5Q935 611 891 611Q805 611 715.5 565.0Q626 519 581 453Q574 443 571.5 434.5Q569 426 565 415Q558 394 539 394Q523 394 523 415Q523 427 532.0 443.5Q541 460 551 471Q585 507 619.5 534.5Q654 562 705.0 591.5Q756 621 837 662Q982 736 1066.0 828.0Q1150 920 1185.5 1017.5Q1221 1115 1221 1203Q1221 1307 1177.5 1345.0Q1134 1383 1057 1383Q988 1383 913.0 1342.5Q838 1302 767.0 1235.5Q696 1169 638.5 1090.5Q581 1012 547.0 935.0Q513 858 513 797Q513 760 528.5 735.0Q544 710 586 710Q640 710 704.0 752.0Q768 794 826.5 861.5Q885 929 925.5 1006.0Q966 1083 973 1153Q977 1172 985 1172Q995 1172 995 1149Q995 1067 951.5 984.5Q908 902 841.5 833.5Q775 765 704.0 724.0Q633 683 577 683Q515 683 473.0 721.5Q431 760 431 836Q431 905 468.5 983.5Q506 1062 570.0 1137.5Q634 1213 715.5 1274.5Q797 1336 885.5 1373.0Q974 1410 1060 1410Q1202 1410 1278.0 1348.0Q1354 1286 1354 1159Q1354 1087 1298.5 992.0Q1243 897 1133.0 804.0Q1023 711 857 643Q976 666 1057.0 611.0Q1138 556 1138 435Q1138 360 1093.5 270.0Q1049 180 969.0 90.5Q889 1 781.5 -73.5Q674 -148 547.0 -193.0Q420 -238 283 -238Z"/></g></svg>' + (x ? ' — ' + escHtml(x.subjectName + ' · ' + x.gradeName + ' ' + x.sectionCode) : '') + '</b>' +
-        b('open', icon('file') + 'فتح ملف', 'PDF وWord وExcel وPowerPoint وفيديو وصور') + b('yt', '<span style="width:22px;height:22px;border-radius:50%;background:#dc2626;color:#fff;font-size:10px;display:inline-flex;align-items:center;justify-content:center;">▶</span> يوتيوب', 'عرض مقطع يوتيوب') + b('labs', icon('lab') + 'المعامل', 'معامل الفيزياء والكيمياء والأحياء داخل السبورة') + b('graph', '📈 رسم وهندسة', 'رسم الدوال والأشكال الهندسية داخل السبورة') + b('maps', '🌍 الخرائط', 'خرائط سياسية وكرة أرضية وخرائط جوجل') + b('quran', '📖 القرآن', 'مصحف المدينة وتلاوات أئمة الحرمين') + b('english', 'ABC English', 'مساعد اللغة الإنجليزية') + b('desmos', 'Desmos', 'حاسبة ديزموس البيانية في نافذة عائمة') + b('fn', 'ƒ(x)', 'رسم الدوال') +
+        '<b style="color:' + p.brandDark + ';white-space:nowrap;margin-inline-end:auto;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="1 -768 2558 888" width="127" height="44" role="img" aria-label="Th993" style="width:127px!important;height:44px!important;min-width:127px;flex:none;overflow:visible;vertical-align:middle"><path fill="#0b5563" stroke="#0b5563" stroke-width="12" d="M388 70Q487 70 569 28Q651 -15 718 -88Q784 -162 834 -253Q866 -311 894 -371Q922 -431 946 -484Q970 -538 989 -577Q1008 -616 1021 -633Q966 -653 894 -668Q823 -684 716 -690Q641 -694 582 -673Q524 -652 484 -616Q443 -581 422 -539Q400 -497 400 -458Q400 -421 417 -398Q434 -374 462 -363Q489 -352 518 -352Q554 -352 581 -367Q608 -382 626 -404Q645 -425 654 -444Q664 -464 664 -473V-474Q669 -480 674 -480Q684 -480 684 -466Q679 -423 654 -391Q628 -359 592 -342Q556 -325 516 -325Q475 -325 437 -345Q399 -365 375 -403Q351 -441 351 -495Q351 -539 370 -582Q390 -626 430 -662Q469 -699 530 -721Q591 -743 674 -743Q748 -743 808 -729Q869 -715 924 -694Q980 -674 1037 -654Q1053 -674 1074 -692Q1096 -709 1118 -709Q1138 -709 1138 -697Q1138 -685 1124 -685Q1109 -685 1093 -672Q1077 -660 1065 -645Q1136 -622 1200 -606Q1265 -589 1312 -589Q1357 -589 1376 -596Q1396 -603 1396 -619Q1396 -625 1398 -630Q1401 -634 1408 -634Q1413 -634 1415 -626Q1417 -617 1417 -612Q1417 -588 1392 -573Q1366 -558 1328 -558Q1295 -558 1248 -567Q1202 -576 1150 -590Q1098 -605 1049 -623Q1012 -563 986 -500Q961 -438 940 -375Q918 -312 894 -251Q845 -129 775 -52Q705 24 610 60Q514 95 388 95Q273 95 192 61Q111 27 68 -32Q26 -90 26 -162Q26 -224 46 -275Q67 -326 104 -360Q140 -394 187 -405Q194 -405 194 -400Q194 -395 189 -392Q137 -361 110 -304Q82 -248 82 -186Q82 -104 124 -47Q165 10 234 40Q304 70 388 70ZM895 8Q937 -78 982 -172Q1028 -267 1076 -363Q1124 -459 1171 -546Q1188 -576 1202 -593Q1217 -610 1241 -610Q1250 -610 1262 -607Q1274 -604 1285 -606Q1272 -592 1250 -557Q1227 -522 1200 -473Q1172 -424 1142 -368Q1111 -311 1082 -254Q1052 -196 1027 -146Q1047 -172 1068 -195Q1089 -218 1109 -235Q1131 -255 1164 -277Q1198 -299 1232 -315Q1265 -331 1285 -331Q1292 -331 1295 -330Q1295 -330 1284 -310Q1273 -290 1256 -259Q1240 -228 1222 -192Q1205 -156 1192 -124Q1179 -91 1175 -70Q1172 -54 1172 -43Q1172 -27 1178 -22Q1184 -16 1191 -16Q1208 -16 1228 -34Q1247 -51 1266 -78Q1285 -105 1302 -136Q1318 -166 1328 -193Q1340 -193 1340 -184Q1329 -157 1312 -124Q1296 -92 1275 -63Q1254 -34 1229 -15Q1204 4 1176 4Q1156 4 1135 -10Q1114 -24 1114 -61Q1114 -72 1116 -84Q1118 -97 1123 -113Q1129 -133 1143 -158Q1157 -182 1179 -219Q1189 -236 1189 -246Q1189 -258 1177 -258Q1167 -258 1150 -248Q1133 -238 1107 -213Q1082 -189 1045 -143Q1008 -97 966 -14Q959 -1 950 0Q942 0 928 1Q919 2 910 2Q901 3 895 8Z"/><path fill="#a9771c" stroke="#a9771c" stroke-width="12" d="M1363 23Q1357 19 1359 13Q1360 11 1363 8Q1475 -72 1555 -176Q1635 -280 1670 -416Q1676 -439 1678 -455Q1681 -471 1681 -489Q1681 -518 1668 -538Q1656 -559 1624 -559Q1588 -559 1554 -535Q1520 -511 1492 -474Q1464 -437 1448 -396Q1431 -356 1431 -323Q1431 -299 1444 -283Q1456 -267 1482 -267Q1517 -267 1544 -290Q1570 -314 1589 -346Q1608 -379 1620 -406Q1621 -409 1624 -410Q1629 -412 1635 -409Q1638 -406 1636 -403Q1626 -376 1608 -343Q1589 -310 1564 -279Q1539 -248 1509 -228Q1479 -209 1446 -209Q1410 -209 1392 -232Q1374 -254 1374 -287Q1374 -321 1390 -360Q1407 -400 1435 -438Q1463 -477 1498 -509Q1533 -541 1570 -560Q1607 -579 1642 -579Q1677 -579 1699 -562Q1721 -544 1732 -516Q1742 -489 1742 -458Q1742 -402 1718 -346Q1693 -289 1652 -236Q1612 -182 1562 -134Q1513 -85 1463 -46Q1413 -6 1370 23Q1367 25 1363 23ZM1765 23Q1759 19 1761 13Q1762 11 1765 8Q1877 -72 1957 -176Q2037 -280 2072 -416Q2078 -439 2080 -455Q2083 -471 2083 -489Q2083 -518 2070 -538Q2058 -559 2026 -559Q1990 -559 1956 -535Q1922 -511 1894 -474Q1866 -437 1850 -396Q1833 -356 1833 -323Q1833 -299 1846 -283Q1858 -267 1884 -267Q1919 -267 1946 -290Q1972 -314 1991 -346Q2010 -379 2022 -406Q2023 -409 2026 -410Q2031 -412 2037 -409Q2040 -406 2038 -403Q2028 -376 2010 -343Q1991 -310 1966 -279Q1941 -248 1911 -228Q1881 -209 1848 -209Q1812 -209 1794 -232Q1776 -254 1776 -287Q1776 -321 1792 -360Q1809 -400 1837 -438Q1865 -477 1900 -509Q1935 -541 1972 -560Q2009 -579 2044 -579Q2079 -579 2101 -562Q2123 -544 2134 -516Q2144 -489 2144 -458Q2144 -402 2120 -346Q2095 -289 2054 -236Q2014 -182 1964 -134Q1915 -85 1865 -46Q1815 -6 1772 23Q1769 25 1765 23ZM2148 12Q2125 12 2100 7Q2075 2 2056 -12V-18L2062 -24L2068 -26Q2082 -19 2102 -15Q2121 -11 2137 -11Q2176 -11 2218 -32Q2260 -53 2296 -88Q2332 -122 2354 -163Q2377 -204 2377 -244Q2377 -276 2356 -291Q2336 -306 2308 -306Q2291 -306 2272 -302Q2254 -297 2237 -292L2230 -295L2229 -304L2233 -310Q2260 -321 2299 -340Q2338 -359 2376 -385Q2414 -411 2439 -443Q2464 -475 2464 -512Q2464 -548 2426 -548Q2400 -548 2374 -533Q2347 -518 2324 -498Q2302 -477 2286 -458H2281L2274 -465V-470Q2297 -498 2325 -523Q2353 -548 2386 -564Q2420 -580 2458 -580Q2488 -580 2511 -566Q2534 -552 2534 -519Q2534 -481 2510 -450Q2487 -420 2452 -396Q2416 -373 2378 -356Q2340 -339 2310 -328Q2340 -328 2372 -320Q2404 -312 2426 -292Q2448 -272 2448 -236Q2448 -190 2420 -146Q2391 -102 2345 -66Q2299 -30 2247 -9Q2195 12 2148 12Z"/></svg>' + (x ? ' — ' + escHtml(x.subjectName + ' · ' + x.gradeName + ' ' + x.sectionCode) : '') + '</b>' +
+        b('open', icon('file') + 'فتح ملف', 'PDF وWord وExcel وPowerPoint وفيديو وصور') + b('yt', '<span style="width:22px;height:22px;border-radius:50%;background:#dc2626;color:#fff;font-size:10px;display:inline-flex;align-items:center;justify-content:center;">▶</span> يوتيوب', 'عرض مقطع يوتيوب') + b('math', '<span style="font-size:18px;font-weight:800;color:#0e7c6b;">∑</span> الرياضيات', 'معمل الرياضيات التفاعلي') + b('labs', icon('lab') + 'المعامل', 'معامل الفيزياء والكيمياء والأحياء داخل السبورة') + b('graph', '📈 رسم وهندسة', 'رسم الدوال والأشكال الهندسية داخل السبورة') + b('maps', '🌍 الخرائط', 'خرائط سياسية وكرة أرضية وخرائط جوجل') + b('quran', '📖 القرآن', 'مصحف المدينة وتلاوات أئمة الحرمين') + b('english', 'ABC English', 'مساعد اللغة الإنجليزية') + b('desmos', 'Desmos', 'حاسبة ديزموس البيانية في نافذة عائمة') + b('fn', 'ƒ(x)', 'رسم الدوال') +
         b('arabic', '<span style="font-family:\'Noto Naskh Arabic\',Tahoma,serif;font-size:21px;font-weight:700;line-height:1;">ع</span> العربية', 'القراءة والإملاء والإعراب والخط العربي') + b('drill', '🎯 قدرات ونافس', 'مسائل القدرات ونافس مع الشرح') +
         b('prev', '‹', 'الصفحة السابقة') + '<span data-page style="flex:none;font-weight:800;font-size:13px;min-width:44px;text-align:center;"></span>' + b('next', '›', 'الصفحة التالية') + b('add', '＋', 'صفحة جديدة') +
         b('full', '⛶', 'ملء الشاشة') + b('close', '✕', 'إغلاق السبورة') + '</div>' +
@@ -7612,7 +8088,8 @@
       else if (act === 'mag') { if (mag) { mag.remove(); mag = null; } else { mag = document.createElement('canvas'); mag.width = mag.height = 440; mag.style.cssText = 'position:absolute;width:220px;height:220px;border-radius:50%;border:4px solid ' + p.brand + ';box-shadow:0 10px 30px rgba(15,23,42,.35);pointer-events:none;display:none;background:#fff;z-index:4;'; stage.appendChild(mag); note('مرّر المؤشر أو إصبعك لتكبير الموضع'); } }
       else if (act === 'img' || act === 'open') q('[data-file]').click();
       else if (act === 'yt') youtube();
-      else if (act === 'labs') return labsPanel(root);
+      else if (act === 'labs') return labsPanel(root, addImage);
+      else if (act === 'math') return mathLab(root, panel, addImage);
       else if (act === 'wheel') return nameWheel(root);
       else if (act === 'desmos') closeMenu(), floatWin('https://www.desmos.com/calculator?lang=ar', 'td-desmos');
       else if (act === 'maps') return mapsWindow(root, addImage, note);
@@ -8875,7 +9352,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '18.1', source: scanSource, url: location.pathname,
+      version: '19.1', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -8885,7 +9362,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 18.1'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 19.1'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -9213,7 +9690,7 @@
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
           '<div class="td-ttl" style="display:flex;align-items:center;gap:8px;padding:3px 16px 3px 8px;border-radius:14px;background:linear-gradient(135deg,#0369a1,#0284c7);color:#fff;box-shadow:0 4px 12px rgba(3,105,161,.3);white-space:nowrap;">' +
             '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="#fff" fill-opacity=".18"/><path d="M8 17l5.5 5.5L24 10.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">18.1</small></div>' +
+            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">19.1</small></div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + hubName() + '</button>' +
