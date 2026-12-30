@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         التحضير الذكي (تجريبي)
 // @namespace    https://tahdeer-ai.com/dev
-// @version      17.9
+// @version      18.0
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       التحضير الذكي
 // @match        https://tahdeer-ai.com/
@@ -23,7 +23,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '17.9'); return; }
+  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '18.0'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -5940,22 +5940,19 @@
     const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;background:#f4efdd;';
     const bt = 'border:1px solid #9bbfa8;background:#fff;color:#14412c;border-radius:8px;padding:5px 10px;font-family:inherit;font-weight:700;font-size:12px;cursor:pointer;';
     const btn = (k, l) => '<button type="button" data-q="' + k + '" style="' + bt + '">' + l + '</button>';
-    const qSide = (k, mark, title) => '<button type="button" data-q="' + k + '" title="' + title + '" aria-label="' + title + '" style="flex:none;align-self:center;width:40px;height:90px;border:1px solid #9bbfa8;background:#fff;color:#14532d;border-radius:12px;font-size:28px;font-weight:800;cursor:pointer;">' + mark + '</button>';
+    const qSide = (k, mark, title) => '<button type="button" dir="ltr" data-q="' + k + '" title="' + title + '" aria-label="' + title + '" style="flex:none;align-self:center;width:40px;height:90px;border:1px solid #9bbfa8;background:#fff;color:#14532d;border-radius:12px;font-size:28px;font-weight:800;cursor:pointer;">' + mark + '</button>';
     box.innerHTML = '<div style="display:flex;gap:5px;flex-wrap:wrap;padding:6px 8px;border-bottom:1px solid #cfdccf;align-items:center;justify-content:center;background:#fff;"><select data-sura style="' + bt + 'max-width:170px;"><option>السور…</option></select>' + btn('prev', '→ السابقة') + '<input data-page type="number" min="1" max="604" aria-label="رقم الصفحة" style="' + bt + 'width:64px;">' + btn('next', 'التالية ←') +
       '<select data-rec style="' + bt + '">' + RECITERS.map(r => '<option value="' + r[0] + '"' + (r[0] === qp.reciter ? ' selected' : '') + '>' + r[1] + '</option>').join('') + '</select>' + btn('play', '▶ تلاوة الصفحة') + btn('stop', '■') +
       '<select data-times style="' + bt + '">' + [1, 2, 3, 5, 10].map(n => '<option value="' + n + '">' + (n === 1 ? 'بلا تكرار' : 'كرر كل آية ' + n) + '</option>').join('') + '</select>' + btn('turn', 'قلب تلقائي: مفعّل') + btn('zoom', '🔍 تكبير الخط') + btn('tafsir', '📚 التفسير') + '</div>' +
       '<div data-now style="text-align:center;font-size:12.5px;font-weight:800;color:#14532d;min-height:20px;"></div>' +
       '<div data-main style="position:relative;flex:1;min-height:0;display:flex;flex-wrap:wrap;gap:8px;padding:0 8px 6px;">' +
         '<div style="flex:3 1 320px;min-width:0;min-height:0;height:100%;display:flex;align-items:stretch;gap:6px;">' + qSide('prev', '›', 'الصفحة السابقة') +
-          '<div data-view style="flex:1;min-width:0;overflow:auto;display:flex;justify-content:center;align-items:flex-start;perspective:1800px;"><div data-leaf style="position:relative;height:100%;aspect-ratio:345/590;max-width:100%;box-sizing:border-box;display:flex;flex-direction:column;background:#14532d;border-radius:10px;padding:9px;box-shadow:0 10px 30px rgba(20,65,44,.35);">' +
-            '<div style="flex:1;min-height:0;display:flex;flex-direction:column;background:#fffdf4;border:2px solid #d9b75a;outline:4px double #2f7d55;outline-offset:-10px;border-radius:5px;padding:12px;">' +
-              '<div style="display:flex;justify-content:space-between;gap:8px;font:700 12px Tahoma;color:#14532d;border-bottom:1px solid #d9b75a;padding:0 4px 3px;"><span data-head-sura></span><span data-head-page></span></div>' +
-              '<div data-paper style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;font:700 13px Tahoma;color:#64748b;">جاري فتح المصحف…</div></div></div></div>' + qSide('next', '‹', 'الصفحة التالية') + '</div>' +
+          '<div data-view style="flex:1;min-width:0;min-height:0;overflow:auto;display:flex;perspective:1800px;"><div data-leaf style="position:relative;flex:none;margin:auto;background:#fff;box-shadow:0 8px 24px rgba(0,0,0,.25);"><div data-paper style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;font:700 13px Tahoma;color:#64748b;">جاري فتح المصحف…</div></div></div>' + qSide('next', '‹', 'الصفحة التالية') + '</div>' +
         '<div data-panel hidden style="flex:2 1 260px;min-width:0;min-height:0;max-height:100%;display:flex;flex-direction:column;background:#fff;border:1px solid #9bbfa8;border-radius:10px;overflow:hidden;">' +
           '<div style="display:flex;gap:4px;flex-wrap:wrap;padding:6px;border-bottom:1px solid #cfdccf;">' + TAFASIR.map(t => '<button type="button" data-t="' + t[0] + '" aria-pressed="false" style="' + bt + '">' + t[1] + '</button>').join('') + '</div>' +
           '<div style="display:flex;gap:5px;padding:5px 8px;align-items:center;"><b data-ayah-name style="color:#14532d;font-size:13px;margin-inline-end:auto;">اضغط على آية في المصحف</b>' + btn('from', '▶ تلاوة من هنا') + btn('a-', 'أ−') + btn('a+', 'أ+') + btn('tafsir', '✕') + '</div>' +
           '<div data-tbody style="flex:1;overflow:auto;padding:0 12px 12px;line-height:2.1;color:#111;"></div></div></div>' +
-      '<div style="font-size:10px;color:#64748b;text-align:center;padding:2px;">صفحات مصحف المدينة 1441هـ: <a href="https://github.com/quran-ws/quran-svg" target="_blank" rel="noopener">quran.ws</a> من ملفات <a href="https://qurancomplex.gov.sa/" target="_blank" rel="noopener">مجمع الملك فهد</a> · التفاسير: tafsir_api و QuranEnc.com · التلاوة: everyayah.com</div>';
+      '<div style="font-size:10px;color:#64748b;text-align:center;padding:2px;">صفحات <a href="https://qurancomplex.gov.sa/" target="_blank" rel="noopener">مجمع الملك فهد</a> (<a href="https://github.com/QuranHub/quran-pages-images" target="_blank" rel="noopener">QuranHub</a>) · مواضع الآيات: <a href="https://github.com/quran-ws/quran-svg" target="_blank" rel="noopener">quran.ws</a> · التفاسير: tafsir_api و QuranEnc.com · التلاوة: everyayah.com</div>';
     if (!panel(root, 'quran', 'القرآن الكريم', box, { w: 4000, h: 4000, close: () => setTimeout(quranMini, 0) })) { quranMini(); return; }
     const $ = (s) => box.querySelector(s), paper = $('[data-paper]'), leaf = $('[data-leaf]');
     // على الشاشة الضيقة يظهر التفسير لوحة سفلية فوق الصفحة
@@ -5983,38 +5980,45 @@
         catch (e) { if (!sel || sel.join(':') !== key) return; p.textContent = 'تعذر تحميل هذا التفسير، تحقق من الإنترنت.'; }
       }
     };
+    const fit = () => {
+      const v = $('[data-view]'), ratio = cur <= 2 ? 843 / 1140 : 807 / 1205;
+      if (!v.clientWidth || !v.clientHeight) return;
+      const w = Math.floor(zoom ? Math.min(v.clientWidth - 4, 1100) : Math.min(v.clientWidth - 4, (v.clientHeight - 4) * ratio));
+      leaf.style.width = w + 'px'; leaf.style.height = Math.floor(w / ratio) + 'px';
+    };
+    if (window.ResizeObserver) new ResizeObserver(fit).observe($('[data-view]'));
     const go = async (pg) => {
       pg = Math.max(1, Math.min(604, pg | 0 || 1));
       const from = cur; cur = pg; $('[data-page]').value = pg; setState(K_QURAN, String(pg));
       try {
-        const svg = await mushafPage(pg); if (cur !== pg) return;
-        svg.setAttribute('width', '100%'); svg.setAttribute('height', '100%'); svg.style.cssText = 'display:block;width:100%!important;height:100%!important;';
+        const [u, svg] = await Promise.all([
+          fetch(QURAN_IMG + pg + '.jpg').then(r => { if (!r.ok) throw new Error('img'); return r.blob(); }).then(dataUrl),
+          mushafPage(pg).catch(() => null)
+        ]);
+        if (cur !== pg) return;
+        const img = document.createElement('img'); img.alt = 'صفحة ' + pg; img.src = u;
+        img.style.cssText = 'display:block;width:100%!important;height:100%!important;max-width:none!important;';
         // تقليب كالمصحف المطبوع: الكعب يمين الصفحة
         if (from && from !== pg && leaf.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          const next = pg > from, ghost = leaf.cloneNode(true);
-          if (next) {
-            const r = leaf.getBoundingClientRect(), o = box.getBoundingClientRect();
-            ghost.removeAttribute('data-leaf'); ghost.style.cssText += ';position:absolute;pointer-events:none;z-index:3;left:' + (r.left - o.left) + 'px;top:' + (r.top - o.top) + 'px;width:' + r.width + 'px;height:' + r.height + 'px;transform-origin:right center;backface-visibility:hidden;';
+          if (pg > from) {
+            const r = leaf.getBoundingClientRect(), o = box.getBoundingClientRect(), ghost = leaf.cloneNode(true);
+            ghost.removeAttribute('data-leaf'); ghost.style.cssText += ';position:absolute;margin:0;pointer-events:none;z-index:3;left:' + (r.left - o.left) + 'px;top:' + (r.top - o.top) + 'px;width:' + r.width + 'px;height:' + r.height + 'px;transform-origin:right center;backface-visibility:hidden;';
             box.style.position = 'relative'; box.style.perspective = '1800px'; box.appendChild(ghost);
             ghost.animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(105deg)' }], { duration: 650, easing: 'ease-in' }).onfinish = () => ghost.remove();
             setTimeout(() => ghost.remove(), 900);
           } else leaf.animate([{ transform: 'rotateY(105deg)', transformOrigin: 'right center' }, { transform: 'rotateY(0deg)', transformOrigin: 'right center' }], { duration: 650, easing: 'ease-out' });
         }
-        paper.textContent = ''; paper.appendChild(svg);
-        const first = svg.querySelector('.ayahPolygon');
-        $('[data-head-sura]').textContent = first ? suraName(Number(first.getAttribute('surah'))) : '';
-        $('[data-head-page]').textContent = 'صفحة ' + pg;
-        mark();
-      } catch (e) {
-        // المصدر البديل: صورة صفحة المصحف (بلا تظليل للآيات)
-        try {
-          const r = await fetch(QURAN_IMG + pg + '.jpg'); if (!r.ok) throw new Error('img');
-          const u = await dataUrl(await r.blob()); if (cur !== pg) return;
-          const img = document.createElement('img'); img.src = u; img.alt = 'صفحة ' + pg; img.style.cssText = 'width:100%;height:100%;object-fit:contain;';
-          paper.textContent = ''; paper.appendChild(img); $('[data-head-sura]').textContent = ''; $('[data-head-page]').textContent = 'صفحة ' + pg;
-          showToast('تعذر المصحف التفاعلي، فعُرضت صورة الصفحة دون تظليل');
-        } catch (x) { if (cur === pg) paper.textContent = 'تعذر تحميل صفحة المصحف، تحقق من الإنترنت'; }
-      }
+        paper.textContent = ''; paper.appendChild(img);
+        if (svg) {
+          // طبقة شفافة لمواضع الآيات فوق الصورة (معايرة على هوامش صفحات هذه الطبعة)
+          const [W, H, k, tx, ty] = pg <= 2 ? [843, 1140, 1.86, 100.5, -20.7] : [807, 1205, 1.961, pg % 2 ? 72.2 : 68, 62.3];
+          svg.querySelectorAll('path:not(.ayahPolygon)').forEach(n => n.remove());
+          svg.setAttribute('preserveAspectRatio', 'none');
+          svg.style.cssText = 'position:absolute!important;display:block;overflow:hidden;mix-blend-mode:multiply;left:' + (tx / W * 100) + '%!important;top:' + (ty / H * 100) + '%!important;width:' + (345 * k / W * 100) + '%!important;height:' + (550 * k / H * 100) + '%!important;max-width:none!important;max-height:none!important;';
+          paper.appendChild(svg);
+        }
+        fit(); mark();
+      } catch (e) { if (cur === pg) paper.textContent = 'تعذر تحميل صفحة المصحف، تحقق من الإنترنت'; }
     };
     const view = () => {
       if (!box.isConnected) return;
@@ -6035,7 +6039,7 @@
       else if (k === 'from') { if (!sel) return; await qpStart(cur); const i = qp.list.findIndex(x => !x[2] && x[0] === sel[0] && x[1] === sel[1]); if (i > 0) { qp.i = i; qpPlayItem(); } }
       else if (k === 'stop') qpStop();
       else if (k === 'turn') { qp.turn = !qp.turn; b.textContent = 'قلب تلقائي: ' + (qp.turn ? 'مفعّل' : 'متوقف'); }
-      else if (k === 'zoom') { zoom = !zoom; b.textContent = zoom ? '🔍 الصفحة كاملة' : '🔍 تكبير الخط'; leaf.style.height = zoom ? 'auto' : '100%'; leaf.style.width = zoom ? '100%' : ''; leaf.style.flex = zoom ? 'none' : ''; }
+      else if (k === 'zoom') { zoom = !zoom; b.textContent = zoom ? '🔍 الصفحة كاملة' : '🔍 تكبير الخط'; fit(); }
       else if (k === 'tafsir') { const p = $('[data-panel]'); if (p.hidden) { openPanel(); showTafsir(); } else { p.hidden = true; p.style.display = 'none'; } }
       else if (k === 'a-' || k === 'a+') { size = Math.max(13, Math.min(34, size + (k === 'a+' ? 2 : -2))); $('[data-tbody]').style.fontSize = size + 'px'; }
     });
@@ -6044,7 +6048,7 @@
     $('[data-sura]').addEventListener('change', (e) => { const pg = Number(e.target.value); if (pg) { qpStop(); go(pg); } });
     $('[data-rec]').addEventListener('change', (e) => { qp.reciter = e.target.value; setState(K_QURAN + '_r', qp.reciter); if (qp.on) qpPlayItem(); });
     $('[data-times]').addEventListener('change', (e) => { qp.times = Number(e.target.value); qp.done = 0; });
-    quranMeta().then(list => { names = list; $('[data-sura]').innerHTML = '<option value="">السور…</option>' + list.map(x => '<option value="' + x.page + '">' + x.n + '. ' + escHtml(x.name) + '</option>').join(''); const f = paper.querySelector('.ayahPolygon'); if (f) $('[data-head-sura]').textContent = suraName(Number(f.getAttribute('surah'))); }).catch(() => {});
+    quranMeta().then(list => { names = list; $('[data-sura]').innerHTML = '<option value="">السور…</option>' + list.map(x => '<option value="' + x.page + '">' + x.n + '. ' + escHtml(x.name) + '</option>').join(''); }).catch(() => {});
     go(qp.list.length ? qp.page : Number(getState(K_QURAN)) || 1); quranMini(); view();
   }
 
@@ -8884,7 +8888,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '17.9', source: scanSource, url: location.pathname,
+      version: '18.0', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -8894,7 +8898,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 17.9'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 18.0'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -9222,7 +9226,7 @@
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
           '<div class="td-ttl" style="display:flex;align-items:center;gap:8px;padding:3px 16px 3px 8px;border-radius:14px;background:linear-gradient(135deg,#0369a1,#0284c7);color:#fff;box-shadow:0 4px 12px rgba(3,105,161,.3);white-space:nowrap;">' +
             '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="#fff" fill-opacity=".18"/><path d="M8 17l5.5 5.5L24 10.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">17.9</small></div>' +
+            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">18.0</small></div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + hubName() + '</button>' +
