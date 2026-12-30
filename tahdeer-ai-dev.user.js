@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         التحضير الذكي (تجريبي)
 // @namespace    https://tahdeer-ai.com/dev
-// @version      17.8
+// @version      17.9
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       التحضير الذكي
 // @match        https://tahdeer-ai.com/
@@ -23,7 +23,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '17.8'); return; }
+  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '17.9'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -5904,48 +5904,147 @@
     const st = 'border:0;background:rgba(255,255,255,.2);color:#fff;border-radius:50%;width:28px;height:28px;cursor:pointer;';
     m.innerHTML = '<span>📖 صفحة ' + qp.page + '</span><button type="button" data-q="toggle" aria-label="إيقاف مؤقت أو متابعة" style="' + st + '">' + (qp.on ? '❚❚' : '▶') + '</button><button type="button" data-q="stop" aria-label="إنهاء التلاوة" style="' + st + '">■</button>';
   }
+  // ---------- المصحف: صفحات متجهة بمواضع الآيات (مصحف المدينة 1441هـ) مع التفسير ----------
+  const MUSHAF = 'https://cdn.quran.ws/svg/pages/v2.0.1/hafs-kfqc-1441/';
+  const TAFSIR_CDN = 'https://cdn.jsdelivr.net/gh/spa5k/tafsir_api@v1.4.1/tafsir/';
+  const TAFASIR = [['muyassar', 'الميسر', 'ar-tafsir-muyassar'], ['mokhtasar', 'المختصر', ''], ['katheer', 'ابن كثير', 'ar-tafsir-ibn-kathir'], ['tabari', 'الطبري', 'ar-tafsir-al-tabari'], ['qurtubi', 'القرطبي', 'ar-tafseer-al-qurtubi']];
+  const pageSvg = {}, tafsirCache = {};
+  // لا يُدرج من الملف البعيد إلا عناصر الرسم وخصائصه: لا سكربت ولا أحداث ولا روابط
+  const cleanSvg = (text) => {
+    const src = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+    if (!src || src.localName !== 'svg') throw new Error('svg');
+    const NS = 'http://www.w3.org/2000/svg', ATTR = ['viewBox', 'transform', 'd', 'fill', 'fill-rule', 'fill-opacity', 'class', 'surah', 'ayah'];
+    const copy = (n) => {
+      if (!/^(svg|g|path)$/.test(n.localName)) return null;
+      const e = document.createElementNS(NS, n.localName);
+      ATTR.forEach(a => { if (n.hasAttribute(a)) e.setAttribute(a, n.getAttribute(a)); });
+      for (const c of n.children) { const k = copy(c); if (k) e.appendChild(k); }
+      return e;
+    };
+    return copy(src);
+  };
+  const mushafPage = async (pg) => {
+    if (!pageSvg[pg]) { const r = await fetch(MUSHAF + q3(pg) + '.svg'); if (!r.ok) throw new Error('page'); pageSvg[pg] = cleanSvg(await r.text()); }
+    return pageSvg[pg].cloneNode(true);
+  };
+  const tafsirText = async (key, su, ay) => {
+    const id = key + ':' + su + ':' + ay; if (tafsirCache[id] != null) return tafsirCache[id];
+    const t = TAFASIR.find(x => x[0] === key);
+    const r = await fetch(key === 'mokhtasar' ? 'https://quranenc.com/api/v1/translation/aya/arabic_mokhtasar/' + su + '/' + ay : TAFSIR_CDN + t[2] + '/' + su + '/' + ay + '.json');
+    if (r.status === 404) return (tafsirCache[id] = '');
+    if (!r.ok) throw new Error('tafsir');
+    const j = await r.json();
+    return (tafsirCache[id] = String(key === 'mokhtasar' ? (j.result || {}).translation || '' : j.text || ''));
+  };
   function quranWindow(root) {
-    const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;background:#fdfbf3;';
-    const bt = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:8px;padding:5px 10px;font-family:inherit;font-weight:700;font-size:12px;cursor:pointer;';
+    const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;background:#f4efdd;';
+    const bt = 'border:1px solid #9bbfa8;background:#fff;color:#14412c;border-radius:8px;padding:5px 10px;font-family:inherit;font-weight:700;font-size:12px;cursor:pointer;';
     const btn = (k, l) => '<button type="button" data-q="' + k + '" style="' + bt + '">' + l + '</button>';
-    // المصحف يُقلب من اليمين إلى اليسار: السابقة يمينًا والتالية يسارًا
-    const qSide = (k, mark, title) => '<button type="button" data-q="' + k + '" title="' + title + '" aria-label="' + title + '" style="flex:none;align-self:center;width:44px;height:96px;border:1px solid #d6c9a3;background:#fff;color:#0b5563;border-radius:12px;font-size:30px;font-weight:800;cursor:pointer;">' + mark + '</button>';
-    box.innerHTML = '<div style="display:flex;gap:5px;flex-wrap:wrap;padding:6px 8px;border-bottom:1px solid #e2e8f0;align-items:center;justify-content:center;"><select data-sura style="' + bt + 'max-width:170px;"><option>السور…</option></select>' + btn('prev', '→ السابقة') + '<input data-page type="number" min="1" max="604" style="' + bt + 'width:64px;">' + btn('next', 'التالية ←') +
+    const qSide = (k, mark, title) => '<button type="button" data-q="' + k + '" title="' + title + '" aria-label="' + title + '" style="flex:none;align-self:center;width:40px;height:90px;border:1px solid #9bbfa8;background:#fff;color:#14532d;border-radius:12px;font-size:28px;font-weight:800;cursor:pointer;">' + mark + '</button>';
+    box.innerHTML = '<div style="display:flex;gap:5px;flex-wrap:wrap;padding:6px 8px;border-bottom:1px solid #cfdccf;align-items:center;justify-content:center;background:#fff;"><select data-sura style="' + bt + 'max-width:170px;"><option>السور…</option></select>' + btn('prev', '→ السابقة') + '<input data-page type="number" min="1" max="604" aria-label="رقم الصفحة" style="' + bt + 'width:64px;">' + btn('next', 'التالية ←') +
       '<select data-rec style="' + bt + '">' + RECITERS.map(r => '<option value="' + r[0] + '"' + (r[0] === qp.reciter ? ' selected' : '') + '>' + r[1] + '</option>').join('') + '</select>' + btn('play', '▶ تلاوة الصفحة') + btn('stop', '■') +
-      '<select data-times style="' + bt + '">' + [1, 2, 3, 5, 10].map(n => '<option value="' + n + '">' + (n === 1 ? 'بلا تكرار' : 'كرر كل آية ' + n) + '</option>').join('') + '</select>' + btn('turn', '📖 قلب تلقائي مع التلاوة: مفعّل') + '</div>' +
-      '<div data-now style="text-align:center;font-size:12.5px;font-weight:800;color:#0b5563;min-height:20px;"></div><div style="flex:1;min-height:0;display:flex;align-items:stretch;gap:6px;padding:0 6px;">' + qSide('prev', '‹', 'الصفحة السابقة') + '<div data-view style="flex:1;min-width:0;overflow:auto;text-align:center;"><img alt="صفحة المصحف" style="height:100%;max-width:100%;object-fit:contain;"></div>' + qSide('next', '›', 'الصفحة التالية') + '</div>' +
-      '<div style="font-size:10.5px;color:#64748b;text-align:center;padding:2px;">صفحات مصحف المدينة النبوية من نسخة على GitHub (QuranHub). راجعها على <a href="https://qurancomplex.gov.sa/" target="_blank" rel="noopener">مجمع الملك فهد</a> قبل الاعتماد. التلاوة: everyayah.com</div>';
-    if (!panel(root, 'quran', 'القرآن الكريم', box, { w: 620, h: 700, close: () => setTimeout(quranMini, 0) })) { quranMini(); return; }
-    const $ = (s) => box.querySelector(s), img = $('img');
-    let cur = 0;
+      '<select data-times style="' + bt + '">' + [1, 2, 3, 5, 10].map(n => '<option value="' + n + '">' + (n === 1 ? 'بلا تكرار' : 'كرر كل آية ' + n) + '</option>').join('') + '</select>' + btn('turn', 'قلب تلقائي: مفعّل') + btn('zoom', '🔍 تكبير الخط') + btn('tafsir', '📚 التفسير') + '</div>' +
+      '<div data-now style="text-align:center;font-size:12.5px;font-weight:800;color:#14532d;min-height:20px;"></div>' +
+      '<div data-main style="position:relative;flex:1;min-height:0;display:flex;flex-wrap:wrap;gap:8px;padding:0 8px 6px;">' +
+        '<div style="flex:3 1 320px;min-width:0;min-height:0;height:100%;display:flex;align-items:stretch;gap:6px;">' + qSide('prev', '›', 'الصفحة السابقة') +
+          '<div data-view style="flex:1;min-width:0;overflow:auto;display:flex;justify-content:center;align-items:flex-start;perspective:1800px;"><div data-leaf style="position:relative;height:100%;aspect-ratio:345/590;max-width:100%;box-sizing:border-box;display:flex;flex-direction:column;background:#14532d;border-radius:10px;padding:9px;box-shadow:0 10px 30px rgba(20,65,44,.35);">' +
+            '<div style="flex:1;min-height:0;display:flex;flex-direction:column;background:#fffdf4;border:2px solid #d9b75a;outline:4px double #2f7d55;outline-offset:-10px;border-radius:5px;padding:12px;">' +
+              '<div style="display:flex;justify-content:space-between;gap:8px;font:700 12px Tahoma;color:#14532d;border-bottom:1px solid #d9b75a;padding:0 4px 3px;"><span data-head-sura></span><span data-head-page></span></div>' +
+              '<div data-paper style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;font:700 13px Tahoma;color:#64748b;">جاري فتح المصحف…</div></div></div></div>' + qSide('next', '‹', 'الصفحة التالية') + '</div>' +
+        '<div data-panel hidden style="flex:2 1 260px;min-width:0;min-height:0;max-height:100%;display:flex;flex-direction:column;background:#fff;border:1px solid #9bbfa8;border-radius:10px;overflow:hidden;">' +
+          '<div style="display:flex;gap:4px;flex-wrap:wrap;padding:6px;border-bottom:1px solid #cfdccf;">' + TAFASIR.map(t => '<button type="button" data-t="' + t[0] + '" aria-pressed="false" style="' + bt + '">' + t[1] + '</button>').join('') + '</div>' +
+          '<div style="display:flex;gap:5px;padding:5px 8px;align-items:center;"><b data-ayah-name style="color:#14532d;font-size:13px;margin-inline-end:auto;">اضغط على آية في المصحف</b>' + btn('from', '▶ تلاوة من هنا') + btn('a-', 'أ−') + btn('a+', 'أ+') + btn('tafsir', '✕') + '</div>' +
+          '<div data-tbody style="flex:1;overflow:auto;padding:0 12px 12px;line-height:2.1;color:#111;"></div></div></div>' +
+      '<div style="font-size:10px;color:#64748b;text-align:center;padding:2px;">صفحات مصحف المدينة 1441هـ: <a href="https://github.com/quran-ws/quran-svg" target="_blank" rel="noopener">quran.ws</a> من ملفات <a href="https://qurancomplex.gov.sa/" target="_blank" rel="noopener">مجمع الملك فهد</a> · التفاسير: tafsir_api و QuranEnc.com · التلاوة: everyayah.com</div>';
+    if (!panel(root, 'quran', 'القرآن الكريم', box, { w: 4000, h: 4000, close: () => setTimeout(quranMini, 0) })) { quranMini(); return; }
+    const $ = (s) => box.querySelector(s), paper = $('[data-paper]'), leaf = $('[data-leaf]');
+    // على الشاشة الضيقة يظهر التفسير لوحة سفلية فوق الصفحة
+    const openPanel = () => { const p = $('[data-panel]'); p.hidden = false; p.style.display = 'flex'; if (box.clientWidth < 640) p.style.cssText += ';position:absolute;left:6px;right:6px;bottom:4px;height:62%;z-index:4;box-shadow:0 -8px 30px rgba(0,0,0,.25);'; };
+    let cur = 0, names = [], sel = null, zoom = false, size = 17;
+    let picked = String(getState(K_QURAN + '_tf') || 'muyassar').split(',').filter(k => TAFASIR.some(t => t[0] === k));
+    const suraName = (n) => ((names.find(x => x.n === n) || {}).name || 'سورة ' + n);
+    const mark = () => {
+      const it = qp.on || qp.list.length ? qp.list[qp.i] : null;
+      paper.querySelectorAll('.ayahPolygon').forEach(p => {
+        const su = Number(p.getAttribute('surah')), ay = Number(p.getAttribute('ayah'));
+        const playing = it && !it[2] && qp.page === cur && it[0] === su && it[1] === ay, chosen = sel && sel[0] === su && sel[1] === ay;
+        p.setAttribute('fill', playing ? '#f2b705' : '#2e9e5b'); p.setAttribute('fill-opacity', playing ? '0.34' : chosen ? '0.2' : '0');
+      });
+    };
+    const showTafsir = async () => {
+      const body = $('[data-tbody]'), key = sel ? sel.join(':') : '';
+      $('[data-ayah-name]').textContent = sel ? suraName(sel[0]) + ' · الآية ' + sel[1] : 'اضغط على آية في المصحف';
+      box.querySelectorAll('[data-t]').forEach(b => { const on = picked.includes(b.dataset.t); b.setAttribute('aria-pressed', on); b.style.background = on ? '#14532d' : '#fff'; b.style.color = on ? '#fff' : '#14412c'; });
+      body.textContent = ''; body.style.fontSize = size + 'px';
+      if (!sel) return;
+      const want = sel.slice(), slots = picked.map(k => { const d = document.createElement('section'); const h = document.createElement('h4'); h.textContent = 'تفسير ' + TAFASIR.find(t => t[0] === k)[1]; h.style.cssText = 'margin:10px 0 2px;color:#14532d;font-size:14px;border-bottom:2px solid #d9b75a;'; const p = document.createElement('div'); p.style.whiteSpace = 'pre-wrap'; p.textContent = 'جاري التحميل…'; d.append(h, p); body.appendChild(d); return [k, p]; });
+      for (const [k, p] of slots) {
+        try { const t = await tafsirText(k, want[0], want[1]); if (!sel || sel.join(':') !== key) return; p.textContent = t || 'لا يوجد في هذا المصدر نص مستقل لهذه الآية، فراجع الآية السابقة.'; }
+        catch (e) { if (!sel || sel.join(':') !== key) return; p.textContent = 'تعذر تحميل هذا التفسير، تحقق من الإنترنت.'; }
+      }
+    };
     const go = async (pg) => {
-      pg = Math.max(1, Math.min(604, pg | 0 || 1)); cur = pg; $('[data-page]').value = pg; setState(K_QURAN, String(pg));
-      img.style.opacity = '.4';
+      pg = Math.max(1, Math.min(604, pg | 0 || 1));
+      const from = cur; cur = pg; $('[data-page]').value = pg; setState(K_QURAN, String(pg));
       try {
-        const r = await fetch(QURAN_IMG + pg + '.jpg'); if (!r.ok) throw new Error('img');
-        const u = await dataUrl(await r.blob()); if (cur !== pg) return; img.src = u; img.style.opacity = '1';
-      } catch (e) { if (cur === pg) { img.removeAttribute('src'); $('[data-now]').textContent = 'تعذر تحميل صفحة المصحف، تحقق من الإنترنت'; } }
+        const svg = await mushafPage(pg); if (cur !== pg) return;
+        svg.setAttribute('width', '100%'); svg.setAttribute('height', '100%'); svg.style.cssText = 'display:block;width:100%!important;height:100%!important;';
+        // تقليب كالمصحف المطبوع: الكعب يمين الصفحة
+        if (from && from !== pg && leaf.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          const next = pg > from, ghost = leaf.cloneNode(true);
+          if (next) {
+            const r = leaf.getBoundingClientRect(), o = box.getBoundingClientRect();
+            ghost.removeAttribute('data-leaf'); ghost.style.cssText += ';position:absolute;pointer-events:none;z-index:3;left:' + (r.left - o.left) + 'px;top:' + (r.top - o.top) + 'px;width:' + r.width + 'px;height:' + r.height + 'px;transform-origin:right center;backface-visibility:hidden;';
+            box.style.position = 'relative'; box.style.perspective = '1800px'; box.appendChild(ghost);
+            ghost.animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(105deg)' }], { duration: 650, easing: 'ease-in' }).onfinish = () => ghost.remove();
+            setTimeout(() => ghost.remove(), 900);
+          } else leaf.animate([{ transform: 'rotateY(105deg)', transformOrigin: 'right center' }, { transform: 'rotateY(0deg)', transformOrigin: 'right center' }], { duration: 650, easing: 'ease-out' });
+        }
+        paper.textContent = ''; paper.appendChild(svg);
+        const first = svg.querySelector('.ayahPolygon');
+        $('[data-head-sura]').textContent = first ? suraName(Number(first.getAttribute('surah'))) : '';
+        $('[data-head-page]').textContent = 'صفحة ' + pg;
+        mark();
+      } catch (e) {
+        // المصدر البديل: صورة صفحة المصحف (بلا تظليل للآيات)
+        try {
+          const r = await fetch(QURAN_IMG + pg + '.jpg'); if (!r.ok) throw new Error('img');
+          const u = await dataUrl(await r.blob()); if (cur !== pg) return;
+          const img = document.createElement('img'); img.src = u; img.alt = 'صفحة ' + pg; img.style.cssText = 'width:100%;height:100%;object-fit:contain;';
+          paper.textContent = ''; paper.appendChild(img); $('[data-head-sura]').textContent = ''; $('[data-head-page]').textContent = 'صفحة ' + pg;
+          showToast('تعذر المصحف التفاعلي، فعُرضت صورة الصفحة دون تظليل');
+        } catch (x) { if (cur === pg) paper.textContent = 'تعذر تحميل صفحة المصحف، تحقق من الإنترنت'; }
+      }
     };
     const view = () => {
       if (!box.isConnected) return;
       const it = qp.list[qp.i];
       $('[data-q="play"]').textContent = qp.on ? '❚❚ إيقاف مؤقت' : qp.list.length ? '▶ متابعة' : '▶ تلاوة الصفحة';
-      $('[data-now]').textContent = it ? (it[2] ? 'البسملة' : 'الآية ' + it[1]) + ' — صفحة ' + qp.page : '';
-      if (qp.on && qp.page !== cur) go(qp.page);
+      $('[data-now]').textContent = it ? (it[2] ? 'البسملة' : suraName(it[0]) + ' · الآية ' + it[1]) + ' — صفحة ' + qp.page : '';
+      if (qp.on && qp.page !== cur) go(qp.page); else mark();
     };
     qp.onChange = view; qp.times = 1; qp.turn = true;
-    box.addEventListener('click', (e) => {
+    box.addEventListener('click', async (e) => {
+      const ay = e.target.closest('.ayahPolygon');
+      if (ay) { sel = [Number(ay.getAttribute('surah')), Number(ay.getAttribute('ayah'))]; openPanel(); mark(); return showTafsir(); }
+      const t = e.target.closest('[data-t]');
+      if (t) { const k = t.dataset.t; picked = picked.includes(k) ? picked.filter(x => x !== k) : picked.concat(k); if (!picked.length) picked = [k]; setState(K_QURAN + '_tf', picked.join(',')); return showTafsir(); }
       const b = e.target.closest('[data-q]'); if (!b) return; const k = b.dataset.q;
-      if (k === 'prev' || k === 'next') { const to = cur + (k === 'next' ? 1 : -1); if (qp.list.length) { const on = qp.on; qpStop(); go(to); if (on) qpStart(Math.max(1, Math.min(604, to))); } else go(to); }
+      if (k === 'prev' || k === 'next') { const to = Math.max(1, Math.min(604, cur + (k === 'next' ? 1 : -1))); if (qp.list.length) { const on = qp.on; qpStop(); go(to); if (on) qpStart(to); } else go(to); }
       else if (k === 'play') { if (qp.list.length && qp.page === cur) qpToggle(); else qpStart(cur); }
+      else if (k === 'from') { if (!sel) return; await qpStart(cur); const i = qp.list.findIndex(x => !x[2] && x[0] === sel[0] && x[1] === sel[1]); if (i > 0) { qp.i = i; qpPlayItem(); } }
       else if (k === 'stop') qpStop();
-      else if (k === 'turn') { qp.turn = !qp.turn; b.textContent = '📖 قلب تلقائي مع التلاوة: ' + (qp.turn ? 'مفعّل' : 'متوقف'); }
+      else if (k === 'turn') { qp.turn = !qp.turn; b.textContent = 'قلب تلقائي: ' + (qp.turn ? 'مفعّل' : 'متوقف'); }
+      else if (k === 'zoom') { zoom = !zoom; b.textContent = zoom ? '🔍 الصفحة كاملة' : '🔍 تكبير الخط'; leaf.style.height = zoom ? 'auto' : '100%'; leaf.style.width = zoom ? '100%' : ''; leaf.style.flex = zoom ? 'none' : ''; }
+      else if (k === 'tafsir') { const p = $('[data-panel]'); if (p.hidden) { openPanel(); showTafsir(); } else { p.hidden = true; p.style.display = 'none'; } }
+      else if (k === 'a-' || k === 'a+') { size = Math.max(13, Math.min(34, size + (k === 'a+' ? 2 : -2))); $('[data-tbody]').style.fontSize = size + 'px'; }
     });
+    $('[data-panel]').style.display = 'none';
     $('[data-page]').addEventListener('change', (e) => { qpStop(); go(Number(e.target.value)); });
     $('[data-sura]').addEventListener('change', (e) => { const pg = Number(e.target.value); if (pg) { qpStop(); go(pg); } });
     $('[data-rec]').addEventListener('change', (e) => { qp.reciter = e.target.value; setState(K_QURAN + '_r', qp.reciter); if (qp.on) qpPlayItem(); });
     $('[data-times]').addEventListener('change', (e) => { qp.times = Number(e.target.value); qp.done = 0; });
-    quranMeta().then(list => { $('[data-sura]').innerHTML = '<option value="">السور…</option>' + list.map(x => '<option value="' + x.page + '">' + x.n + '. ' + escHtml(x.name) + '</option>').join(''); }).catch(() => {});
+    quranMeta().then(list => { names = list; $('[data-sura]').innerHTML = '<option value="">السور…</option>' + list.map(x => '<option value="' + x.page + '">' + x.n + '. ' + escHtml(x.name) + '</option>').join(''); const f = paper.querySelector('.ayahPolygon'); if (f) $('[data-head-sura]').textContent = suraName(Number(f.getAttribute('surah'))); }).catch(() => {});
     go(qp.list.length ? qp.page : Number(getState(K_QURAN)) || 1); quranMini(); view();
   }
 
@@ -6826,7 +6925,7 @@
   // تجمع أزرار السبورة في مجموعات تفتح كل منها لوحة عائمة، والأزرار نفسها تبقى كما هي
   function groupTools(root, p, css) {
     const GROUPS = {
-      ext: ['🌐', 'خدمات', ['yt', 'labs', 'maps', 'quran', 'arabic', 'english', 'dg']],
+      ext: ['🌐', 'خدمات', ['yt', 'labs', 'maps', 'quran', 'arabic', 'english', 'desmos']],
       write: ['✏️', 'الكتابة', ['t:pen', 't:hl', 't:er', 't:line', 't:text', 'shapes', 'colors', 'sizes']],
       math: ['📐', 'الهندسة', ['graph', 'fn', 'geo', 'calc', 'drill']],
       view: ['🎯', 'الصف', ['wheel', 'spot', 'mag', 'play', 'bgs', 'img', 'zin', 'zfit', 'zout', 't:pan']],
@@ -6890,7 +6989,7 @@
     const bar = 'display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px 10px;background:' + p.surfaceSoft + ';';
     root.innerHTML =
       '<div style="' + bar + 'border-bottom:1px solid ' + p.borderSoft + ';">' +
-        '<b style="color:' + p.brandDark + ';white-space:nowrap;margin-inline-end:auto;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="86 16 228 228" width="46" height="46" role="img" aria-label="TH993" style="vertical-align:middle;flex:none"><circle cx="200" cy="130" r="108" fill="#ffffff" stroke="#0e7c6b" stroke-width="7"/><circle cx="200" cy="130" r="99" fill="none" stroke="#c9a227" stroke-width="2.5"/><g fill="#0b4f5e" transform="translate(95.7295,138) scale(0.0576,-0.0576)"><path transform="translate(0,0)" d="M799 775Q722 775 679.0 817.5Q636 860 636 930Q636 997 692.5 1075.5Q749 1154 848.0 1224.0Q947 1294 1074 1337Q1122 1353 1186.0 1363.5Q1250 1374 1317.5 1379.0Q1385 1384 1440 1384Q1515 1384 1592.5 1374.5Q1670 1365 1716 1355Q1772 1345 1835.0 1340.0Q1898 1335 1927 1335Q2001 1335 2073.0 1360.0Q2145 1385 2202.0 1425.0Q2259 1465 2287 1509Q2294 1521 2298.5 1523.5Q2303 1526 2306 1526Q2317 1526 2317 1516Q2317 1502 2284 1460Q2234 1401 2148.5 1354.5Q2063 1308 1957.0 1281.0Q1851 1254 1739 1254Q1690 1254 1628.0 1261.5Q1566 1269 1471 1289Q1389 1305 1320.0 1312.0Q1251 1319 1204 1319Q1114 1319 1019.5 1282.0Q925 1245 844.5 1185.5Q764 1126 714.0 1057.0Q664 988 664 923Q664 876 695.0 841.5Q726 807 789 807Q846 807 915.0 852.5Q984 898 1049.0 965.5Q1114 1033 1160.0 1102.5Q1206 1172 1218 1221Q1222 1239 1224.5 1242.5Q1227 1246 1230 1246Q1241 1246 1241 1221Q1241 1138 1199.5 1058.5Q1158 979 1091.5 915.0Q1025 851 948.0 813.0Q871 775 799 775ZM259 -2Q191 -2 132.0 18.0Q73 38 36.5 75.5Q0 113 0 165Q0 210 31.5 229.5Q63 249 94 249Q110 249 127.0 238.0Q144 227 144 203Q144 184 127.5 168.5Q111 153 88 153Q75 153 62.5 155.0Q50 157 40 163V157Q40 90 105.5 58.0Q171 26 267 26Q418 26 581.5 136.5Q745 247 888 472Q932 540 988.0 612.0Q1044 684 1111 763Q1226 895 1328.5 990.0Q1431 1085 1503.0 1136.0Q1575 1187 1595 1187Q1609 1187 1609 1178Q1609 1167 1589 1155Q1536 1120 1498.5 1090.0Q1461 1060 1425.0 1017.5Q1389 975 1342.0 906.5Q1295 838 1223 726Q1049 457 883.0 297.0Q717 137 560.5 67.5Q404 -2 259 -2Z"/><path transform="translate(1127,0)" d="M190 -2Q111 -2 55.5 37.5Q0 77 0 132Q0 178 31.0 196.5Q62 215 93 215Q110 215 126.5 205.0Q143 195 143 170Q143 151 126.0 136.0Q109 121 86 121Q73 121 61.0 122.5Q49 124 39 130V124Q39 81 82.0 52.5Q125 24 198 24Q240 24 279.0 36.0Q318 48 359 68Q411 93 472.0 142.5Q533 192 617.0 283.5Q701 375 819 523Q758 505 712 490Q603 452 498.0 392.5Q393 333 338 250Q334 241 327 241Q320 241 322 249Q323 252 323.5 255.5Q324 259 329 269Q345 303 385.5 337.5Q426 372 475.0 403.0Q524 434 563 454Q608 477 676.0 502.0Q744 527 844 555Q967 722 1073.0 843.5Q1179 965 1241 1029Q1141 967 1073.5 943.5Q1006 920 957 920Q906 920 872.5 945.0Q839 970 839 1019Q839 1069 867.0 1118.0Q895 1167 977 1231Q1015 1262 1025.5 1275.0Q1036 1288 1036 1298Q1036 1328 1004.5 1347.0Q973 1366 905 1366Q831 1366 756.5 1338.5Q682 1311 623 1257Q608 1243 598 1243Q587 1243 587 1253Q587 1258 592.5 1264.0Q598 1270 605 1278Q661 1328 741.0 1357.5Q821 1387 905 1387Q988 1387 1034.0 1356.5Q1080 1326 1080 1273Q1080 1217 1048.5 1163.5Q1017 1110 926 1051Q894 1031 885.0 1020.5Q876 1010 876 996Q876 982 896.5 964.5Q917 947 970 947Q1033 947 1128.5 994.0Q1224 1041 1319 1124Q1411 1206 1472.0 1257.0Q1533 1308 1575.5 1338.5Q1618 1369 1654 1387Q1668 1393 1677.0 1397.0Q1686 1401 1690 1401Q1704 1401 1704 1394Q1704 1392 1683 1379Q1675 1375 1660.0 1365.5Q1645 1356 1610 1330Q1510 1248 1393.0 1099.0Q1276 950 1127 741Q1099 704 1071.0 669.5Q1043 635 1017 602Q1097 623 1193.0 646.5Q1289 670 1404 698Q1416 713 1429.0 728.0Q1442 743 1455 759Q1566 890 1693.5 1007.5Q1821 1125 1944.0 1215.5Q2067 1306 2169.5 1358.0Q2272 1410 2333 1410Q2377 1410 2400.0 1389.5Q2423 1369 2423 1339Q2423 1289 2362.0 1211.0Q2301 1133 2186.5 1044.0Q2072 955 1912.5 869.0Q1753 783 1555 718Q1450 590 1365.0 469.5Q1280 349 1229.5 255.5Q1179 162 1179 115Q1179 66 1198.0 44.5Q1217 23 1263 23Q1337 23 1417.5 80.0Q1498 137 1568.0 240.0Q1638 343 1679 480Q1687 510 1703 510Q1711 510 1714 481Q1718 438 1695.0 376.0Q1672 314 1627.0 248.5Q1582 183 1522.5 126.0Q1463 69 1394.5 33.5Q1326 -2 1255 -2Q1192 -2 1159.0 39.5Q1126 81 1126 127Q1126 222 1179.5 351.5Q1233 481 1379 667Q1288 642 1187.5 617.5Q1087 593 989 568Q834 381 707.0 259.0Q580 137 461 70Q394 31 322.5 14.5Q251 -2 190 -2ZM1585 753Q1754 817 1900.0 903.0Q2046 989 2155.5 1078.0Q2265 1167 2326.5 1241.0Q2388 1315 2388 1355Q2388 1389 2340 1389Q2282 1389 2195.5 1335.5Q2109 1282 2005.5 1191.5Q1902 1101 1794.0 987.0Q1686 873 1585 753Z"/></g><g fill="#a9851c" transform="translate(150.3232,200) scale(0.0254,-0.0254)"><path transform="translate(0,0)" d="M422 -2Q336 -2 272.5 26.0Q209 54 175.0 97.5Q141 141 141 185Q143 222 165.5 246.0Q188 270 225 270Q258 270 273.5 250.0Q289 230 288 211Q288 199 284.0 191.0Q280 183 272 171Q261 155 261 131Q260 107 284.5 82.0Q309 57 347.5 40.5Q386 24 427 24Q565 24 696.5 123.5Q828 223 941.0 404.0Q1054 585 1136 830Q1015 691 910.5 630.0Q806 569 714 569Q591 569 511.5 645.5Q432 722 448 856Q459 964 509.5 1063.5Q560 1163 638.5 1240.5Q717 1318 813.0 1363.0Q909 1408 1012 1408Q1178 1408 1255.5 1306.0Q1333 1204 1316 1025Q1304 895 1252.5 752.5Q1201 610 1116.5 475.5Q1032 341 919.5 231.5Q807 122 673 56Q609 25 545.5 11.5Q482 -2 422 -2ZM712 593Q794 593 880.5 647.0Q967 701 1041.0 788.5Q1115 876 1161.5 977.5Q1208 1079 1210 1173Q1214 1292 1169.5 1335.0Q1125 1378 1032 1378Q967 1378 899.0 1336.0Q831 1294 768.5 1225.0Q706 1156 656.0 1073.0Q606 990 576.0 906.5Q546 823 544 754Q543 685 584.0 639.0Q625 593 712 593Z"/><path transform="translate(1209,0)" d="M422 -2Q336 -2 272.5 26.0Q209 54 175.0 97.5Q141 141 141 185Q143 222 165.5 246.0Q188 270 225 270Q258 270 273.5 250.0Q289 230 288 211Q288 199 284.0 191.0Q280 183 272 171Q261 155 261 131Q260 107 284.5 82.0Q309 57 347.5 40.5Q386 24 427 24Q565 24 696.5 123.5Q828 223 941.0 404.0Q1054 585 1136 830Q1015 691 910.5 630.0Q806 569 714 569Q591 569 511.5 645.5Q432 722 448 856Q459 964 509.5 1063.5Q560 1163 638.5 1240.5Q717 1318 813.0 1363.0Q909 1408 1012 1408Q1178 1408 1255.5 1306.0Q1333 1204 1316 1025Q1304 895 1252.5 752.5Q1201 610 1116.5 475.5Q1032 341 919.5 231.5Q807 122 673 56Q609 25 545.5 11.5Q482 -2 422 -2ZM712 593Q794 593 880.5 647.0Q967 701 1041.0 788.5Q1115 876 1161.5 977.5Q1208 1079 1210 1173Q1214 1292 1169.5 1335.0Q1125 1378 1032 1378Q967 1378 899.0 1336.0Q831 1294 768.5 1225.0Q706 1156 656.0 1073.0Q606 990 576.0 906.5Q546 823 544 754Q543 685 584.0 639.0Q625 593 712 593Z"/><path transform="translate(2418,0)" d="M283 -238Q188 -238 105.0 -208.0Q22 -178 -29.0 -134.0Q-80 -90 -80 -49Q-80 -20 -62.5 -1.0Q-45 18 -17 18Q10 18 27.0 -1.0Q44 -20 44 -57Q44 -83 39 -110Q69 -159 141.0 -187.0Q213 -215 278 -215Q412 -215 539.0 -154.0Q666 -93 767.5 11.0Q869 115 929.0 245.5Q989 376 989 515Q989 562 962.0 586.5Q935 611 891 611Q805 611 715.5 565.0Q626 519 581 453Q574 443 571.5 434.5Q569 426 565 415Q558 394 539 394Q523 394 523 415Q523 427 532.0 443.5Q541 460 551 471Q585 507 619.5 534.5Q654 562 705.0 591.5Q756 621 837 662Q982 736 1066.0 828.0Q1150 920 1185.5 1017.5Q1221 1115 1221 1203Q1221 1307 1177.5 1345.0Q1134 1383 1057 1383Q988 1383 913.0 1342.5Q838 1302 767.0 1235.5Q696 1169 638.5 1090.5Q581 1012 547.0 935.0Q513 858 513 797Q513 760 528.5 735.0Q544 710 586 710Q640 710 704.0 752.0Q768 794 826.5 861.5Q885 929 925.5 1006.0Q966 1083 973 1153Q977 1172 985 1172Q995 1172 995 1149Q995 1067 951.5 984.5Q908 902 841.5 833.5Q775 765 704.0 724.0Q633 683 577 683Q515 683 473.0 721.5Q431 760 431 836Q431 905 468.5 983.5Q506 1062 570.0 1137.5Q634 1213 715.5 1274.5Q797 1336 885.5 1373.0Q974 1410 1060 1410Q1202 1410 1278.0 1348.0Q1354 1286 1354 1159Q1354 1087 1298.5 992.0Q1243 897 1133.0 804.0Q1023 711 857 643Q976 666 1057.0 611.0Q1138 556 1138 435Q1138 360 1093.5 270.0Q1049 180 969.0 90.5Q889 1 781.5 -73.5Q674 -148 547.0 -193.0Q420 -238 283 -238Z"/></g></svg>' + (x ? ' — ' + escHtml(x.subjectName + ' · ' + x.gradeName + ' ' + x.sectionCode) : '') + '</b>' +
+        '<b style="color:' + p.brandDark + ';white-space:nowrap;margin-inline-end:auto;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="86 16 228 228" width="46" height="46" role="img" aria-label="TH993" style="width:46px!important;height:46px!important;min-width:46px;flex:none;overflow:visible;vertical-align:middle"><circle cx="200" cy="130" r="108" fill="#ffffff" stroke="#0e7c6b" stroke-width="7"/><circle cx="200" cy="130" r="99" fill="none" stroke="#c9a227" stroke-width="2.5"/><g fill="#0b4f5e" transform="translate(95.7295,138) scale(0.0576,-0.0576)"><path transform="translate(0,0)" d="M799 775Q722 775 679.0 817.5Q636 860 636 930Q636 997 692.5 1075.5Q749 1154 848.0 1224.0Q947 1294 1074 1337Q1122 1353 1186.0 1363.5Q1250 1374 1317.5 1379.0Q1385 1384 1440 1384Q1515 1384 1592.5 1374.5Q1670 1365 1716 1355Q1772 1345 1835.0 1340.0Q1898 1335 1927 1335Q2001 1335 2073.0 1360.0Q2145 1385 2202.0 1425.0Q2259 1465 2287 1509Q2294 1521 2298.5 1523.5Q2303 1526 2306 1526Q2317 1526 2317 1516Q2317 1502 2284 1460Q2234 1401 2148.5 1354.5Q2063 1308 1957.0 1281.0Q1851 1254 1739 1254Q1690 1254 1628.0 1261.5Q1566 1269 1471 1289Q1389 1305 1320.0 1312.0Q1251 1319 1204 1319Q1114 1319 1019.5 1282.0Q925 1245 844.5 1185.5Q764 1126 714.0 1057.0Q664 988 664 923Q664 876 695.0 841.5Q726 807 789 807Q846 807 915.0 852.5Q984 898 1049.0 965.5Q1114 1033 1160.0 1102.5Q1206 1172 1218 1221Q1222 1239 1224.5 1242.5Q1227 1246 1230 1246Q1241 1246 1241 1221Q1241 1138 1199.5 1058.5Q1158 979 1091.5 915.0Q1025 851 948.0 813.0Q871 775 799 775ZM259 -2Q191 -2 132.0 18.0Q73 38 36.5 75.5Q0 113 0 165Q0 210 31.5 229.5Q63 249 94 249Q110 249 127.0 238.0Q144 227 144 203Q144 184 127.5 168.5Q111 153 88 153Q75 153 62.5 155.0Q50 157 40 163V157Q40 90 105.5 58.0Q171 26 267 26Q418 26 581.5 136.5Q745 247 888 472Q932 540 988.0 612.0Q1044 684 1111 763Q1226 895 1328.5 990.0Q1431 1085 1503.0 1136.0Q1575 1187 1595 1187Q1609 1187 1609 1178Q1609 1167 1589 1155Q1536 1120 1498.5 1090.0Q1461 1060 1425.0 1017.5Q1389 975 1342.0 906.5Q1295 838 1223 726Q1049 457 883.0 297.0Q717 137 560.5 67.5Q404 -2 259 -2Z"/><path transform="translate(1127,0)" d="M190 -2Q111 -2 55.5 37.5Q0 77 0 132Q0 178 31.0 196.5Q62 215 93 215Q110 215 126.5 205.0Q143 195 143 170Q143 151 126.0 136.0Q109 121 86 121Q73 121 61.0 122.5Q49 124 39 130V124Q39 81 82.0 52.5Q125 24 198 24Q240 24 279.0 36.0Q318 48 359 68Q411 93 472.0 142.5Q533 192 617.0 283.5Q701 375 819 523Q758 505 712 490Q603 452 498.0 392.5Q393 333 338 250Q334 241 327 241Q320 241 322 249Q323 252 323.5 255.5Q324 259 329 269Q345 303 385.5 337.5Q426 372 475.0 403.0Q524 434 563 454Q608 477 676.0 502.0Q744 527 844 555Q967 722 1073.0 843.5Q1179 965 1241 1029Q1141 967 1073.5 943.5Q1006 920 957 920Q906 920 872.5 945.0Q839 970 839 1019Q839 1069 867.0 1118.0Q895 1167 977 1231Q1015 1262 1025.5 1275.0Q1036 1288 1036 1298Q1036 1328 1004.5 1347.0Q973 1366 905 1366Q831 1366 756.5 1338.5Q682 1311 623 1257Q608 1243 598 1243Q587 1243 587 1253Q587 1258 592.5 1264.0Q598 1270 605 1278Q661 1328 741.0 1357.5Q821 1387 905 1387Q988 1387 1034.0 1356.5Q1080 1326 1080 1273Q1080 1217 1048.5 1163.5Q1017 1110 926 1051Q894 1031 885.0 1020.5Q876 1010 876 996Q876 982 896.5 964.5Q917 947 970 947Q1033 947 1128.5 994.0Q1224 1041 1319 1124Q1411 1206 1472.0 1257.0Q1533 1308 1575.5 1338.5Q1618 1369 1654 1387Q1668 1393 1677.0 1397.0Q1686 1401 1690 1401Q1704 1401 1704 1394Q1704 1392 1683 1379Q1675 1375 1660.0 1365.5Q1645 1356 1610 1330Q1510 1248 1393.0 1099.0Q1276 950 1127 741Q1099 704 1071.0 669.5Q1043 635 1017 602Q1097 623 1193.0 646.5Q1289 670 1404 698Q1416 713 1429.0 728.0Q1442 743 1455 759Q1566 890 1693.5 1007.5Q1821 1125 1944.0 1215.5Q2067 1306 2169.5 1358.0Q2272 1410 2333 1410Q2377 1410 2400.0 1389.5Q2423 1369 2423 1339Q2423 1289 2362.0 1211.0Q2301 1133 2186.5 1044.0Q2072 955 1912.5 869.0Q1753 783 1555 718Q1450 590 1365.0 469.5Q1280 349 1229.5 255.5Q1179 162 1179 115Q1179 66 1198.0 44.5Q1217 23 1263 23Q1337 23 1417.5 80.0Q1498 137 1568.0 240.0Q1638 343 1679 480Q1687 510 1703 510Q1711 510 1714 481Q1718 438 1695.0 376.0Q1672 314 1627.0 248.5Q1582 183 1522.5 126.0Q1463 69 1394.5 33.5Q1326 -2 1255 -2Q1192 -2 1159.0 39.5Q1126 81 1126 127Q1126 222 1179.5 351.5Q1233 481 1379 667Q1288 642 1187.5 617.5Q1087 593 989 568Q834 381 707.0 259.0Q580 137 461 70Q394 31 322.5 14.5Q251 -2 190 -2ZM1585 753Q1754 817 1900.0 903.0Q2046 989 2155.5 1078.0Q2265 1167 2326.5 1241.0Q2388 1315 2388 1355Q2388 1389 2340 1389Q2282 1389 2195.5 1335.5Q2109 1282 2005.5 1191.5Q1902 1101 1794.0 987.0Q1686 873 1585 753Z"/></g><g fill="#a9851c" transform="translate(150.3232,200) scale(0.0254,-0.0254)"><path transform="translate(0,0)" d="M422 -2Q336 -2 272.5 26.0Q209 54 175.0 97.5Q141 141 141 185Q143 222 165.5 246.0Q188 270 225 270Q258 270 273.5 250.0Q289 230 288 211Q288 199 284.0 191.0Q280 183 272 171Q261 155 261 131Q260 107 284.5 82.0Q309 57 347.5 40.5Q386 24 427 24Q565 24 696.5 123.5Q828 223 941.0 404.0Q1054 585 1136 830Q1015 691 910.5 630.0Q806 569 714 569Q591 569 511.5 645.5Q432 722 448 856Q459 964 509.5 1063.5Q560 1163 638.5 1240.5Q717 1318 813.0 1363.0Q909 1408 1012 1408Q1178 1408 1255.5 1306.0Q1333 1204 1316 1025Q1304 895 1252.5 752.5Q1201 610 1116.5 475.5Q1032 341 919.5 231.5Q807 122 673 56Q609 25 545.5 11.5Q482 -2 422 -2ZM712 593Q794 593 880.5 647.0Q967 701 1041.0 788.5Q1115 876 1161.5 977.5Q1208 1079 1210 1173Q1214 1292 1169.5 1335.0Q1125 1378 1032 1378Q967 1378 899.0 1336.0Q831 1294 768.5 1225.0Q706 1156 656.0 1073.0Q606 990 576.0 906.5Q546 823 544 754Q543 685 584.0 639.0Q625 593 712 593Z"/><path transform="translate(1209,0)" d="M422 -2Q336 -2 272.5 26.0Q209 54 175.0 97.5Q141 141 141 185Q143 222 165.5 246.0Q188 270 225 270Q258 270 273.5 250.0Q289 230 288 211Q288 199 284.0 191.0Q280 183 272 171Q261 155 261 131Q260 107 284.5 82.0Q309 57 347.5 40.5Q386 24 427 24Q565 24 696.5 123.5Q828 223 941.0 404.0Q1054 585 1136 830Q1015 691 910.5 630.0Q806 569 714 569Q591 569 511.5 645.5Q432 722 448 856Q459 964 509.5 1063.5Q560 1163 638.5 1240.5Q717 1318 813.0 1363.0Q909 1408 1012 1408Q1178 1408 1255.5 1306.0Q1333 1204 1316 1025Q1304 895 1252.5 752.5Q1201 610 1116.5 475.5Q1032 341 919.5 231.5Q807 122 673 56Q609 25 545.5 11.5Q482 -2 422 -2ZM712 593Q794 593 880.5 647.0Q967 701 1041.0 788.5Q1115 876 1161.5 977.5Q1208 1079 1210 1173Q1214 1292 1169.5 1335.0Q1125 1378 1032 1378Q967 1378 899.0 1336.0Q831 1294 768.5 1225.0Q706 1156 656.0 1073.0Q606 990 576.0 906.5Q546 823 544 754Q543 685 584.0 639.0Q625 593 712 593Z"/><path transform="translate(2418,0)" d="M283 -238Q188 -238 105.0 -208.0Q22 -178 -29.0 -134.0Q-80 -90 -80 -49Q-80 -20 -62.5 -1.0Q-45 18 -17 18Q10 18 27.0 -1.0Q44 -20 44 -57Q44 -83 39 -110Q69 -159 141.0 -187.0Q213 -215 278 -215Q412 -215 539.0 -154.0Q666 -93 767.5 11.0Q869 115 929.0 245.5Q989 376 989 515Q989 562 962.0 586.5Q935 611 891 611Q805 611 715.5 565.0Q626 519 581 453Q574 443 571.5 434.5Q569 426 565 415Q558 394 539 394Q523 394 523 415Q523 427 532.0 443.5Q541 460 551 471Q585 507 619.5 534.5Q654 562 705.0 591.5Q756 621 837 662Q982 736 1066.0 828.0Q1150 920 1185.5 1017.5Q1221 1115 1221 1203Q1221 1307 1177.5 1345.0Q1134 1383 1057 1383Q988 1383 913.0 1342.5Q838 1302 767.0 1235.5Q696 1169 638.5 1090.5Q581 1012 547.0 935.0Q513 858 513 797Q513 760 528.5 735.0Q544 710 586 710Q640 710 704.0 752.0Q768 794 826.5 861.5Q885 929 925.5 1006.0Q966 1083 973 1153Q977 1172 985 1172Q995 1172 995 1149Q995 1067 951.5 984.5Q908 902 841.5 833.5Q775 765 704.0 724.0Q633 683 577 683Q515 683 473.0 721.5Q431 760 431 836Q431 905 468.5 983.5Q506 1062 570.0 1137.5Q634 1213 715.5 1274.5Q797 1336 885.5 1373.0Q974 1410 1060 1410Q1202 1410 1278.0 1348.0Q1354 1286 1354 1159Q1354 1087 1298.5 992.0Q1243 897 1133.0 804.0Q1023 711 857 643Q976 666 1057.0 611.0Q1138 556 1138 435Q1138 360 1093.5 270.0Q1049 180 969.0 90.5Q889 1 781.5 -73.5Q674 -148 547.0 -193.0Q420 -238 283 -238Z"/></g></svg>' + (x ? ' — ' + escHtml(x.subjectName + ' · ' + x.gradeName + ' ' + x.sectionCode) : '') + '</b>' +
         b('open', icon('file') + 'فتح ملف', 'PDF وWord وExcel وPowerPoint وفيديو وصور') + b('yt', '<span style="width:22px;height:22px;border-radius:50%;background:#dc2626;color:#fff;font-size:10px;display:inline-flex;align-items:center;justify-content:center;">▶</span> يوتيوب', 'عرض مقطع يوتيوب') + b('labs', icon('lab') + 'المعامل', 'معامل الفيزياء والكيمياء والأحياء داخل السبورة') + b('graph', '📈 رسم وهندسة', 'رسم الدوال والأشكال الهندسية داخل السبورة') + b('maps', '🌍 الخرائط', 'خرائط سياسية وكرة أرضية وخرائط جوجل') + b('quran', '📖 القرآن', 'مصحف المدينة وتلاوات أئمة الحرمين') + b('english', 'ABC English', 'مساعد اللغة الإنجليزية') + b('desmos', 'Desmos', 'حاسبة ديزموس البيانية في نافذة عائمة') + b('fn', 'ƒ(x)', 'رسم الدوال') +
         b('arabic', '<span style="font-family:\'Noto Naskh Arabic\',Tahoma,serif;font-size:21px;font-weight:700;line-height:1;">ع</span> العربية', 'القراءة والإملاء والإعراب والخط العربي') + b('drill', '🎯 قدرات ونافس', 'مسائل القدرات ونافس مع الشرح') +
         b('prev', '‹', 'الصفحة السابقة') + '<span data-page style="flex:none;font-weight:800;font-size:13px;min-width:44px;text-align:center;"></span>' + b('next', '›', 'الصفحة التالية') + b('add', '＋', 'صفحة جديدة') +
@@ -8785,7 +8884,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '17.8', source: scanSource, url: location.pathname,
+      version: '17.9', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -8795,7 +8894,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 17.7'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 17.9'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -9123,7 +9222,7 @@
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
           '<div class="td-ttl" style="display:flex;align-items:center;gap:8px;padding:3px 16px 3px 8px;border-radius:14px;background:linear-gradient(135deg,#0369a1,#0284c7);color:#fff;box-shadow:0 4px 12px rgba(3,105,161,.3);white-space:nowrap;">' +
             '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="#fff" fill-opacity=".18"/><path d="M8 17l5.5 5.5L24 10.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">17.7</small></div>' +
+            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">17.9</small></div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + hubName() + '</button>' +
