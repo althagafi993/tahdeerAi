@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         التحضير الذكي (تجريبي)
 // @namespace    https://tahdeer-ai.com/dev
-// @version      19.2
+// @version      19.3
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       التحضير الذكي
 // @match        https://tahdeer-ai.com/
@@ -23,7 +23,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '19.2'); return; }
+  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '19.3'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -3029,10 +3029,15 @@
 
   // ---------- حد السبعة أيام ----------
   const K_TIMES = 'td_v5_times';
+  const K_SCHED = 'td_v5_sched';
+  const ALERT_AFTER = 15; // التنبيه بعد ربع ساعة من بداية الحصة
+  const ORD = ['', 'الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة'];
+  const getSched = () => safeParse(getState(K_SCHED), null);
+  const lessonMs = () => ((getSched() || {}).dur || 45) * 60000;
   const PERIOD_STARTS = ['07:00', '07:50', '08:40', '10:00', '10:50', '11:40', '12:30', '13:15', '14:00'];
   function learnPeriodTime(order, text) {
     const m = toLatinDigits(text).match(/(\d{1,2}):(\d\d)\s*([صم])/);
-    if (!m || !order) return;
+    if (!m || !order || getSched()) return; // جدول المعلم المحفوظ مقدَّم على الملتقط من الصفحة
     const t = safeParse(getState(K_TIMES), {});
     t[order] = ((m[3] === 'م' && +m[1] < 12) ? +m[1] + 12 : +m[1]) + ':' + m[2];
     setState(K_TIMES, JSON.stringify(t));
@@ -3680,7 +3685,7 @@
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'td-hello') accMenu(e.target); if (e.key === 'Escape') { const m = document.getElementById('td-accmenu'); if (m) m.remove(); } });
   const ownerKey = (name) => { const w = nrm(name).split(/\s+/).filter(Boolean); return w.length ? w[0] + ' ' + w[w.length - 1] : ''; };
-  const ownKeys = () => ['td_v5_school_name', 'td_v5_all', 'td_v5_missing', 'td_v5_rec', 'td_v5_studsrc', 'td_v5_classes', 'td_v5_roster', 'td_v5_register', K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_sid1', 'td_v5_gender', 'td_v5_ctx', 'td_v5_noplan', 'td_v5_anchor', 'td_v5_attlog', 'td_v5_roster'];
+  const ownKeys = () => ['td_v5_school_name', 'td_v5_all', 'td_v5_missing', 'td_v5_rec', 'td_v5_studsrc', 'td_v5_classes', 'td_v5_roster', 'td_v5_register', K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_SCHED, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_sid1', 'td_v5_gender', 'td_v5_ctx', 'td_v5_noplan', 'td_v5_anchor', 'td_v5_attlog', 'td_v5_roster'];
   const dropState = (k) => { try { localStorage.removeItem(k); } catch (e) {} try { sessionStorage.removeItem(k); } catch (e) {} };
   // لكل معلم على المتصفح نفسه بياناته: تُحفظ بيانات السابق وتُستعاد بيانات الحالي
   function syncAccount() {
@@ -5460,7 +5465,7 @@
     saveDists(all); redraw();
   });
 
-  // ---------- تذكير الحضور عند الدقيقة 5 و40 و55 (القرار والإرسال للمعلم) ----------
+  // ---------- تذكير الحضور عند الدقيقة 15 وقبل نهاية الحصة وبعدها (القرار والإرسال للمعلم) ----------
   const reminded = new Set();
   setInterval(() => {
     if (!alertsOn() || getAtt() || getState(K_PREP_BUSY) === '1' || getQueue().length || document.getElementById('td-remind')) return;
@@ -5472,7 +5477,7 @@
       if (!realTimes()[x.periodOrder] || attDone(x) || x.attendanceDone || sent[currentWeekKey() + '|' + x.id] || log[currentWeekKey() + '|' + x.id] || dateKey(slotHijriDate(x.dayName)) !== today) return false;
       const t = slotStart(x);
       if (t === null) return false;
-      const m = (now - t) / 60000, st = m >= 55 && m < 60 ? 55 : m >= 40 && m < 45 ? 40 : m >= 5 && m < 20 ? 5 : 0;
+      const m = (now - t) / 60000, L = lessonMs() / 60000, st = m >= L + 10 && m < L + 15 ? 55 : m >= L - 5 && m < L ? 40 : m >= ALERT_AFTER && m < ALERT_AFTER + 15 ? ALERT_AFTER : 0;
       if (!st || reminded.has(today + x.id + st)) return false;
       stage = st; return true;
     });
@@ -5482,7 +5487,7 @@
     const d = document.createElement('div');
     d.id = 'td-remind'; d.dir = 'rtl';
     d.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#fff;color:#1f2937;border:2px solid #d97706;border-radius:12px;padding:12px 16px;box-shadow:0 8px 30px rgba(0,0,0,.25);font:700 14px/1.8 Tahoma,sans-serif;width:min(92vw,430px);';
-    d.innerHTML = '<div>' + (stage === 5 ? 'بدأت ' : stage === 40 ? 'قاربت على الانتهاء ' : 'بقيت دقائق على انتهاء مهلة ') + escHtml(slot.periodNum + ' · ' + slot.gradeName + ' ' + slot.sectionCode) + (stage === 5 ? '. ارصد الحضور.' : ' ولم يُرصد الحضور.') + '</div>' +
+    d.innerHTML = '<div>' + (stage === ALERT_AFTER ? 'مضت ربع ساعة على ' : stage === 40 ? 'قاربت على الانتهاء ' : 'بقيت دقائق على انتهاء مهلة ') + escHtml(slot.periodNum + ' · ' + slot.gradeName + ' ' + slot.sectionCode) + (stage === ALERT_AFTER ? '. ارصد الحضور.' : ' ولم يُرصد الحضور.') + '</div>' +
       '<button type="button" data-go="1" style="background:#1d8354;color:#fff;border:0;border-radius:8px;padding:8px 18px;font-weight:800;cursor:pointer;margin-inline-end:8px;">رصد الحضور الآن</button>' +
       '<button type="button" data-go="0" style="background:none;border:1px solid #cbd5e1;border-radius:8px;padding:7px 14px;cursor:pointer;">لاحقاً</button>';
     d.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; d.remove(); if (b.dataset.go === '1') attRoster(sidNow(), slot.id); });
@@ -5527,12 +5532,12 @@
     setTimeout(renderNow, 100);
   }, true);
   function slotPhase() {
-    const now = Date.now(), list = todaySlots(), M = 60000;
-    const running = list.filter(o => o.t <= now && now < o.t + 60 * M && !(now >= o.t + 45 * M && attDone(o.x))).pop();
+    const now = Date.now(), list = todaySlots(), M = 60000, L = lessonMs();
+    const running = list.filter(o => o.t <= now && now < o.t + L + 15 * M && !(now >= o.t + L && attDone(o.x))).pop();
     const next = list.find(o => o.t > now);
-    const late = list.filter(o => now >= o.t + 60 * M && !attDone(o.x));
-    if (next && next.t - now <= 15 * M && (!running || now >= running.t + 45 * M)) return { k: 'before', o: next, left: next.t - now, late };
-    if (running) return now < running.t + 45 * M ? { k: 'during', o: running, left: running.t + 45 * M - now, late } : { k: 'grace', o: running, left: running.t + 60 * M - now, late };
+    const late = list.filter(o => now >= o.t + L + 15 * M && !attDone(o.x));
+    if (next && next.t - now <= 15 * M && (!running || now >= running.t + L)) return { k: 'before', o: next, left: next.t - now, late };
+    if (running) return now < running.t + L ? { k: 'during', o: running, left: running.t + L - now, late } : { k: 'grace', o: running, left: running.t + L + 15 * M - now, late };
     if (late.length) return { k: 'late', o: late[0], left: 0, late };
     return next ? { k: 'next', o: next, left: next.t - now, late } : null;
   }
@@ -5565,7 +5570,7 @@
     const r = { k, title: x.periodNum + ' · ' + x.subjectName + (done ? ' ✅' : ''), sub: x.gradeName + ' ' + x.sectionCode + (ph.o.sc ? ' · ' + ph.o.sc : ''), sid: ph.o.sid, cap: '', time: mmss(ph.left), msg: '', done, x };
     if (k === 'next') { const d = new Date(ph.o.t); r.cap = 'حصتك القادمة تبدأ الساعة'; r.time = d.getHours() + ':' + String(d.getMinutes()).padStart(2, '0'); }
     else if (k === 'before') { r.cap = 'بقي على بدء الحصة'; if (!x.lessonPrepared) r.msg = '📘 حضّر الدرس قبل أن تبدأ الحصة'; }
-    else if (k === 'during') { r.cap = 'بقي على نهاية الحصة'; r.msg = done ? '' : ph.left > 35 * 60000 ? '🔔 حان وقت تحضير الطلاب' : ph.left > 10 * 60000 ? '🔔 يمكنك تحضير الطلاب الآن' : '⚠️ لا تنسَ تحضير الطلاب'; }
+    else if (k === 'during') { r.cap = 'بقي على نهاية الحصة'; r.msg = done ? '' : !ph.demo && lessonMs() - ph.left < ALERT_AFTER * 60000 ? '' : ph.left > 10 * 60000 ? '🔔 حان وقت تحضير الطلاب' : '⚠️ لا تنسَ تحضير الطلاب'; }
     else if (k === 'grace') { r.cap = 'مهلة تحضير الطلاب'; r.msg = '⚠️ نرجو تحضير الطلاب الآن'; }
     else { r.cap = 'حصص لم تُحضَّر'; r.time = String(ph.late.length); r.msg = '⏰ لديك حصة متأخرة تحتاج إلى التحضير'; }
     if (done) r.msg = '✓ تم تحضير الطلاب';
@@ -8370,16 +8375,105 @@
     return '<table style="width:100%;border-collapse:collapse;"><tr>' + r.head.map(v => td(v, true)).join('') + '</tr>' + r.body.map(x => '<tr>' + x.map(v => td(v)).join('') + '</tr>').join('') + '</table>';
   }
 
+  // ---------- جدول الحصص والفسح (يُدخله المعلم مرة واحدة) ----------
+  const toMin = (s) => { const p = String(s).split(':'); return +p[0] * 60 + +p[1]; };
+  const toHM = (m) => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  const show12 = (m) => (Math.floor(m / 60) % 12 || 12) + ':' + String(m % 60).padStart(2, '0');
+  function schedRows(c) {
+    const rows = []; let at = toMin(c.first), prevEnd = 0, bad = 0;
+    for (let n = 1; n <= c.count; n++) {
+      if (n > 1 && c.starts[n]) at = toMin(c.starts[n]);
+      if (at < prevEnd && !bad) bad = n;
+      rows.push({ n, start: at, end: at + c.dur });
+      at = prevEnd = at + c.dur;
+      const br = n < c.count && c.breaks.find(b => b.after === n);
+      if (br) { rows.push({ brk: c.breaks.indexOf(br) + 1, start: at, end: at + br.len }); at = prevEnd = at + br.len; }
+    }
+    return { rows, bad };
+  }
+  function saveSched(c) {
+    setState(K_SCHED, JSON.stringify(c));
+    const t = {};
+    schedRows(c).rows.forEach(r => { if (r.n) t[r.n] = toHM(r.start); });
+    setState(K_TIMES, JSON.stringify(t));
+    setState('td_v5_times_real', JSON.stringify(t));
+    startCache.clear();
+  }
+  function showSchedPanel() {
+    if (document.getElementById('td-dialog')) return;
+    const c = getSched() || { first: '07:00', dur: 45, count: 7, breaks: [{ after: 3, len: 30 }], starts: {} };
+    const d = document.createElement('div');
+    d.id = 'td-dialog'; d.dir = 'rtl';
+    d.style.cssText = 'inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-family:Tahoma,sans-serif;';
+    const box = 'box-sizing:border-box;height:34px;border:1px solid #cbd5e1;border-radius:8px;padding:2px 8px;font-family:inherit;font-size:13px;background:#fff;color:#1f2937;margin:0;';
+    const opts = (list, sel) => list.map(o => '<option value="' + o[0] + '"' + (o[0] === sel ? ' selected' : '') + '>' + o[1] + '</option>').join('');
+    const field = (label, html) => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;"><span style="font-weight:700;">' + label + '</span>' + html + '</div>';
+    const num = (k, v, extra) => '<input type="number" data-k="' + k + '"' + (extra || '') + ' value="' + v + '" min="5" max="90" style="' + box + 'width:80px;">';
+    d.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:12px;width:min(94vw,440px);max-height:88vh;overflow:auto;padding:16px;font-size:13px;">' +
+      '<div style="font-weight:800;font-size:16px;margin-bottom:10px;">جدول الحصص والفسح</div><div data-form></div><div data-view></div>' +
+      '<div style="display:flex;gap:8px;margin-top:12px;"><button type="button" data-v="save" style="flex:1;border:0;border-radius:8px;padding:10px;font-weight:800;cursor:pointer;color:#fff;background:#1d8354;">حفظ الجدول</button>' +
+      '<button type="button" data-v="back" style="flex:1;border:0;border-radius:8px;padding:10px;font-weight:800;cursor:pointer;color:#1f2937;background:#cbd5e1;">رجوع</button></div></div>';
+    const form = d.querySelector('[data-form]'), view = d.querySelector('[data-view]');
+    const drawForm = () => {
+      const after = []; for (let n = 1; n < c.count; n++) after.push([n, 'بعد الحصة ' + ORD[n]]);
+      form.innerHTML =
+        field('بداية الحصة الأولى', '<input type="time" data-k="first" value="' + c.first + '" style="' + box + 'width:130px;">') +
+        field('مدة الحصة (بالدقائق)', num('dur', c.dur)) +
+        field('عدد الحصص في اليوم', '<select data-k="count" style="' + box + 'width:130px;">' + opts([[5, '5 حصص'], [6, '6 حصص'], [7, '7 حصص'], [8, '8 حصص']], c.count) + '</select>') +
+        field('كم فسحة في اليوم؟', '<select data-k="nb" style="' + box + 'width:130px;">' + opts([[0, 'بلا فسحة'], [1, 'فسحة واحدة'], [2, 'فسحتان']], c.breaks.length) + '</select>') +
+        c.breaks.map((b, i) => {
+          const name = c.breaks.length > 1 ? (i ? 'الفسحة الثانية' : 'الفسحة الأولى') : 'الفسحة';
+          return '<div style="background:#fef3c7;border-radius:10px;padding:8px 10px 1px;margin-bottom:8px;">' +
+            field(name + ' تبدأ', '<select data-k="after" data-i="' + i + '" style="' + box + 'width:170px;">' + opts(after, b.after) + '</select>') +
+            field('مدتها (بالدقائق)', num('len', b.len, ' data-i="' + i + '"')) + '</div>';
+        }).join('');
+    };
+    const drawView = () => {
+      const { rows, bad } = schedRows(c);
+      const td = 'style="padding:4px 6px;border-bottom:1px solid #e5e7eb;text-align:center;"';
+      view.innerHTML = '<div style="color:#64748b;margin:4px 0 6px;">التنبيه بعد ' + ALERT_AFTER + ' دقيقة من بداية الحصة. عدّل وقت أي حصة إن اختلف في مدرستك.</div>' +
+        (bad ? '<div style="color:#b91c1c;font-weight:800;margin-bottom:6px;">بداية الحصة ' + ORD[bad] + ' تتداخل مع ما قبلها.</div>' : '') +
+        '<table style="width:100%;border-collapse:collapse;"><tr style="font-weight:800;"><td ' + td + '>الفترة</td><td ' + td + '>من</td><td ' + td + '>إلى</td><td ' + td + '>التنبيه</td></tr>' +
+        rows.map(r => r.brk
+          ? '<tr style="background:#fef3c7;font-weight:700;"><td ' + td + '>الفسحة' + (c.breaks.length > 1 ? ' ' + r.brk : '') + '</td><td ' + td + '>' + show12(r.start) + '</td><td ' + td + '>' + show12(r.end) + '</td><td ' + td + '>—</td></tr>'
+          : '<tr><td ' + td + '>' + ORD[r.n] + '</td><td ' + td + '><input type="time" data-k="start" data-n="' + r.n + '" value="' + toHM(r.start) + '" style="' + box + 'width:112px;height:30px;font-size:12px;"></td><td ' + td + '>' + show12(r.end) + '</td><td ' + td + '><b>' + show12(r.start + ALERT_AFTER) + '</b></td></tr>').join('') + '</table>';
+    };
+    d.addEventListener('change', e => {
+      const el = e.target, k = el.dataset.k, v = el.value; if (!k || !v) return;
+      const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, Math.round(+x) || lo));
+      if (k === 'start') { if (+el.dataset.n === 1) { c.first = v; c.starts = {}; drawForm(); } else c.starts[el.dataset.n] = v; drawView(); return; }
+      c.starts = {};
+      if (k === 'first') c.first = v;
+      if (k === 'dur') c.dur = clamp(v, 20, 90);
+      if (k === 'count') { c.count = +v; c.breaks.forEach(b => { b.after = Math.min(b.after, c.count - 1); }); }
+      if (k === 'nb') { while (c.breaks.length > +v) c.breaks.pop(); while (c.breaks.length < +v) c.breaks.push(c.breaks.length ? { after: Math.min(c.count - 1, c.breaks[0].after + 2), len: 20 } : { after: 3, len: 30 }); }
+      if (k === 'after') c.breaks[+el.dataset.i].after = +v;
+      if (k === 'len') c.breaks[+el.dataset.i].len = clamp(v, 5, 60);
+      drawForm(); drawView();
+    });
+    d.addEventListener('click', e => {
+      const b = e.target.closest('button[data-v]'); if (!b) return;
+      if (b.dataset.v === 'save') {
+        if (c.breaks.length === 2 && c.breaks[0].after >= c.breaks[1].after) return showToast('اجعل الفسحة الثانية بعد حصة تالية للفسحة الأولى', 'warn');
+        if (schedRows(c).bad) return showToast('صحّح الأوقات المتداخلة أولاً', 'warn');
+        saveSched(c); showToast('حُفظ جدول الحصص', 'success');
+      }
+      d.remove(); showAlertsPanel();
+    });
+    drawForm(); drawView();
+    mountOverlay(d);
+  }
+
   // ---------- منبهات التقويم (تعمل والمتصفح مغلق) ----------
   const DAY_IDX = [['الأحد', 0], ['الاثنين', 1], ['الثلاثاء', 2], ['الأربعاء', 3], ['الخميس', 4]];
-  // وقت التنبيه: بداية الحصة + 35 دقيقة (≈ إذا لم يُؤكَّد وقت البداية)
+  // وقت التنبيه: بداية الحصة + 15 دقيقة (≈ إذا لم يُؤكَّد وقت البداية)
   function alertTime(order, times) {
     const t = times || safeParse(getState(K_TIMES), {});
     const hm = String(t[order] || PERIOD_STARTS[order - 1] || '07:00').split(':');
-    const m = +hm[0] * 60 + +hm[1] + 35;
+    const m = +hm[0] * 60 + +hm[1] + ALERT_AFTER;
     return (t[order] ? '' : '≈ ') + (Math.floor(m / 60) % 12 || 12) + ':' + String(m % 60).padStart(2, '0');
   }
-  const slotsSig = () => liveSlots.map(s => s.dayName + s.periodOrder + s.gradeName + s.sectionCode).sort().join('|');
+  const slotsSig = () => liveSlots.map(s => s.dayName + s.periodOrder + s.gradeName + s.sectionCode).sort().join('|') + '#' + (getState(K_SCHED) || '');
   function buildIcs(slots, times, now) {
     const stamp = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
     const enc = new TextEncoder();
@@ -8389,10 +8483,10 @@
       const day = DAY_IDX.find(x => nrm(x[0]) === nrm(s.dayName));
       const hm = String(times[s.periodOrder] || '').split(':');
       if (!day || hm.length < 2) return;
-      // التنبيه قبل نهاية الحصة (45 دقيقة) بعشر دقائق
+      // التنبيه بعد ربع ساعة من بداية الحصة
       const d = new Date(now);
       d.setDate(d.getDate() + ((day[1] - d.getDay() + 7) % 7));
-      d.setHours(+hm[0], +hm[1] + 35, 0, 0);
+      d.setHours(+hm[0], +hm[1] + ALERT_AFTER, 0, 0);
       if (d < now) d.setDate(d.getDate() + 7);
       const title = 'تحضير الطلاب ' + alertTime(s.periodOrder, times);
       lines.push('BEGIN:VEVENT', 'UID:td-' + day[1] + '-' + s.periodOrder + '@tahdeer', 'DTSTAMP:' + stamp(new Date(now)),
@@ -8406,7 +8500,7 @@
     try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
     const times = realTimes();
     const known = liveSlots.filter(x => times[x.periodOrder]);
-    if (!known.length) { showToast('لا توجد أوقات بعد: حضّر حصة أو افتح «تعديل» لحصة محضّرة', 'warn'); return; }
+    if (!known.length) { showToast('أدخل «جدول الحصص والفسح» أولاً', 'warn'); return; }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([buildIcs(known, times, Date.now())], { type: 'text/calendar;charset=utf-8' }));
     a.download = 'tahdeer-reminders.ics';
@@ -8442,7 +8536,7 @@
       const list = liveSlots.filter(x => nrm(x.dayName) === nrm(day[0])).sort((a, b) => a.periodOrder - b.periodOrder);
       if (!list.length) return '';
       return '<div style="font-weight:800;margin-top:10px;">' + day[0] + '</div>' + list.map(x =>
-        '<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #e5e7eb;"><span>' + escHtml(x.periodNum + ' · ' + x.gradeName + ' ' + x.sectionCode) + (x.lessonPrepared ? ' ✔' : '') + '</span><span style="white-space:nowrap;">' + (realTimes()[x.periodOrder] ? 'وقت التنبيه <b>' + alertTime(x.periodOrder, realTimes()) + '</b>' : '<span style="color:#64748b;">يظهر بعد التحضير</span>') + '</span></div>').join('');
+        '<div style="display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #e5e7eb;"><span>' + escHtml(x.periodNum + ' · ' + x.gradeName + ' ' + x.sectionCode) + (x.lessonPrepared ? ' ✔' : '') + '</span><span style="white-space:nowrap;">' + (realTimes()[x.periodOrder] ? 'وقت التنبيه <b>' + alertTime(x.periodOrder, realTimes()) + '</b>' : '<span style="color:#b45309;">' + (getSched() ? 'خارج الجدول' : 'أدخل جدول الحصص') + '</span>') + '</span></div>').join('');
     }).join('');
     d.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:12px;width:min(92vw,430px);max-height:85vh;overflow:auto;padding:18px;font-size:13px;">' +
       '<div style="font-weight:800;font-size:16px;margin-bottom:10px;">تنبيهات الحصص</div>' +
@@ -8450,7 +8544,8 @@
       '<button type="button" role="switch" aria-checked="' + on + '" data-v="' + (on ? 'off' : 'on') + '" style="display:flex;align-items:center;gap:8px;background:none;border:0;cursor:pointer;font-weight:800;color:#1f2937;">' +
         '<span>' + (on ? 'عدم التفعيل' : 'تفعيل') + '</span>' +
         '<span dir="ltr" style="width:46px;height:26px;border-radius:99px;position:relative;background:' + (on ? '#1d8354' : '#cbd5e1') + ';"><span style="position:absolute;top:3px;left:' + (on ? '23px' : '3px') + ';width:20px;height:20px;border-radius:50%;background:#fff;transition:left .2s;"></span></span>' +
-      '</button></div>' + rows +
+      '</button></div>' +
+      '<button type="button" data-v="sched" style="width:100%;margin-top:10px;border:2px solid #1d8354;border-radius:8px;padding:9px;font-weight:800;cursor:pointer;background:' + (getSched() ? '#fff;color:#1d8354' : '#1d8354;color:#fff') + ';">' + (getSched() ? 'تعديل جدول الحصص والفسح' : 'إعداد جدول الحصص والفسح') + '</button>' + rows +
       '<div style="display:flex;gap:8px;margin-top:14px;">' + btn('ics', 'إضافة إلى تقويم الجوال', true, '#0369a1') + btn('x', 'رجوع', false) .replace('color:#fff', 'color:#1f2937') + '</div></div>';
     d.addEventListener('click', e => {
       const b = e.target.closest('[data-v]'); if (!b) return;
@@ -8459,6 +8554,7 @@
       if (v === 'on' || v === 'off') { setState(K_ALERTS, v === 'on' ? '1' : '0'); showAlertsPanel(); }
       if (v === 'on') { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (err) {} }
       if (v === 'ics') exportReminders();
+      if (v === 'sched') showSchedPanel();
     });
     mountOverlay(d);
   }
@@ -9352,7 +9448,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '19.2', source: scanSource, url: location.pathname,
+      version: '19.3', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -9362,7 +9458,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 19.2'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 19.3'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -9690,7 +9786,7 @@
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
           '<div class="td-ttl" style="display:flex;align-items:center;gap:8px;padding:3px 16px 3px 8px;border-radius:14px;background:linear-gradient(135deg,#0369a1,#0284c7);color:#fff;box-shadow:0 4px 12px rgba(3,105,161,.3);white-space:nowrap;">' +
             '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="#fff" fill-opacity=".18"/><path d="M8 17l5.5 5.5L24 10.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">19.2</small></div>' +
+            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">19.3</small></div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + hubName() + '</button>' +
