@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         التحضير الذكي (تجريبي)
 // @namespace    https://tahdeer-ai.com/dev
-// @version      19.3
+// @version      19.6
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       التحضير الذكي
 // @match        https://tahdeer-ai.com/
@@ -23,7 +23,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '19.3'); return; }
+  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '19.6'); return; }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -3685,7 +3685,7 @@
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'td-hello') accMenu(e.target); if (e.key === 'Escape') { const m = document.getElementById('td-accmenu'); if (m) m.remove(); } });
   const ownerKey = (name) => { const w = nrm(name).split(/\s+/).filter(Boolean); return w.length ? w[0] + ' ' + w[w.length - 1] : ''; };
-  const ownKeys = () => ['td_v5_school_name', 'td_v5_all', 'td_v5_missing', 'td_v5_rec', 'td_v5_studsrc', 'td_v5_classes', 'td_v5_roster', 'td_v5_register', K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOST, K_ALERTS, K_TIMES, K_SCHED, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_sid1', 'td_v5_gender', 'td_v5_ctx', 'td_v5_noplan', 'td_v5_anchor', 'td_v5_attlog', 'td_v5_roster'];
+  const ownKeys = () => ['td_v5_school_name', 'td_v5_all', 'td_v5_missing', 'td_v5_rec', 'td_v5_studsrc', 'td_v5_classes', 'td_v5_roster', 'td_v5_register', K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOATT, K_AUTOST, K_ALERTS, K_TIMES, K_SCHED, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_sid1', 'td_v5_gender', 'td_v5_ctx', 'td_v5_noplan', 'td_v5_anchor', 'td_v5_attlog', 'td_v5_roster'];
   const dropState = (k) => { try { localStorage.removeItem(k); } catch (e) {} try { sessionStorage.removeItem(k); } catch (e) {} };
   // لكل معلم على المتصفح نفسه بياناته: تُحفظ بيانات السابق وتُستعاد بيانات الحالي
   function syncAccount() {
@@ -5478,7 +5478,7 @@
       const t = slotStart(x);
       if (t === null) return false;
       const m = (now - t) / 60000, L = lessonMs() / 60000, st = m >= L + 10 && m < L + 15 ? 55 : m >= L - 5 && m < L ? 40 : m >= ALERT_AFTER && m < ALERT_AFTER + 15 ? ALERT_AFTER : 0;
-      if (!st || reminded.has(today + x.id + st)) return false;
+      if (!st || (st === ALERT_AFTER && autoAttOn()) || reminded.has(today + x.id + st)) return false;
       stage = st; return true;
     });
     if (!slot) return;
@@ -5574,6 +5574,7 @@
     else if (k === 'grace') { r.cap = 'مهلة تحضير الطلاب'; r.msg = '⚠️ نرجو تحضير الطلاب الآن'; }
     else { r.cap = 'حصص لم تُحضَّر'; r.time = String(ph.late.length); r.msg = '⏰ لديك حصة متأخرة تحتاج إلى التحضير'; }
     if (done) r.msg = '✓ تم تحضير الطلاب';
+    else if (!ph.demo && (k === 'before' || k === 'during')) { const n = earlierAbsent(x).length; if (n) r.msg = '⚠️ غياب في حصة سابقة: ' + n; }
     return r;
   }
   function renderNow() {
@@ -5607,7 +5608,10 @@
       const btn = (act, label, solid, extra) => '<button type="button" data-action="' + act + '"' + (extra || '') + ' style="border:1px solid ' + (solid ? color : p.brand) + ';background:' + (solid ? color : p.surface) + ';color:' + (solid ? '#fff' : p.brandDark) + ';border-radius:8px;padding:5px 11px;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;">' + label + '</button>';
       const off = demo ? ' disabled' : '';
       let acts = '';
-      if (i.x && !i.done && (i.k === 'during' || i.k === 'grace' || i.k === 'late')) acts += btn('attendance', 'تحضير الطلاب', true, ' data-slot-id="' + escHtml(i.x.id) + '" data-sid="' + escHtml(i.sid || '') + '"' + off);
+      if (i.x && !i.done && (i.k === 'during' || i.k === 'grace' || i.k === 'late')) {
+        const at = ' data-slot-id="' + escHtml(i.x.id) + '" data-sid="' + escHtml(i.sid || '') + '"' + off;
+        acts += btn('att-all', '✓ الجميع حاضر', true, at) + btn('attendance', 'تعديل', false, at);
+      }
       if (i.x && !i.x.lessonPrepared && i.x.status !== 'missed' && i.k !== 'late' && (!ph.o.sc || ph.demo)) acts += btn('prepare-slot', 'تحضير الدرس', false, ' data-slot-id="' + escHtml(i.x.id) + '"' + off);
       if (ph && !ph.demo && ph.late.length && i.k !== 'late') acts += btn('slot-pop', 'متأخرة (' + ph.late.length + ')', false);
       if (i.k === 'late' && ph.late.length > 1) acts += btn('slot-pop', 'عرض الكل', false, off);
@@ -8835,13 +8839,41 @@
     }
   }
   const K_AUTOATT = 'td_v5_auto_att';
-  const autoAttOn = () => false; // أُلغي الزر، ويبقى التحقق من الرصد للقراءة فقط
+  const autoAttOn = () => getState(K_AUTOATT) === '1';
+  const AUTO_AT = 20; // دقيقة ظهور سؤال التحضير
   function toggleAutoAtt() {
     const on = !autoAttOn(); setState(K_AUTOATT, on ? '1' : null); attProbed.clear(); lastSig = ''; renderDashboard();
-    showToast(on ? 'سيُفتح كشف الحضور عند بدء كل حصة، والحفظ بضغطتك. أبقِ صفحة مدرستي مفتوحة.' : 'أُوقف فتح الكشف التلقائي', on ? 'success' : 'info');
+    showToast(on ? 'بعد 20 دقيقة من كل حصة يظهر سؤال التحضير: ضغطة واحدة «الجميع حاضر». أبقِ صفحة مدرستي مفتوحة.' : 'أُوقف التحضير الآلي للطلاب', on ? 'success' : 'info');
     if (on) { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {} setTimeout(attTick, 500); }
   }
+  // سؤال بضغطة واحدة: لا يُحفظ شيء إلا بقرار المعلم
+  function attAsk(sid, x) {
+    const old = document.getElementById('td-remind'); if (old) old.remove();
+    try { if (window.Notification && Notification.permission === 'granted') new Notification('تحضير الطلاب', { body: slotLine(x), tag: 'td-ask' + x.id }); } catch (e) {}
+    const gone = earlierAbsent(x), d = document.createElement('div');
+    d.id = 'td-remind'; d.dir = 'rtl';
+    d.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#fff;color:#1f2937;border:2px solid #1d8354;border-radius:14px;padding:14px;box-shadow:0 8px 30px rgba(0,0,0,.25);font:700 14px/1.8 Tahoma,sans-serif;width:min(92vw,430px);box-sizing:border-box;';
+    d.innerHTML = '<div style="margin-bottom:10px;">تحضير الطلاب: ' + escHtml(x.periodNum + ' · ' + x.gradeName + ' ' + x.sectionCode) + '</div>' +
+      (gone.length ? '<div style="background:#fef2f2;color:#b91c1c;border-radius:8px;padding:6px 10px;margin-bottom:8px;">⚠️ غاب في حصة سابقة اليوم: ' + escHtml(gone.join('، ')) + '</div>' : '') +
+      '<button type="button" data-go="all" style="display:block;width:100%;background:#1d8354;color:#fff;border:0;border-radius:10px;padding:13px;font-size:16px;font-weight:800;cursor:pointer;margin-bottom:8px;">' + (gone.length ? 'راجع الكشف واحفظ' : '✓ الجميع حاضر — احفظ') + '</button>' +
+      '<div style="display:flex;gap:8px;"><button type="button" data-go="some" style="flex:1;background:#fff;color:#b91c1c;border:1px solid #d92d20;border-radius:8px;padding:8px;font-weight:800;cursor:pointer;">يوجد غائب</button>' +
+      '<button type="button" data-go="later" style="flex:1;background:none;border:1px solid #cbd5e1;border-radius:8px;padding:8px;cursor:pointer;">لاحقًا</button></div>';
+    d.addEventListener('click', e => {
+      const b = e.target.closest('[data-go]'); if (!b) return;
+      d.remove();
+      if (b.dataset.go === 'all') attRoster(sid, x.id, gone.length ? undefined : 'all');
+      if (b.dataset.go === 'some') attRoster(sid, x.id);
+    });
+    document.body.appendChild(d);
+  }
   const attProbed = new Map();
+  // الغائبون في آخر حصة سابقة اليوم لنفس الفصل (مما رُصد عبر الأداة على هذا الجهاز)
+  function earlierAbsent(slot) {
+    const day = slot.hdate || slotHijriDate(slot.dayName), last = {};
+    Object.values(attLog()).filter(r => r.d === day && r.cls === secKey(slot) && r.per < slot.periodOrder)
+      .sort((a, b) => a.per - b.per).forEach(r => r.s.forEach(v => { last[v[0]] = v[1]; }));
+    return Object.keys(last).filter(n => last[n] === 'absent');
+  }
   let attTicking = false;
   async function attTick() {
     if (attTicking || demo || !workingNow() || !canDirect() || !idle() || document.getElementById('td-roster') || document.getElementById('td-board')) return;
@@ -8852,18 +8884,19 @@
       const run = open.filter(o => now < o.t + 60 * M).pop();
       const due = [run].concat(open).find(o => o && now - (attProbed.get(o.sid + o.x.id) || 0) > (o === run ? 5 : 30) * M);
       if (due) { attProbed.set(due.sid + due.x.id, now); await probeAtt(due); }
-      if (!run || !autoAttOn() || attDone(run.x) || !idle() || document.getElementById('td-roster') || document.getElementById('td-board')) return;
+      if (!run || !autoAttOn() || attDone(run.x) || run.x.attendanceDone || !idle() || document.getElementById('td-roster') || document.getElementById('td-board')) return;
+      if (Date.now() < run.t + AUTO_AT * M || Date.now() >= run.t + lessonMs()) return;
       const key = 'td_autoatt_' + dateKey(formatHijriDate(new Date())) + run.x.id;
       if (getState(key)) return;
       setState(key, '1');
-      try { if (window.Notification && Notification.permission === 'granted') new Notification('كشف الحضور جاهز', { body: slotLine(run.x), tag: key }); } catch (e) {}
-      await attRoster(run.sid || sidNow(), run.x.id, true);
+      attAsk(run.sid || sidNow(), run.x);
     } catch (e) { console.warn('[TD5][att-tick]', e); }
     finally { attTicking = false; }
   }
   setTimeout(attTick, 6000);
   setInterval(attTick, 20000);
   async function attRoster(sid, id, auto) {
+    if (document.getElementById('td-roster')) { const r = document.getElementById('td-remind'); if (r) r.remove(); return; }
     const slot = findSlot(sid, id); if (!slot) return startAttendance(id);
     const t0 = slotStart(slot);
     if (t0 !== null && Date.now() < t0) return showToast(notYet(slot), 'warn');
@@ -8949,12 +8982,15 @@
           if (ok && now.some((v, i) => v.star !== students[i].star)) showToast('حُفظ الحضور، ولم تتأكد نجوم التحفيز. راجعها في المنصة.', 'warn');
         }
         if (!ok) return fail('ضغطت الحفظ ولم يتأكد. راجع كشف الحصة في المنصة.');
+        const log = attLog();
+        log[currentWeekKey() + '|' + slot.id] = { w: currentWeekKey(), d: date, day: slot.dayName, per: slot.periodOrder, subj: slot.subjectName, cls: secKey(slot), wait: approval, s: students.map(v => [v.name, ['present', 'absent', 'late'][v.kind]]) };
+        setState(K_ATTLOG, JSON.stringify(log));
         markAttSent(slot, date);
         showToast(approval ? 'أُرسل الرصد للموافقة' : '✅ تم رصد حضور الطلاب', 'success');
         await close();
       } catch (e2) { console.warn('[TD5][att]', e2); fail('خطأ أثناء الحفظ. راجع كشف الحصة في المنصة.'); }
     });
-    const giveUp = async (m) => { if (closed) return; await close(); if (auto) return showToast('تعذّر فتح الكشف تلقائيًا، اضغط «تحضير الطلاب»', 'warn'); showToast(m, 'warn'); startAttendance(id); };
+    const giveUp = async (m) => { if (closed) return; await close(); if (auto === true) return showToast('تعذّر فتح الكشف تلقائيًا، اضغط «تحضير الطلاب»', 'warn'); showToast(m, 'warn'); startAttendance(id); };
     directBusy = true; job = { title: 'تحضير الطلاب', line: slotLine(slot), pct: 40, stop: false, note: '' };
     try {
       if (sid && sid !== home) { switched = true; await useSchool(sid); }
@@ -8965,11 +9001,18 @@
       const d = await openSheet();
       if (closed) return;
       if (!d) return giveUp('تعذّر فتح الكشف داخل الأداة، وأفتحه بالطريقة المعتادة');
-      students = readSheet(d); paint(); first = codes(); recorded = sheetSaved(d);
+      students = readSheet(d); recorded = sheetSaved(d);
+      const gone = recorded ? [] : earlierAbsent(slot), hit = students.filter(v => gone.includes(v.name) && v.kind !== 1);
+      hit.forEach(v => { v.kind = 1; v.excused = false; });
+      paint(); first = codes();
+      const was = students.filter(v => gone.includes(v.name));
+      if (was.length) body.insertAdjacentHTML('afterbegin', '<div style="background:#fef2f2;color:#b91c1c;border-radius:8px;padding:6px 10px;font-weight:800;margin-bottom:4px;">⚠️ غاب في حصة سابقة اليوم وحُدّد «غائب»: ' + escHtml(was.map(v => v.name).join('، ')) + '. من حضر منهم فاضغط «حاضر» قبل الحفظ.</div>');
       if (recorded) { markAttSent(slot, date); body.insertAdjacentHTML('afterbegin', '<div style="background:#ecfdf5;color:#15803d;border-radius:8px;padding:6px 10px;font-weight:800;margin-bottom:4px;">✅ هذه الحصة مرصودة. عدّل ثم احفظ إن أردت.</div>'); }
       const btn = saveOf(d);
       if (!btn) { sum.textContent = 'الرصد مغلق لهذه الحصة في المنصة'; return; }
       saveBtn.textContent = btn.textContent.trim(); saveBtn.disabled = false; saveBtn.style.opacity = '1';
+      // ضغط المعلم «الجميع حاضر»: يُحفظ مباشرة، إلا إن كان في الكشف غائب مسجَّل أو كان الزر «إرسال للموافقة»
+      if (auto === 'all' && !recorded && students.length && students.every(v => v.kind !== 1) && !/إرسال/.test(btn.textContent)) saveBtn.click();
     } catch (e) { console.warn('[TD5][att]', e); giveUp('تعذّر قراءة الكشف، وأفتحه بالطريقة المعتادة'); }
   }
   function startAttendance(slotId) {
@@ -9448,7 +9491,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '19.3', source: scanSource, url: location.pathname,
+      version: '19.6', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -9458,7 +9501,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 19.3'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 19.6'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -9558,6 +9601,8 @@
         '</div>' +
         '<div class="td-count" style="font-size:12px;color:' + p.muted + ';text-align:center;">المنجز: <strong style="color:' + p.text + ';">' + prepared + ' / ' + total + '</strong><div style="font-size:11px;"><span style="color:' + p.ok + ';">محضّرة ' + prepared + '</span> · <span style="color:' + p.brandDark + ';">قابلة للتحضير ' + everySlot.filter(x => !x.lessonPrepared && x.status !== 'missed' && !isOut(x)).length + '</span> · <span style="color:#c2410c;">غير قابلة ' + everySlot.filter(x => !x.lessonPrepared && (x.status === 'missed' || isOut(x))).length + '</span></div></div></div>' +
         '<div class="td-tools" style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;width:100%;">' +
+        '<button data-action="autoatt-toggle" type="button" role="switch" aria-checked="' + autoAttOn() + '" style="' + smallBtn + 'display:flex;align-items:center;gap:6px;">' +
+          '<span>التحضير الآلي للطلاب</span><span dir="ltr" style="width:34px;height:18px;border-radius:99px;position:relative;background:' + (autoAttOn() ? p.ok : '#cbd5e1') + ';"><span style="position:absolute;top:2px;left:' + (autoAttOn() ? '18px' : '2px') + ';width:14px;height:14px;border-radius:50%;background:#fff;"></span></span></button>' +
         '<button data-action="auto-toggle" type="button" role="switch" aria-checked="' + autoOn() + '" style="' + smallBtn + 'display:flex;align-items:center;gap:6px;">' +
           '<span>التحضير التلقائي</span><span dir="ltr" style="width:34px;height:18px;border-radius:99px;position:relative;background:' + (autoOn() ? p.ok : '#cbd5e1') + ';"><span style="position:absolute;top:2px;left:' + (autoOn() ? '18px' : '2px') + ';width:14px;height:14px;border-radius:50%;background:#fff;"></span></span></button>' +
         (!autoOn() || Object.values(getDists()).some(d => d.approved) ? '' : '<select id="td-per" title="عدد الحصص لكل درس" style="' + smallBtn + 'font-family:inherit;width:auto;height:auto;margin:0;">' +
@@ -9786,7 +9831,7 @@
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
           '<div class="td-ttl" style="display:flex;align-items:center;gap:8px;padding:3px 16px 3px 8px;border-radius:14px;background:linear-gradient(135deg,#0369a1,#0284c7);color:#fff;box-shadow:0 4px 12px rgba(3,105,161,.3);white-space:nowrap;">' +
             '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="#fff" fill-opacity=".18"/><path d="M8 17l5.5 5.5L24 10.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">19.3</small></div>' +
+            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">19.6</small></div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + hubName() + '</button>' +
@@ -9857,7 +9902,7 @@
       const act = el.getAttribute('data-action');
       if (directBusy) {
         if (act === 'stop-run') { directStop = true; return paintJob({ stop: false, note: 'سيتوقف بعد هذه الحصة' }); }
-        if (['quick-all', 'quick-slot', 'prepare-slot', 'prepare-all', 'batch-run', 'batch-del', 'select-all', 'edit-lesson', 'delete-lesson', 'other', 'attendance', 'nav-prev', 'nav-next', 'sync-schedule', 'auto-toggle', 'autoatt-toggle', 'this-week'].includes(act)) return showToast('انتظر حتى تنتهي المهمة الجارية', 'info');
+        if (['quick-all', 'quick-slot', 'prepare-slot', 'prepare-all', 'batch-run', 'batch-del', 'select-all', 'edit-lesson', 'delete-lesson', 'other', 'attendance', 'att-all', 'nav-prev', 'nav-next', 'sync-schedule', 'auto-toggle', 'autoatt-toggle', 'this-week'].includes(act)) return showToast('انتظر حتى تنتهي المهمة الجارية', 'info');
       }
       if (['quick-all', 'prepare-slot', 'prepare-all', 'batch-run', 'edit-lesson', 'delete-lesson'].includes(act)) pinWeek(); // نبقى على هذا الأسبوع
       if (act === 'expand-app' && directBusy) { ssSet(K_MANUAL_LOCK, 'full'); applyUiMode('full'); renderRunBanner(); }
@@ -9877,6 +9922,11 @@
         const add = !ids.every(id => (map[id] || defaultAdds(cfg)).includes(k));
         ids.forEach(id => { const set = new Set(map[id] || defaultAdds(cfg)); add ? set.add(k) : set.delete(k); map[id] = ADD_KINDS.map(x => x[0]).filter(x => set.has(x)); });
         setState(K_SLOTADD, JSON.stringify(map)); lastSig = ''; renderDashboard();
+      }
+      else if (act === 'att-all') {
+        // ضغطة المعلم تحفظ «الجميع حاضر»؛ وإن كان في الفصل غياب سابق يُفتح الكشف ليراجعه
+        const sid = el.getAttribute('data-sid') || sidNow(), id = el.getAttribute('data-slot-id'), sl = findSlot(sid, id);
+        attRoster(sid, id, sl && earlierAbsent(sl).length ? undefined : 'all');
       }
       else if (act === 'attendance') { attRoster(el.getAttribute('data-sid') || sidNow(), el.getAttribute('data-slot-id')); }
       else if (act === 'miss-ok') { const m = safeParse(getState(K_MISS), {}); delete m[currentWeekKey() + '|' + el.getAttribute('data-slot-id')]; setState(K_MISS, JSON.stringify(m)); renderDashboard(); }
