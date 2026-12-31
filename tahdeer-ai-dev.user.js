@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         التحضير الذكي (تجريبي)
 // @namespace    https://tahdeer-ai.com/dev
-// @version      19.8
+// @version      19.9
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       التحضير الذكي
 // @match        https://tahdeer-ai.com/
@@ -23,7 +23,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '19.8'); return; }
+  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '19.9'); return; }
 
   // الوصول من رابط منبه التقويم: نحفظ العلامة فورًا لتبقى بعد تسجيل الدخول أو الانتقال
   if (window.top === window.self && location.hash === '#td-att') {
@@ -67,13 +67,35 @@
         }
         if (m.cmd !== 'get') return;
         try {
-          const questions = [];
+          // الأسئلة المحكَّمة فقط: نقرأ رموز حالات التحكيم من قائمة التصفية في البنك نفسه
+          const clean = (t) => String(t || '').replace(/[\u064B-\u0652]/g, '').replace(/\s+/g, ' ').trim();
+          const okText = (t) => /^محكم/.test(clean(t)) && !/غير مناسب/.test(clean(t));
+          const judgeCodes = () => Array.from(new Set(Array.from(document.querySelectorAll('select option')).filter(o => okText(o.textContent))
+            .map(o => (String(o.value).match(/-?\d+\s*$/) || [])[0]).filter(v => v !== undefined).map(Number)));
+          let codes = judgeCodes();
+          for (let i = 0; !codes.length && i < 12; i++) { await new Promise(res => setTimeout(res, 500)); codes = judgeCodes(); }
+          let questions = [], diag = '';
+          const seen = new Set();
           for (const id of m.lessons) {
-            const r = await rf('/api/Exam/GetQuestionsPaged', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ top: 100, skip: 0, role: 4, lessonId: Number(id), judgeStatus: -1 }) });
-            if (!r.ok) throw new Error('رمز ' + r.status);
-            ((await r.json()).questions || []).forEach(q => questions.push({ id: q.id, code: q.code, title: q.title, type: q.questionTypeCode, keep: q.keepAnswersOrder, answers: (q.answers || []).map(a => ({ title: a.title, isLeft: a.isLeft })) }));
+            for (const status of codes.length ? codes : [-1]) {
+              const r = await rf('/api/Exam/GetQuestionsPaged', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify({ top: 100, skip: 0, role: 4, lessonId: Number(id), judgeStatus: status }) });
+              if (!r.ok) throw new Error('رمز ' + r.status);
+              ((await r.json()).questions || []).forEach(q => {
+                if (seen.has(q.id)) return; seen.add(q.id);
+                const judge = Object.keys(q).filter(k => /judg|arbitr/i.test(k)).map(k => [k, q[k]]);
+                questions.push({ id: q.id, code: q.code, title: q.title, type: q.questionTypeCode, keep: q.keepAnswersOrder, answers: (q.answers || []).map(a => ({ title: a.title, isLeft: a.isLeft })), judge });
+              });
+            }
           }
-          e.source.postMessage({ td: 'qb', cmd: 'result', req: m.req, questions }, e.origin);
+          let judged = codes.length > 0;
+          if (!judged) {
+            // احتياط: نص حالة التحكيم المرفق مع السؤال إن وُجد
+            const texts = (q) => q.judge.map(x => x[1]).map(v => v && typeof v === 'object' ? v.name || v.title || v.nameAr : v).filter(v => typeof v === 'string' && /[\u0621-\u064A]/.test(v));
+            if (questions.some(q => texts(q).length)) { judged = true; questions = questions.filter(q => texts(q).some(okText)); }
+            else diag = JSON.stringify(questions.slice(0, 2).map(q => q.judge)).slice(0, 160);
+          }
+          questions.forEach(q => delete q.judge);
+          e.source.postMessage({ td: 'qb', cmd: 'result', req: m.req, questions, judged, diag }, e.origin);
         } catch (err) { e.source.postMessage({ td: 'qb', cmd: 'result', req: m.req, error: String(err.message || err) }, e.origin); }
       });
     }
@@ -4820,7 +4842,7 @@
     await bankWait(frame, { td: 'qb', cmd: 'ping' }, 'ready', 25000);
     const r = await bankWait(frame, { td: 'qb', cmd: 'get', req: String(Date.now()), lessons: targets.map(t => t.lesson.id) }, 'result', 60000);
     if (r.error) throw new Error(r.error);
-    return r.questions;
+    return Object.assign(r.questions, { judged: r.judged, diag: r.diag });
   }
 
   async function bankDetailsOnce(dist, target, ids) {
@@ -4963,7 +4985,7 @@
     try {
       const qs = await bankQuestions(sc.dist, sc.targets);
       if (bank.scope !== name) return;
-      bank.list = qs.map(bankItem); bank.state = bank.list.length ? 'ok' : 'empty';
+      bank.list = qs.map(bankItem); bank.judged = qs.judged; bank.diag = qs.diag; bank.state = bank.list.length ? 'ok' : 'empty';
     } catch (e) { if (bank.scope !== name) return; bank.state = e.message; }
     if (activeTab === 'exam') redraw();
   }
@@ -4978,12 +5000,13 @@
     let h = '<div style="' + s.card + '"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><b style="font-size:13px;">بنك أسئلة «عين» في مدرستي</b><button data-d="qb-search" style="' + s.main + '">' + (bank.scope === sc && bank.state === 'ok' ? 'إعادة البحث' : 'ابحث في البنك') + '</button></div>';
     if (bank.scope === sc && sc) {
       if (bank.state === 'loading') h += '<div style="padding:10px;font-size:12px;">⏳ جاري البحث في بنك الأسئلة…</div>';
-      else if (bank.state === 'empty') h += '<div style="padding:10px;font-size:12px;">لا توجد أسئلة في البنك لهذا النطاق.</div>';
+      else if (bank.state === 'empty') h += '<div style="padding:10px;font-size:12px;">' + (bank.judged ? 'لا توجد أسئلة محكَّمة في البنك لهذا النطاق.' : 'لا توجد أسئلة في البنك لهذا النطاق.') + '</div>';
       else if (bank.state !== 'ok') h += '<div style="padding:10px;font-size:12px;color:' + s.p.red + ';">' + escHtml(bank.state) + '</div>';
       else {
         const free = bank.list.filter(q => !have.has(q.id)), shown = free.filter(q => bank.type === '' || String(q.type) === bank.type);
         const types = Object.keys(BANK_TYPES).filter(t => free.some(q => String(q.type) === t));
-        h += '<div style="font-size:12px;margin:8px 0;">وُجد ' + bank.list.length + ' سؤالًا · المحدد <b id="td-qb-count">' + bank.sel.size + '</b></div>' +
+        h += (bank.judged ? '<div style="font-size:12px;font-weight:800;color:' + s.p.ok + ';margin-top:8px;">✔ أسئلة محكَّمة فقط</div>' : '<div style="font-size:12px;font-weight:800;color:#c2410c;margin-top:8px;">⚠️ تعذّر قصر النتائج على المحكَّمة، وهذه كل الأسئلة.<span dir="ltr" style="display:block;font-weight:400;font-size:10px;">' + escHtml(bank.diag || '') + '</span></div>') +
+          '<div style="font-size:12px;margin:8px 0;">وُجد ' + bank.list.length + ' سؤالًا · المحدد <b id="td-qb-count">' + bank.sel.size + '</b></div>' +
           '<div style="border:2px solid ' + s.p.brand + ';border-radius:12px;padding:10px 12px;margin-bottom:10px;">' +
             '<div style="font-size:13px;font-weight:800;margin-bottom:6px;color:' + s.p.brandDark + ';">⚡ توليد الأسئلة آليًا: حدّد العدد والدرجة</div>' +
             '<div style="display:grid;grid-template-columns:minmax(120px,1fr) auto auto;gap:6px 14px;align-items:center;justify-content:start;max-width:520px;font-size:12.5px;">' +
@@ -9605,7 +9628,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '19.8', source: scanSource, url: location.pathname,
+      version: '19.9', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -9615,7 +9638,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 19.8'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 19.9'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -9942,7 +9965,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<small class="td-ver" dir="ltr" style="align-self:flex-start;font-size:9.5px;line-height:1;color:' + p.muted + ';margin-inline-end:6px;">19.8</small>' +
+          '<small class="td-ver" dir="ltr" style="align-self:flex-start;font-size:9.5px;line-height:1;color:' + p.muted + ';margin-inline-end:6px;">19.9</small>' +
           '<div class="td-ttl" style="display:flex;align-items:center;gap:8px;padding:3px 16px 3px 8px;border-radius:14px;background:linear-gradient(135deg,#0369a1,#0284c7);color:#fff;box-shadow:0 4px 12px rgba(3,105,161,.3);white-space:nowrap;">' +
             '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="#fff" fill-opacity=".18"/><path d="M8 17l5.5 5.5L24 10.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
             '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span></div>' +
