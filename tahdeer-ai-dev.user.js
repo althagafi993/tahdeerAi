@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         التحضير الذكي (تجريبي)
 // @namespace    https://tahdeer-ai.com/dev
-// @version      20.0
+// @version      20.1
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       التحضير الذكي
 // @match        https://tahdeer-ai.com/
@@ -23,7 +23,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '20.0'); return; }
+  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '20.1'); return; }
 
   // الوصول من رابط منبه التقويم: نحفظ العلامة فورًا لتبقى بعد تسجيل الدخول أو الانتقال
   if (window.top === window.self && location.hash === '#td-att') {
@@ -644,7 +644,7 @@
     if (!t) {
       t = document.createElement('div');
       t.id = 'td-toast-banner';
-      t.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:2147483647;padding:10px 20px;border-radius:10px;font-family:Tajawal,Segoe UI,Tahoma,sans-serif;font-size:13px;font-weight:700;color:#fff;box-shadow:0 8px 24px rgba(15,23,42,0.28);direction:rtl;transition:opacity 0.2s ease;pointer-events:none;max-width:90vw;text-align:center;';
+      t.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:2147483647;padding:10px 20px;border-radius:10px;font-family:TdShz,Tajawal,Segoe UI,Tahoma,sans-serif;font-size:13px;font-weight:700;color:#fff;box-shadow:0 8px 24px rgba(15,23,42,0.28);direction:rtl;transition:opacity 0.2s ease;pointer-events:none;max-width:90vw;text-align:center;';
       (document.body || document.documentElement).appendChild(t);
     }
     t.style.background = type === 'error' ? p.red : (type === 'warn' ? p.warn : p.brandDark);
@@ -1520,7 +1520,7 @@
     const p = palette();
     const bar = document.createElement('div');
     bar.id = 'td-preview-bar';
-    bar.style.cssText = 'position:fixed;bottom:18px;right:18px;left:18px;max-width:740px;margin:0 auto;z-index:2147483647;background:' + p.surface + ';border:2px solid ' + p.brand + ';border-radius:14px;padding:14px 16px;box-shadow:0 16px 40px rgba(15,23,42,0.28);font-family:Tajawal,Segoe UI,sans-serif;direction:rtl;color:' + p.text + ';';
+    bar.style.cssText = 'position:fixed;bottom:18px;right:18px;left:18px;max-width:740px;margin:0 auto;z-index:2147483647;background:' + p.surface + ';border:2px solid ' + p.brand + ';border-radius:14px;padding:14px 16px;box-shadow:0 16px 40px rgba(15,23,42,0.28);font-family:TdShz,Tajawal,Segoe UI,sans-serif;direction:rtl;color:' + p.text + ';';
     const lessonTxt = (run.ctx && run.ctx.lesson) ? run.ctx.lesson : 'الدرس الحالي';
     bar.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">' +
@@ -1854,7 +1854,7 @@
     const done = (b && b.done) || [], failed = (b && b.failed) || 0;
     const d = document.createElement('div');
     d.id = 'td-result';
-    d.style.cssText = 'inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;direction:rtl;font-family:Tajawal,Segoe UI,sans-serif;';
+    d.style.cssText = 'inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;direction:rtl;font-family:TdShz,Tajawal,Segoe UI,sans-serif;';
     d.innerHTML =
       '<div style="background:' + p.surface + ';color:' + p.text + ';border-radius:16px;max-width:460px;width:100%;box-shadow:0 24px 60px rgba(0,0,0,.35);overflow:hidden;">' +
         '<div style="background:linear-gradient(135deg,#15803d,#0f766e);color:#fff;padding:18px 18px 14px;text-align:center;">' +
@@ -2726,7 +2726,7 @@
       const p = palette();
       const d = document.createElement('div');
       d.id = 'td-dialog';
-      d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Tajawal,Segoe UI,sans-serif;direction:rtl;';
+      d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:14px;font-family:TdShz,Tajawal,Segoe UI,sans-serif;direction:rtl;';
       const btn = 'border:1px solid ' + p.brand + ';background:' + p.surfaceSoft + ';color:' + p.brandDark + ';border-radius:9px;padding:9px 12px;font-weight:700;font-size:13px;cursor:pointer;text-align:right;';
       d.innerHTML =
         '<div style="background:' + p.surface + ';color:' + p.text + ';border-radius:14px;max-width:460px;width:100%;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,.35);max-height:92dvh;overflow:auto;">' +
@@ -2911,7 +2911,7 @@
     return new Promise(resolve => {
       const d = document.createElement('div');
       d.id = 'td-dialog'; d.dir = 'rtl';
-      d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-family:Tahoma,sans-serif;';
+      d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-family:TdShz,Tahoma,sans-serif;';
       d.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:12px;width:min(92vw,420px);overflow:hidden;">' +
         '<div style="padding:16px 20px;font-size:18px;font-weight:800;border-bottom:1px solid #e5e7eb;">حذف الدرس</div>' +
         '<div style="padding:18px 20px;font-size:14px;line-height:1.9;">هل أنت متأكد من حذف الدرس؟<br><b style="display:block;white-space:pre-line;max-height:40vh;overflow:auto;">' + escHtml(name) + '</b></div>' +
@@ -2930,7 +2930,7 @@
     const key = a ? a[1] : ssGet('td_school_key');
     const d = document.createElement('div');
     d.id = 'td-dialog'; d.dir = 'rtl';
-    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-family:Tahoma,sans-serif;';
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-family:TdShz,Tahoma,sans-serif;';
     const item = (k, t, sub) => '<button type="button" data-rep="' + k + '" style="display:block;width:100%;text-align:right;background:#f8fafc;color:#1f2937;border:1px solid #d1d5db;border-radius:10px;padding:12px 16px;margin-bottom:8px;cursor:pointer;font-size:14px;font-weight:800;">' + t + '<div style="font-weight:400;font-size:12px;color:#64748b;margin-top:2px;">' + sub + '</div></button>';
     d.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:12px;width:min(92vw,420px);padding:16px 18px;">' +
       '<div style="font-size:17px;font-weight:800;margin-bottom:12px;">تقارير الطلاب</div>' +
@@ -3320,6 +3320,13 @@
     }
     return done[name];
   }
+  // خط شهرزاد لكل واجهة الأداة (مكبّر قليلًا ليبقى مقروءًا في الأجهزة الذكية)
+  if (window.top === window && /(^|\.)(madrasati\.sa|tahdeer-ai\.com)$/.test(location.hostname)) setTimeout(() => {
+    fontFiles('Scheherazade New').then(files => files.forEach(f => { const face = new FontFace('TdShz', f.buf, { weight: f.weight, unicodeRange: f.range, sizeAdjust: '114%' }); document.fonts.add(face); face.load(); })).catch(() => {});
+    const st = document.createElement('style'); st.id = 'td-font-css';
+    st.textContent = '[id^="td-"]{font-family:TdShz,Tajawal,Segoe UI,sans-serif}[id^="td-"] :is(button,input,select,textarea,summary){font-family:inherit}';
+    (document.head || document.documentElement).appendChild(st);
+  }, 0);
   const screenFont = () => loadFont(document, docFont()).catch(() => showToast('تعذّر تحميل الخط، تأكد من الاتصال', 'warn'));
   // ---------- الإخراج: الألوان والنماذج ----------
   const K_LOOK = 'td_v5_look';
@@ -3716,7 +3723,7 @@
     const old = document.getElementById('td-accmenu'); if (old) return old.remove();
     const p = palette(), m = document.createElement('div'), r = anchor.getBoundingClientRect();
     m.id = 'td-accmenu'; m.dir = 'rtl'; m.setAttribute('role', 'menu');
-    m.style.cssText = 'position:fixed;top:' + (r.bottom + 6) + 'px;left:' + Math.max(8, r.left + r.width / 2 - 105) + 'px;width:210px;z-index:2147483646;background:' + p.surface + ';border:1px solid ' + p.border + ';border-radius:12px;box-shadow:0 14px 34px rgba(15,23,42,.25);overflow:hidden;font-family:Tajawal,Segoe UI,Tahoma,sans-serif;';
+    m.style.cssText = 'position:fixed;top:' + (r.bottom + 6) + 'px;left:' + Math.max(8, r.left + r.width / 2 - 105) + 'px;width:210px;z-index:2147483646;background:' + p.surface + ';border:1px solid ' + p.border + ';border-radius:12px;box-shadow:0 14px 34px rgba(15,23,42,.25);overflow:hidden;font-family:TdShz,Tajawal,Segoe UI,Tahoma,sans-serif;';
     m.innerHTML = [['port', '🏅', 'ملف الإنجاز'], ['edit', '📝', 'تعديل بياناتي'], ['out', '🚪', 'تسجيل الخروج']].map(x => '<button type="button" role="menuitem" data-acc="' + x[0] + '" style="display:flex;gap:10px;align-items:center;width:100%;border:0;border-bottom:1px solid ' + p.borderSoft + ';background:none;padding:11px 14px;font-family:inherit;font-size:13.5px;font-weight:700;cursor:pointer;color:' + (x[0] === 'out' ? '#dc2626' : p.text) + ';"><span style="width:20px;">' + x[1] + '</span>' + x[2] + '</button>').join('');
     document.body.appendChild(m);
   }
@@ -4590,7 +4597,7 @@
     setState('td_v5_coach', String(n + 1));
     const r = btn.getBoundingClientRect(), d = document.createElement('div');
     d.id = 'td-coach'; d.dir = 'rtl';
-    d.style.cssText = 'position:fixed;z-index:2147483647;top:' + Math.round(r.bottom + 10) + 'px;left:' + Math.max(8, Math.round(r.left - 10)) + 'px;width:min(250px,86vw);background:#0b2a33;color:#fff;border-radius:12px;padding:10px 12px;font:700 13px/1.8 Tahoma,sans-serif;box-shadow:0 10px 26px rgba(0,0,0,.35);';
+    d.style.cssText = 'position:fixed;z-index:2147483647;top:' + Math.round(r.bottom + 10) + 'px;left:' + Math.max(8, Math.round(r.left - 10)) + 'px;width:min(250px,86vw);background:#0b2a33;color:#fff;border-radius:12px;padding:10px 12px;font:700 14px/1.8 TdShz,Tahoma,sans-serif;box-shadow:0 10px 26px rgba(0,0,0,.35);';
     d.innerHTML = '<span style="position:absolute;top:-7px;left:24px;width:14px;height:14px;background:#0b2a33;transform:rotate(45deg);"></span>اضغط «تصغير» لاستعراض منصة مدرستي، ثم «+» للعودة إلى الأداة. <button type="button" style="display:block;margin-top:6px;background:#f2d58a;color:#0b2a33;border:0;border-radius:8px;padding:4px 16px;font-family:inherit;font-weight:800;cursor:pointer;">فهمت</button>';
     d.querySelector('button').addEventListener('click', () => { setState('td_v5_coach', '3'); d.remove(); });
     document.body.appendChild(d);
@@ -5159,7 +5166,7 @@
     const old = document.getElementById('td-preview'); if (old) old.remove();
     const s = ui(), box = document.createElement('div');
     box.id = 'td-preview'; box.dir = 'rtl';
-    box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.75);display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px;font-family:Tajawal,Segoe UI,sans-serif;';
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.75);display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px;font-family:TdShz,Tajawal,Segoe UI,sans-serif;';
     box.innerHTML = '<div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" data-p="close" style="' + s.btn + '">→ رجوع</button><button type="button" data-p="" style="' + s.btn + '">ورقة الطالب</button><button type="button" data-p="1" style="' + s.btn + '">نموذج الإجابة</button><button type="button" data-p="print" style="' + s.main + '">تحميل PDF</button></div>' +
       '<iframe title="معاينة" style="flex:1;width:min(96vw,800px);border:0;background:#fff;border-radius:8px;"></iframe>';
     document.body.appendChild(box);
@@ -5428,7 +5435,7 @@
     let d = document.getElementById('td-reg');
     if (!d) {
       d = document.createElement('div'); d.id = 'td-reg'; d.dir = 'rtl';
-      d.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:8px;font-family:Tajawal,Segoe UI,sans-serif;';
+      d.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:8px;font-family:TdShz,Tajawal,Segoe UI,sans-serif;';
       mountOverlay(d);
       d.addEventListener('click', regClick);
       d.addEventListener('change', (e) => {
@@ -5768,7 +5775,7 @@
     const ph = slotPhase(); if (!ph || !ph.late.length) return;
     const p = palette(), d = document.createElement('div');
     d.id = 'td-slot-pop'; d.dir = 'rtl';
-    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:10px;font-family:Tajawal,Segoe UI,sans-serif;';
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:10px;font-family:TdShz,Tajawal,Segoe UI,sans-serif;';
     const btn = (act, label, id) => '<button type="button" data-go="' + act + '" data-id="' + escHtml(id || '') + '" style="border:1px solid ' + p.brand + ';background:' + p.surface + ';color:' + p.brandDark + ';border-radius:9px;padding:8px 14px;font-family:inherit;font-size:13px;font-weight:800;cursor:pointer;">' + label + '</button>';
     d.innerHTML = '<div style="background:' + p.surface + ';color:' + p.text + ';border-radius:14px;width:100%;max-width:430px;max-height:90dvh;overflow:auto;padding:14px 16px;"><div style="font-weight:800;color:' + p.red + ';margin-bottom:10px;">حصص لم يُحضَّر طلابها</div>' +
       ph.late.map(o => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;font-size:12.5px;"><span>' + escHtml(o.x.periodNum + ' · ' + o.x.subjectName + ' · ' + o.x.gradeName + ' ' + o.x.sectionCode) + '</span>' + btn('att', 'تحضير', o.x.id) + '</div>').join('') +
@@ -5840,9 +5847,10 @@
   }
   function labsPanel(root, snap) {
     const box = document.createElement('div'); box.style.cssText = 'padding:10px 14px;';
-    box.innerHTML = '<button type="button" data-mathlab style="width:100%;border:0;border-radius:12px;padding:12px;margin-bottom:6px;cursor:pointer;font-family:inherit;font-weight:800;font-size:15px;color:#fff;background:linear-gradient(135deg,#0e7c6b,#0b4f5e);">∑ معمل الرياضيات: الدوال، المثلثات، القطوع، الهندسة، المجسمات، الاحتمالات</button>' + LABS.map(g => '<div style="font-weight:800;color:#0369a1;margin:6px 0;">' + g[0] + '</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;">' + g[1].map(s => '<button type="button" data-sim="' + s[0] + '" style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:10px;padding:10px;font-weight:700;font-size:12.5px;color:#1f2937;cursor:pointer;font-family:inherit;">' + s[1] + '</button>').join('') + '</div>').join('') +
-      '<div style="font-size:11px;color:#64748b;margin-top:10px;">المحاكاة من PhET (جامعة كولورادو بولدر، CC BY 4.0) وتعمل في نافذة داخل السبورة.</div>';
-    box.addEventListener('click', (e) => { if (e.target.closest('[data-mathlab]')) { const b = root.querySelector('[data-win="labs"] [data-x]'); if (b) b.click(); return mathLab(root, panel, snap); } const x = e.target.closest('[data-sim]'); if (x) simWindow(root, x.dataset.sim, x.textContent); });
+    const sec = (title, list) => '<div style="font-weight:700;font-size:17px;color:#0369a1;margin:10px 0 6px;">' + title + '</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;">' + list.map(i => '<button type="button" ' + i[0] + ' style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:10px;padding:8px;font-weight:700;font-size:15px;color:#1f2937;cursor:pointer;font-family:inherit;">' + i[1] + '</button>').join('') + '</div>';
+    box.innerHTML = sec('معمل الرياضيات', mathLab.list.map(m => ['data-mathlab="' + m[0] + '"', m[1]])) + LABS.map(g => sec(g[0], g[1].map(s => ['data-sim="' + s[0] + '"', s[1]]))).join('') +
+      '<div style="font-size:12px;color:#64748b;margin-top:10px;">محاكاة الفيزياء والكيمياء والأحياء من PhET (جامعة كولورادو بولدر، CC BY 4.0). جميعها تعمل في نافذة داخل السبورة.</div>';
+    box.addEventListener('click', (e) => { const m = e.target.closest('[data-mathlab]'); if (m) { const b = root.querySelector('[data-win="labs"] [data-x]'); if (b) b.click(); return mathLab(root, panel, snap, m.dataset.mathlab); } const x = e.target.closest('[data-sim]'); if (x) simWindow(root, x.dataset.sim, x.textContent); });
     panel(root, 'labs', 'المعامل التفاعلية', box, { w: 620, h: 560 });
   }
 
@@ -6268,7 +6276,7 @@
         line(p, q, col, lw, dash) { const dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1, k = 4 * (v.w + v.h) / L; g.seg({ x: p.x - dx * k, y: p.y - dy * k }, { x: p.x + dx * k, y: p.y + dy * k }, col, lw, dash); },
         circle(c, r, col, fill, lw) { x.beginPath(); x.arc(X(c.x), Y(c.y), Math.abs(r) * u, 0, TAU); if (fill) { x.fillStyle = fill; x.fill(); } if (col) { x.strokeStyle = col; x.lineWidth = lw || 2; x.stroke(); } },
         dot(p, col, r) { x.beginPath(); x.arc(X(p.x), Y(p.y), r || 5, 0, TAU); x.fillStyle = col || C.ink; x.fill(); },
-        text(t, p, col, dx, dy, size) { x.font = '700 ' + (size || 14) + 'px Tahoma, sans-serif'; x.direction = /[\u0600-\u06FF]/.test(t) ? 'rtl' : 'ltr'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 3; x.strokeStyle = '#fff'; x.strokeText(t, X(p.x) + (dx || 0), Y(p.y) + (dy || 0)); x.fillStyle = col || C.ink; x.fillText(t, X(p.x) + (dx || 0), Y(p.y) + (dy || 0)); },
+        text(t, p, col, dx, dy, size) { x.font = '700 ' + (size || 14) + 'px TdShz, Tahoma, sans-serif'; x.direction = /[\u0600-\u06FF]/.test(t) ? 'rtl' : 'ltr'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 3; x.strokeStyle = '#fff'; x.strokeText(t, X(p.x) + (dx || 0), Y(p.y) + (dy || 0)); x.fillStyle = col || C.ink; x.fillText(t, X(p.x) + (dx || 0), Y(p.y) + (dy || 0)); },
         angle(o, p, q, col, r, label) { let a = Math.atan2(p.y - o.y, p.x - o.x), b = Math.atan2(q.y - o.y, q.x - o.x), d = ((b - a) % TAU + TAU) % TAU; if (d > PI) { a = b; d = TAU - d; } const R = r || 26; x.beginPath(); x.moveTo(X(o.x), Y(o.y)); x.arc(X(o.x), Y(o.y), R, -a, -(a + d), true); x.closePath(); x.fillStyle = col; x.globalAlpha = .25; x.fill(); x.globalAlpha = 1; x.strokeStyle = col; x.lineWidth = 1.5; x.stroke(); if (label) g.text(label, o, col, Math.cos(a + d / 2) * (R + 17), -Math.sin(a + d / 2) * (R + 17), 13); },
         axes(piTicks) {
           const step = piTicks ? PI / 2 : (v.w > 24 ? 5 : v.w > 12 ? 2 : 1), ys = v.h > 24 ? 5 : v.h > 12 ? 2 : 1;
@@ -6482,7 +6490,8 @@
         return row('الفترة', r2(x0) + ' … ' + r2(x1)) + row('النسبة المظللة', (area * 100).toFixed(1) + '%', C.a); } });
 
     const bt = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:8px;padding:6px 11px;font-family:inherit;font-weight:700;font-size:12.5px;cursor:pointer;';
-    return function (root, panel, snap) {
+    const open2 = function (root, panel, snap, start) {
+      const old = root.querySelector('[data-win="math"] [data-x]'); if (old) old.click();
       const box = document.createElement('div'); box.style.cssText = 'height:100%;display:flex;flex-direction:column;min-height:0;background:#f8fafc;';
       if (!panel(root, 'math', 'معمل الرياضيات', box, { w: 1180, h: 760 })) return;
       let timer = 0, ro = null;
@@ -6538,9 +6547,11 @@
         if (ro) ro.disconnect(); if (window.ResizeObserver) { ro = new ResizeObserver(paint); ro.observe(stage); }
         paint();
       };
-      box.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) return open(g.dataset.go); if (e.target.closest('[data-home]')) return home(); if (box.__act) box.__act(e.target); });
-      home();
+      box.addEventListener('click', (e) => { const g = e.target.closest('[data-go]'); if (g) return open(g.dataset.go); if (e.target.closest('[data-home]')) { stop(); if (ro) ro.disconnect(); const x = root.querySelector('[data-win="math"] [data-x]'); if (x) x.click(); return labsPanel(root, snap); } if (box.__act) box.__act(e.target); });
+      if (start) open(start); else home();
     };
+    open2.list = A.map(a => [a.id, a.name]);
+    return open2;
   })();
 
   // ---------- حزمة اللغة العربية وتدريبات القدرات ونافس ----------
@@ -7468,7 +7479,7 @@
       g.stroke();
     } else if (it.t === 'text') {
       const z = it.z || 1;
-      g.font = '700 ' + (14 + it.w * 4) * z + 'px Tajawal,Tahoma,sans-serif'; g.direction = 'rtl'; g.textAlign = 'right'; g.textBaseline = 'top';
+      g.font = '700 ' + (14 + it.w * 4) * z + 'px TdShz,Tajawal,Tahoma,sans-serif'; g.direction = 'rtl'; g.textAlign = 'right'; g.textBaseline = 'top';
       it.s.slice(0, Math.max(1, Math.round(it.s.length * f))).split('\n').forEach((l, k) => g.fillText(l, it.x, it.y + k * (20 + it.w * 5) * z));
     } else if (it.t === 'img') {
       g.drawImage(it.img, it.x, it.y, it.wd, it.ht);
@@ -7505,7 +7516,7 @@
     if (it.t === 'fn') return [1e9, 1e9, -1e9, -1e9];
     if (it.p) { const xs = it.p.map(q => q[0]), ys = it.p.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }
     if (it.t === 'img') return [it.x, it.y, it.x + it.wd, it.y + it.ht];
-    if (it.t === 'text') { const z = it.z || 1, lines = it.s.split('\n'); measure.font = '700 ' + (14 + it.w * 4) * z + 'px Tajawal,Tahoma,sans-serif'; const wd = Math.max(...lines.map(l => measure.measureText(l).width)); return [it.x - wd, it.y, it.x, it.y + lines.length * (20 + it.w * 5) * z]; }
+    if (it.t === 'text') { const z = it.z || 1, lines = it.s.split('\n'); measure.font = '700 ' + (14 + it.w * 4) * z + 'px TdShz,Tajawal,Tahoma,sans-serif'; const wd = Math.max(...lines.map(l => measure.measureText(l).width)); return [it.x - wd, it.y, it.x, it.y + lines.length * (20 + it.w * 5) * z]; }
     if (it.t === 'compass') { const r = Math.hypot(it.X - it.x, it.Y - it.y); return [it.x - r, it.y - r, it.x + r, it.y + r]; }
     return [Math.min(it.x, it.X), Math.min(it.y, it.Y), Math.max(it.x, it.X), Math.max(it.y, it.Y)];
   }
@@ -7575,7 +7586,7 @@
     const p = palette();
     const root = document.createElement('div');
     root.id = 'td-board'; root.dir = 'rtl';
-    root.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;background:#fff;color:#1f2937;font-family:Tajawal,Segoe UI,Tahoma,sans-serif;';
+    root.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;background:#fff;color:#1f2937;font-family:TdShz,Tajawal,Segoe UI,Tahoma,sans-serif;';
     const css = 'display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:none;border:1px solid ' + p.border + ';background:#fff;color:#1f2937;border-radius:10px;height:40px;min-width:40px;padding:0 8px;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;';
     const b = (act, label, title, extra) => '<button type="button" data-b="' + act + '"' + (extra || '') + ' title="' + title + '" aria-label="' + title + '" style="' + css + '">' + label + '</button>';
     const ic = (act, name, title, extra) => b(act, icon(name), title, extra);
@@ -7696,7 +7707,7 @@
         const ta = document.createElement('textarea');
         ta.dir = 'rtl'; ta.placeholder = 'اكتب ثم المس خارج المربع';
         const left = Math.max(0, sx(px) - 280);
-        ta.style.cssText = 'position:absolute;left:' + left + 'px;top:' + sy(py) + 'px;width:280px;height:80px;border:2px dashed ' + p.brand + ';background:rgba(255,255,255,.95);color:#1f2937;font:700 16px Tajawal,Tahoma,sans-serif;z-index:5;';
+        ta.style.cssText = 'position:absolute;left:' + left + 'px;top:' + sy(py) + 'px;width:280px;height:80px;border:2px dashed ' + p.brand + ';background:rgba(255,255,255,.95);color:#1f2937;font:700 16px TdShz,Tajawal,Tahoma,sans-serif;z-index:5;';
         const x2 = (left + 280 - view.x) / view.k;
         ta.addEventListener('blur', () => { if (ta.value.trim()) commit({ t: 'text', c: board.color, w: board.size, x: x2, y: py, s: ta.value.trim() }); ta.remove(); render(); });
         stage.appendChild(ta); setTimeout(() => ta.focus(), 0);
@@ -8480,7 +8491,7 @@
     let d = document.getElementById('td-att-rep');
     if (!d) {
       d = document.createElement('div'); d.id = 'td-att-rep'; d.dir = 'rtl';
-      d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:10px;font-family:Tajawal,Segoe UI,sans-serif;';
+      d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:10px;font-family:TdShz,Tajawal,Segoe UI,sans-serif;';
       mountOverlay(d);
       d.addEventListener('change', e => { const k = e.target.dataset.rk; if (!k) return; repSel[k] = e.target.value; if (k !== 'key') repSel.key = ''; attReports(); });
       d.addEventListener('click', e => {
@@ -8547,7 +8558,7 @@
     const c = getSched() || { first: '07:00', dur: 45, count: 7, breaks: [{ after: 3, len: 30 }], starts: {} };
     const d = document.createElement('div');
     d.id = 'td-dialog'; d.dir = 'rtl';
-    d.style.cssText = 'inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-family:Tahoma,sans-serif;';
+    d.style.cssText = 'inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-family:TdShz,Tahoma,sans-serif;';
     const box = 'box-sizing:border-box;height:34px;border:1px solid #cbd5e1;border-radius:8px;padding:2px 8px;font-family:inherit;font-size:13px;background:#fff;color:#1f2937;margin:0;';
     const opts = (list, sel) => list.map(o => '<option value="' + o[0] + '"' + (o[0] === sel ? ' selected' : '') + '>' + o[1] + '</option>').join('');
     const field = (label, html) => '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;"><span style="font-weight:700;">' + label + '</span>' + html + '</div>';
@@ -8677,7 +8688,7 @@
     const on = alertsOn();
     const d = document.createElement('div');
     d.id = 'td-dialog'; d.dir = 'rtl';
-    d.style.cssText = 'inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-family:Tahoma,sans-serif;';
+    d.style.cssText = 'inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;font-family:TdShz,Tahoma,sans-serif;';
     const btn = (v, label, active, color) => '<button type="button" data-v="' + v + '" style="flex:1;border:0;border-radius:8px;padding:9px;font-weight:800;cursor:pointer;color:#fff;background:' + (active ? color : '#cbd5e1') + ';">' + label + '</button>';
     const rows = DAY_IDX.map(day => {
       const list = liveSlots.filter(x => nrm(x.dayName) === nrm(day[0])).sort((a, b) => a.periodOrder - b.periodOrder);
@@ -8765,7 +8776,7 @@
     if (document.getElementById('td-dialog')) return;
     const p = palette(), d = document.createElement('div');
     d.id = 'td-dialog'; d.dir = 'rtl';
-    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Tajawal,Segoe UI,sans-serif;';
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:14px;font-family:TdShz,Tajawal,Segoe UI,sans-serif;';
     const b = 'flex:1;border-radius:10px;padding:11px;font-weight:800;font-size:13.5px;cursor:pointer;font-family:inherit;';
     d.innerHTML = '<div style="background:' + p.surface + ';color:' + p.text + ';border-radius:16px;max-width:440px;width:100%;padding:18px;border-top:6px solid #f59e0b;">' +
       '<div style="font-weight:800;font-size:16px;margin-bottom:8px;">لم يتم اعتماد «توزيع المنهج»</div>' +
@@ -8868,7 +8879,7 @@
     if (document.getElementById('td-dialog')) return;
     const p = palette(), d = document.createElement('div'), names = Array.from(new Set(slots.map(x => x.subjectName + ' — ' + x.gradeName + ' ' + x.sectionCode)));
     d.id = 'td-dialog'; d.dir = 'rtl';
-    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Tajawal,Segoe UI,sans-serif;';
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:14px;font-family:TdShz,Tajawal,Segoe UI,sans-serif;';
     const b = 'flex:1;border-radius:10px;padding:11px;font-weight:800;font-size:13.5px;cursor:pointer;font-family:inherit;';
     d.innerHTML = '<div style="background:' + p.surface + ';color:' + p.text + ';border-radius:16px;max-width:440px;width:100%;padding:18px;border-top:6px solid #f59e0b;">' +
       '<div style="font-weight:800;font-size:16px;margin-bottom:8px;">لم أجد درسًا محضّرًا سابقًا</div><div style="font-size:13px;line-height:2;">' + names.map(escHtml).join('<br>') + '<br>هل أبدأ بأول درس في المقرر؟</div>' +
@@ -9063,7 +9074,7 @@
     const home = c.sid, date = slot.hdate || slotHijriDate(slot.dayName);
     const q = sheetQuery(c, t0);
     const box = document.createElement('div'); box.id = 'td-roster'; box.dir = 'rtl';
-    box.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;font-family:Tajawal,Segoe UI,Tahoma,sans-serif;';
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;font-family:TdShz,Tajawal,Segoe UI,Tahoma,sans-serif;';
     box.innerHTML = '<div style="background:#fff;color:#1f2937;border-radius:14px;width:min(94vw,520px);max-height:92vh;display:flex;flex-direction:column;overflow:hidden;">' +
       '<div style="padding:12px 16px;border-bottom:1px solid #e5e7eb;"><b style="font-size:17px;">تحضير الطلاب</b><div style="font-size:12px;color:#64748b;">' + escHtml(slotLine(slot)) + '</div></div>' +
       '<div data-body style="padding:10px 16px;overflow:auto;flex:1;font-size:14px;">جاري قراءة كشف الطلاب…</div>' +
@@ -9504,7 +9515,7 @@
     if (!pane) {
       pane = document.createElement('div');
       pane.id = 'td-att-panel';
-      pane.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:10px;font-family:Tajawal,Segoe UI,sans-serif;direction:rtl;';
+      pane.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:10px;font-family:TdShz,Tajawal,Segoe UI,sans-serif;direction:rtl;';
       mountOverlay(pane);
       pane.addEventListener('click', (e) => {
         const el = e.target.closest('[data-att]'); if (!el) return;
@@ -9635,7 +9646,7 @@
     const old = document.getElementById('td-support'); if (old) old.remove();
     const p = palette(), d = document.createElement('div');
     d.id = 'td-support'; d.dir = 'rtl';
-    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Tajawal,Segoe UI,sans-serif;';
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:14px;font-family:TdShz,Tajawal,Segoe UI,sans-serif;';
     d.innerHTML = '<div style="background:' + p.surface + ';border-radius:14px;max-width:520px;width:100%;padding:4px 16px 16px;max-height:92dvh;overflow:auto;">' + supportCard() +
       '<button type="button" data-x style="margin-top:10px;border:1px solid ' + p.border + ';background:' + p.surface + ';color:' + p.text + ';border-radius:8px;padding:8px 18px;font-weight:700;font-size:12.5px;cursor:pointer;">إغلاق</button></div>';
     d.addEventListener('click', (e) => {
@@ -9648,7 +9659,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '20.0', source: scanSource, url: location.pathname,
+      version: '20.1', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -9658,7 +9669,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 20.0'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 20.1'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -9737,7 +9748,7 @@
       dayTabs.push({ k: d.key, n: merged.length, today: isToday });
       return '<div data-col="' + d.key + '" style="background:' + p.bg + ';border:' + (isToday ? '2px solid ' + p.brand : '1px solid ' + p.borderSoft) + ';border-radius:9px;padding:4px;display:flex;flex-direction:column;gap:4px;min-width:0;">' +
         '<div style="font-weight:700;font-size:11.5px;color:' + p.brandDark + ';text-align:center;white-space:nowrap;overflow:hidden;border-bottom:1px solid ' + p.borderSoft + ';padding-bottom:2px;">' +
-          (isToday ? '<span style="background:' + p.brand + ';color:#fff;border-radius:99px;padding:1px 8px;font-size:10px;margin-inline-end:6px;">اليوم</span>' : '') + d.key + ' <span style="font-weight:400;color:' + p.muted + ';font-size:11px;">' + dates[d.key] + '</span>' +
+          (isToday ? '<span style="background:' + p.brand + ';color:#fff;display:inline-block;border-radius:99px;padding:1px 8px;font-size:11px;margin-inline-end:6px;">اليوم</span>' : '') + d.key + ' <span style="font-weight:400;color:' + p.muted + ';font-size:11px;">' + dates[d.key] + '</span>' +
         '</div>' + cards + '</div>';
     }).join('');
     const saved = ssGet('td_day');
@@ -9953,12 +9964,12 @@
     if (mode === 'minimized') {
       full.style.display = 'none';
       mini.style.display = 'flex';
-      app.style.cssText = 'position:fixed;' + vert + horiz + shift + 'zoom:' + size + ';z-index:2147483647;border-radius:12px;background:#0369a1;color:#fff;box-shadow:0 10px 26px rgba(3,105,161,0.35);font-family:Tajawal,Segoe UI,sans-serif;direction:rtl;overflow:hidden;';
+      app.style.cssText = 'position:fixed;' + vert + horiz + shift + 'zoom:' + size + ';z-index:2147483647;border-radius:12px;background:#0369a1;color:#fff;box-shadow:0 10px 26px rgba(3,105,161,0.35);font-family:TdShz,Tajawal,Segoe UI,sans-serif;direction:rtl;overflow:hidden;';
     } else {
       mini.style.display = 'none';
       full.style.display = 'flex';
       const p = palette();
-      app.style.cssText = 'position:fixed;inset:1.5dvh 1.5vw;z-index:2147483000;border-radius:14px;background:' + p.surface + ';border:1px solid ' + p.border + ';box-shadow:0 18px 46px rgba(15,23,42,0.25);font-family:Tajawal,Segoe UI,sans-serif;direction:rtl;display:flex;flex-direction:column;overflow:hidden;';
+      app.style.cssText = 'position:fixed;inset:1.5dvh 1.5vw;z-index:2147483000;border-radius:14px;background:' + p.surface + ';border:1px solid ' + p.border + ';box-shadow:0 18px 46px rgba(15,23,42,0.25);font-family:TdShz,Tajawal,Segoe UI,sans-serif;direction:rtl;display:flex;flex-direction:column;overflow:hidden;';
     }
       remountOverlays();
   }
@@ -9977,7 +9988,7 @@
     app.innerHTML =
       '<div id="td-mini-card" data-action="expand-app" style="display:none;align-items:center;gap:8px;padding:6px 8px 6px 10px;cursor:pointer;">' +
         '<div style="display:flex;flex-direction:column;line-height:1.25;">' +
-          '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:19px;line-height:1.5;white-space:nowrap;">التحضير الذكي</span>' +
+          '<span style="font-family:TdSh,TdShz,Tajawal,serif;font-weight:700;font-size:19px;line-height:1.5;white-space:nowrap;">التحضير الذكي</span>' +
         '</div>' +
         '<b id="td-mini-pct" dir="ltr" style="display:none;background:#fff;color:#0369a1;border-radius:99px;padding:2px 8px;font-size:12px;"></b>' +
         '<span id="td-mini-chip" style="display:none;color:#fff;border-radius:99px;padding:3px 9px;font-weight:800;font-size:11px;white-space:nowrap;"></span>' +
@@ -9985,10 +9996,10 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<small class="td-ver" dir="ltr" style="align-self:flex-start;font-size:9.5px;line-height:1;color:' + p.muted + ';margin-inline-end:6px;">20.0</small>' +
+          '<small class="td-ver" dir="ltr" style="align-self:flex-start;font-size:9.5px;line-height:1;color:' + p.muted + ';margin-inline-end:6px;">20.1</small>' +
           '<div class="td-ttl" style="display:flex;align-items:center;gap:8px;padding:3px 16px 3px 8px;border-radius:14px;background:linear-gradient(135deg,#0369a1,#0284c7);color:#fff;box-shadow:0 4px 12px rgba(3,105,161,.3);white-space:nowrap;">' +
             '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="#fff" fill-opacity=".18"/><path d="M8 17l5.5 5.5L24 10.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span></div>' +
+            '<span style="font-family:TdSh,TdShz,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span></div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + hubName() + '</button>' +
