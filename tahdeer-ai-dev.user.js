@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         التحضير الذكي (تجريبي)
 // @namespace    https://tahdeer-ai.com/dev
-// @version      19.6
+// @version      19.7
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       التحضير الذكي
 // @match        https://tahdeer-ai.com/
@@ -23,7 +23,12 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '19.6'); return; }
+  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '19.7'); return; }
+
+  // الوصول من رابط منبه التقويم: نحفظ العلامة فورًا لتبقى بعد تسجيل الدخول أو الانتقال
+  if (window.top === window.self && location.hash === '#td-att') {
+    try { localStorage.setItem('td_v5_ask', String(Date.now())); history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  }
 
   // ---------- جسر بنك أسئلة «عين»: يعمل داخل إطاره الخفي، ويقرأ فقط ----------
   if (location.hostname === 'qbank.ien.edu.sa') {
@@ -3685,7 +3690,7 @@
   }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'td-hello') accMenu(e.target); if (e.key === 'Escape') { const m = document.getElementById('td-accmenu'); if (m) m.remove(); } });
   const ownerKey = (name) => { const w = nrm(name).split(/\s+/).filter(Boolean); return w.length ? w[0] + ' ' + w[w.length - 1] : ''; };
-  const ownKeys = () => ['td_v5_school_name', 'td_v5_all', 'td_v5_missing', 'td_v5_rec', 'td_v5_studsrc', 'td_v5_classes', 'td_v5_roster', 'td_v5_register', K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOATT, K_AUTOST, K_ALERTS, K_TIMES, K_SCHED, K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_sid1', 'td_v5_gender', 'td_v5_ctx', 'td_v5_noplan', 'td_v5_anchor', 'td_v5_attlog', 'td_v5_roster'];
+  const ownKeys = () => ['td_v5_school_name', 'td_v5_all', 'td_v5_missing', 'td_v5_rec', 'td_v5_studsrc', 'td_v5_classes', 'td_v5_roster', 'td_v5_register', K_DIST, K_WHO, K_PROF, K_STATS, K_REFL, K_LOG, K_HIST, K_SEQ, K_TPL, K_CUR, K_PREPMAP, K_SELECTED, K_QB_URL, K_LOOK, K_AUTO, K_AUTOATT, K_AUTOST, K_ALERTS, K_TIMES, K_SCHED, 'td_v5_sched_url', 'td_v5_ask', K_MINE, K_SCHOOL, K_SCHOOLS, K_SUBS, K_QUEUE, K_RUN, K_ATT, 'td_v5_slotadd', 'td_v5_sid1', 'td_v5_gender', 'td_v5_ctx', 'td_v5_noplan', 'td_v5_anchor', 'td_v5_attlog', 'td_v5_roster'];
   const dropState = (k) => { try { localStorage.removeItem(k); } catch (e) {} try { sessionStorage.removeItem(k); } catch (e) {} };
   // لكل معلم على المتصفح نفسه بياناته: تُحفظ بيانات السابق وتُستعاد بيانات الحالي
   function syncAccount() {
@@ -8477,11 +8482,12 @@
     const m = +hm[0] * 60 + +hm[1] + ALERT_AFTER;
     return (t[order] ? '' : '≈ ') + (Math.floor(m / 60) % 12 || 12) + ':' + String(m % 60).padStart(2, '0');
   }
-  const slotsSig = () => liveSlots.map(s => s.dayName + s.periodOrder + s.gradeName + s.sectionCode).sort().join('|') + '#' + (getState(K_SCHED) || '');
+  const slotsSig = () => liveSlots.map(s => s.dayName + s.periodOrder + s.gradeName + s.sectionCode).sort().join('|') + '#' + (getState(K_SCHED) || '') + '#link';
   function buildIcs(slots, times, now) {
     const stamp = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
     const enc = new TextEncoder();
     const fold = (line) => { let out = '', n = 0; for (const ch of line) { const c = enc.encode(ch).length; if (n + c > 73) { out += '\r\n '; n = 1; } out += ch; n += c; } return out; };
+    const page = getState('td_v5_sched_url'), link = page ? page + '#td-att' : '';
     const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//tahdeer//ar', 'CALSCALE:GREGORIAN'];
     slots.forEach(s => {
       const day = DAY_IDX.find(x => nrm(x[0]) === nrm(s.dayName));
@@ -8495,11 +8501,14 @@
       const title = 'تحضير الطلاب ' + alertTime(s.periodOrder, times);
       lines.push('BEGIN:VEVENT', 'UID:td-' + day[1] + '-' + s.periodOrder + '@tahdeer', 'DTSTAMP:' + stamp(new Date(now)),
         'DTSTART:' + stamp(d), 'DURATION:PT10M', 'RRULE:FREQ=WEEKLY;COUNT=16', 'SUMMARY:' + title,
+        ...(link ? ['URL:' + link, 'DESCRIPTION:' + ('اضغط لتحضير الطلاب: ' + link).replace(/([\\;,])/g, '\\$1')] : []),
         'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + title, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
     });
     lines.push('END:VCALENDAR');
     return lines.map(fold).join('\r\n') + '\r\n';
   }
+  // صفحة الجدول تُحفظ لتكون رابط المنبه
+  if (/TeacherSchedule/i.test(location.pathname)) setState('td_v5_sched_url', location.origin + location.pathname + location.search);
   function exportReminders() {
     try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) {}
     const times = realTimes();
@@ -8866,6 +8875,20 @@
     });
     document.body.appendChild(d);
   }
+  // سؤال «الجميع حاضر / تعديل» فور القدوم من رابط التقويم
+  let askSeen = 0;
+  setInterval(() => {
+    const t = Number(getState('td_v5_ask') || 0); if (!t) return;
+    if (window.top !== window.self) return;
+    if (Date.now() - t > 10 * 60000) return setState('td_v5_ask', null);
+    if (!/TeacherSchedule/i.test(location.pathname)) { if (!askSeen) { askSeen = 1; ssSet('td_goto', String(Date.now())); } return; }
+    if (!document.getElementById('td-app') || !canDirect() || getState(K_PREP_BUSY) === '1' || document.getElementById('td-roster')) return;
+    const now = Date.now(), o = todaySlots().filter(v => v.t <= now && now < v.t + lessonMs() + 15 * 60000).pop();
+    if (!o) { if (++askSeen > 15) { setState('td_v5_ask', null); showToast('لا توجد حصة جارية الآن لتحضير طلابها', 'info'); } return; }
+    setState('td_v5_ask', null);
+    if (attDone(o.x)) return showToast('✅ حضور هذه الحصة مرصود', 'success');
+    attAsk(o.sid || sidNow(), o.x);
+  }, 1000);
   const attProbed = new Map();
   // الغائبون في آخر حصة سابقة اليوم لنفس الفصل (مما رُصد عبر الأداة على هذا الجهاز)
   function earlierAbsent(slot) {
@@ -9491,7 +9514,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '19.6', source: scanSource, url: location.pathname,
+      version: '19.7', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -9501,7 +9524,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 19.6'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 19.7'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -9831,7 +9854,7 @@
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
           '<div class="td-ttl" style="display:flex;align-items:center;gap:8px;padding:3px 16px 3px 8px;border-radius:14px;background:linear-gradient(135deg,#0369a1,#0284c7);color:#fff;box-shadow:0 4px 12px rgba(3,105,161,.3);white-space:nowrap;">' +
             '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="#fff" fill-opacity=".18"/><path d="M8 17l5.5 5.5L24 10.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">19.6</small></div>' +
+            '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span><small style="font-size:10px;opacity:.8;align-self:flex-end;margin-bottom:5px;">19.7</small></div>' +
           '<div class="td-tabs" style="display:flex;gap:4px;background:' + p.bg + ';padding:3px;border-radius:9px;border:1px solid ' + p.borderSoft + ';">' +
             '<button data-tab="schedule" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">التحضير الذكي</button>' +
             '<button data-tab="hub" type="button" style="border:none;border-radius:7px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;">' + hubName() + '</button>' +
