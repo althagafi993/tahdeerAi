@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         التحضير الذكي (تجريبي)
 // @namespace    https://tahdeer-ai.com/dev
-// @version      21.0
+// @version      21.1
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       التحضير الذكي
 // @match        https://tahdeer-ai.com/
@@ -23,7 +23,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '21.0'); return; }
+  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '21.1'); return; }
 
   // الوصول من رابط منبه التقويم: نحفظ العلامة فورًا لتبقى بعد تسجيل الدخول أو الانتقال
   if (window.top === window.self && location.hash === '#td-att') {
@@ -691,8 +691,8 @@
     const plan = (name, price, hot) => '<div style="border:' + (hot ? '2px solid #0369a1' : '1px solid #cbd5e1') + ';border-radius:12px;padding:8px 24px;min-width:150px;"><div style="font-size:17px;">' + name + '</div><div style="font-size:26px;font-weight:700;">' + price + '</div></div>';
     let body;
     if (mode === 'login') {
-      body = '<div style="font-size:24px;font-weight:700;">ابدأ تجربتك المجانية ١٥ يومًا</div><div style="color:#475569;margin-bottom:12px;">اكتب بريدك الوزاري، ونرسل إليك رمز تحقق.</div>' +
-        '<form data-f style="display:flex;flex-direction:column;align-items:center;gap:8px;"><input data-em dir="ltr" type="email" autocomplete="email" placeholder="name@moe.gov.sa" style="' + inp + '">' +
+      body = '<div style="font-size:24px;font-weight:700;">ابدأ تجربتك المجانية ١٥ يومًا</div><div style="color:#475569;margin-bottom:12px;">اكتب بريد منصة مدرستي، ونرسل إليك رمز تحقق.</div>' +
+        '<form data-f style="display:flex;flex-direction:column;align-items:center;gap:8px;"><input data-em dir="ltr" type="email" autocomplete="email" placeholder="بريد منصة مدرستي" style="' + inp + '">' +
         '<input data-code dir="ltr" inputmode="numeric" maxlength="6" placeholder="رمز التحقق" style="' + inp + 'display:none;"><button data-send type="submit" style="' + btn + '">أرسل الرمز</button></form>';
     } else if (mode === 'stale') {
       body = '<div style="font-size:24px;font-weight:700;">تعذّر التحقق من اشتراكك</div><div style="color:#475569;margin-bottom:12px;">مضى أكثر من ٣ أيام دون اتصال بخادم الاشتراك.</div><button type="button" data-check style="' + btn + '">أعد المحاولة</button>';
@@ -725,7 +725,7 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const email = $('[data-em]').value.trim().toLowerCase(), code = $('[data-code]').value.replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).trim();
-      if (!/^[a-z0-9._-]+@([a-z0-9-]+\.)*moe\.gov\.sa$/.test(email)) return say('اكتب بريدك الوزاري المنتهي بـ moe.gov.sa');
+      if (!/^[a-z0-9._-]+@([a-z0-9-]+\.)*moe\.gov\.sa$/.test(email)) return say('الرجاء إدخال بريد منصة مدرستي');
       if (sent && !/^\d{6}$/.test(code)) return say('اكتب الرمز المكوّن من 6 أرقام.');
       $('[data-send]').disabled = true; say('لحظة…');
       try {
@@ -9799,7 +9799,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '21.0', source: scanSource, url: location.pathname,
+      version: '21.1', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -9809,7 +9809,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 21.0'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 21.1'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -10144,7 +10144,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<small class="td-ver" dir="ltr" style="align-self:flex-start;font-size:9.5px;line-height:1;color:' + p.muted + ';margin-inline-end:6px;">21.0</small>' +
+          '<small class="td-ver" dir="ltr" style="align-self:flex-start;font-size:9.5px;line-height:1;color:' + p.muted + ';margin-inline-end:6px;">21.1</small>' +
           '<div class="td-ttl" style="display:flex;align-items:center;gap:8px;padding:3px 16px 3px 8px;border-radius:14px;background:linear-gradient(135deg,#0369a1,#0284c7);color:#fff;box-shadow:0 4px 12px rgba(3,105,161,.3);white-space:nowrap;">' +
             '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="#fff" fill-opacity=".18"/><path d="M8 17l5.5 5.5L24 10.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
             '<span style="font-family:TdSh,TdShz,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span></div>' +
