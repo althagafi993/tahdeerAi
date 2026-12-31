@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         التحضير الذكي (تجريبي)
 // @namespace    https://tahdeer-ai.com/dev
-// @version      19.9
+// @version      20.0
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       التحضير الذكي
 // @match        https://tahdeer-ai.com/
@@ -23,7 +23,7 @@
   window.__TD_5_0_LOADED__ = true;
 
   // صفحة التثبيت: نُعلمها أن الأداة تعمل، ولا شيء غير ذلك
-  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '19.9'); return; }
+  if (location.hostname === 'tahdeer-ai.com' && /^\/(install(\.html)?)?$/.test(location.pathname)) { document.documentElement.setAttribute('data-td-installed', '20.0'); return; }
 
   // الوصول من رابط منبه التقويم: نحفظ العلامة فورًا لتبقى بعد تسجيل الدخول أو الانتقال
   if (window.top === window.self && location.hash === '#td-att') {
@@ -7520,7 +7520,7 @@
   // تجمع أزرار السبورة في مجموعات تفتح كل منها لوحة عائمة، والأزرار نفسها تبقى كما هي
   function groupTools(root, p, css) {
     const GROUPS = {
-      ext: ['🌐', 'خدمات', ['yt', 'math', 'labs', 'maps', 'quran', 'arabic', 'english', 'desmos']],
+      ext: ['🌐', 'خدمات', ['yt', 'labs', 'maps', 'quran', 'arabic', 'english', 'desmos']],
       write: ['✏️', 'الكتابة', ['t:pen', 't:hl', 't:er', 't:line', 't:text', 'shapes', 'colors', 'sizes']],
       math: ['📐', 'الهندسة', ['graph', 'fn', 'geo', 'calc', 'drill']],
       view: ['🎯', 'الصف', ['wheel', 'spot', 'mag', 'play', 'bgs', 'img', 'zin', 'zfit', 'zout', 't:pan']],
@@ -7585,7 +7585,7 @@
     root.innerHTML =
       '<div style="' + bar + 'border-bottom:1px solid ' + p.borderSoft + ';">' +
         '<b style="display:flex;align-items:center;gap:8px;flex:none;color:' + p.brandDark + ';white-space:nowrap;margin-inline-end:auto;"><span data-logo style="display:block;flex:none;width:104px;height:36px;overflow:hidden;line-height:0;"><img src="data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjU1OCIgaGVpZ2h0PSI4ODgiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgdmlld0JveD0iMSAtNzY4IDI1NTggODg4Ij48cGF0aCBmaWxsPSIjMGI1NTYzIiBzdHJva2U9IiMwYjU1NjMiIHN0cm9rZS13aWR0aD0iMTIiIGQ9Ik0zODggNzBRNDg3IDcwIDU2OSAyOFE2NTEgLTE1IDcxOCAtODhRNzg0IC0xNjIgODM0IC0yNTNRODY2IC0zMTEgODk0IC0zNzFROTIyIC00MzEgOTQ2IC00ODRROTcwIC01MzggOTg5IC01NzdRMTAwOCAtNjE2IDEwMjEgLTYzM1E5NjYgLTY1MyA4OTQgLTY2OFE4MjMgLTY4NCA3MTYgLTY5MFE2NDEgLTY5NCA1ODIgLTY3M1E1MjQgLTY1MiA0ODQgLTYxNlE0NDMgLTU4MSA0MjIgLTUzOVE0MDAgLTQ5NyA0MDAgLTQ1OFE0MDAgLTQyMSA0MTcgLTM5OFE0MzQgLTM3NCA0NjIgLTM2M1E0ODkgLTM1MiA1MTggLTM1MlE1NTQgLTM1MiA1ODEgLTM2N1E2MDggLTM4MiA2MjYgLTQwNFE2NDUgLTQyNSA2NTQgLTQ0NFE2NjQgLTQ2NCA2NjQgLTQ3M1YtNDc0UTY2OSAtNDgwIDY3NCAtNDgwUTY4NCAtNDgwIDY4NCAtNDY2UTY3OSAtNDIzIDY1NCAtMzkxUTYyOCAtMzU5IDU5MiAtMzQyUTU1NiAtMzI1IDUxNiAtMzI1UTQ3NSAtMzI1IDQzNyAtMzQ1UTM5OSAtMzY1IDM3NSAtNDAzUTM1MSAtNDQxIDM1MSAtNDk1UTM1MSAtNTM5IDM3MCAtNTgyUTM5MCAtNjI2IDQzMCAtNjYyUTQ2OSAtNjk5IDUzMCAtNzIxUTU5MSAtNzQzIDY3NCAtNzQzUTc0OCAtNzQzIDgwOCAtNzI5UTg2OSAtNzE1IDkyNCAtNjk0UTk4MCAtNjc0IDEwMzcgLTY1NFExMDUzIC02NzQgMTA3NCAtNjkyUTEwOTYgLTcwOSAxMTE4IC03MDlRMTEzOCAtNzA5IDExMzggLTY5N1ExMTM4IC02ODUgMTEyNCAtNjg1UTExMDkgLTY4NSAxMDkzIC02NzJRMTA3NyAtNjYwIDEwNjUgLTY0NVExMTM2IC02MjIgMTIwMCAtNjA2UTEyNjUgLTU4OSAxMzEyIC01ODlRMTM1NyAtNTg5IDEzNzYgLTU5NlExMzk2IC02MDMgMTM5NiAtNjE5UTEzOTYgLTYyNSAxMzk4IC02MzBRMTQwMSAtNjM0IDE0MDggLTYzNFExNDEzIC02MzQgMTQxNSAtNjI2UTE0MTcgLTYxNyAxNDE3IC02MTJRMTQxNyAtNTg4IDEzOTIgLTU3M1ExMzY2IC01NTggMTMyOCAtNTU4UTEyOTUgLTU1OCAxMjQ4IC01NjdRMTIwMiAtNTc2IDExNTAgLTU5MFExMDk4IC02MDUgMTA0OSAtNjIzUTEwMTIgLTU2MyA5ODYgLTUwMFE5NjEgLTQzOCA5NDAgLTM3NVE5MTggLTMxMiA4OTQgLTI1MVE4NDUgLTEyOSA3NzUgLTUyUTcwNSAyNCA2MTAgNjBRNTE0IDk1IDM4OCA5NVEyNzMgOTUgMTkyIDYxUTExMSAyNyA2OCAtMzJRMjYgLTkwIDI2IC0xNjJRMjYgLTIyNCA0NiAtMjc1UTY3IC0zMjYgMTA0IC0zNjBRMTQwIC0zOTQgMTg3IC00MDVRMTk0IC00MDUgMTk0IC00MDBRMTk0IC0zOTUgMTg5IC0zOTJRMTM3IC0zNjEgMTEwIC0zMDRRODIgLTI0OCA4MiAtMTg2UTgyIC0xMDQgMTI0IC00N1ExNjUgMTAgMjM0IDQwUTMwNCA3MCAzODggNzBaTTg5NSA4UTkzNyAtNzggOTgyIC0xNzJRMTAyOCAtMjY3IDEwNzYgLTM2M1ExMTI0IC00NTkgMTE3MSAtNTQ2UTExODggLTU3NiAxMjAyIC01OTNRMTIxNyAtNjEwIDEyNDEgLTYxMFExMjUwIC02MTAgMTI2MiAtNjA3UTEyNzQgLTYwNCAxMjg1IC02MDZRMTI3MiAtNTkyIDEyNTAgLTU1N1ExMjI3IC01MjIgMTIwMCAtNDczUTExNzIgLTQyNCAxMTQyIC0zNjhRMTExMSAtMzExIDEwODIgLTI1NFExMDUyIC0xOTYgMTAyNyAtMTQ2UTEwNDcgLTE3MiAxMDY4IC0xOTVRMTA4OSAtMjE4IDExMDkgLTIzNVExMTMxIC0yNTUgMTE2NCAtMjc3UTExOTggLTI5OSAxMjMyIC0zMTVRMTI2NSAtMzMxIDEyODUgLTMzMVExMjkyIC0zMzEgMTI5NSAtMzMwUTEyOTUgLTMzMCAxMjg0IC0zMTBRMTI3MyAtMjkwIDEyNTYgLTI1OVExMjQwIC0yMjggMTIyMiAtMTkyUTEyMDUgLTE1NiAxMTkyIC0xMjRRMTE3OSAtOTEgMTE3NSAtNzBRMTE3MiAtNTQgMTE3MiAtNDNRMTE3MiAtMjcgMTE3OCAtMjJRMTE4NCAtMTYgMTE5MSAtMTZRMTIwOCAtMTYgMTIyOCAtMzRRMTI0NyAtNTEgMTI2NiAtNzhRMTI4NSAtMTA1IDEzMDIgLTEzNlExMzE4IC0xNjYgMTMyOCAtMTkzUTEzNDAgLTE5MyAxMzQwIC0xODRRMTMyOSAtMTU3IDEzMTIgLTEyNFExMjk2IC05MiAxMjc1IC02M1ExMjU0IC0zNCAxMjI5IC0xNVExMjA0IDQgMTE3NiA0UTExNTYgNCAxMTM1IC0xMFExMTE0IC0yNCAxMTE0IC02MVExMTE0IC03MiAxMTE2IC04NFExMTE4IC05NyAxMTIzIC0xMTNRMTEyOSAtMTMzIDExNDMgLTE1OFExMTU3IC0xODIgMTE3OSAtMjE5UTExODkgLTIzNiAxMTg5IC0yNDZRMTE4OSAtMjU4IDExNzcgLTI1OFExMTY3IC0yNTggMTE1MCAtMjQ4UTExMzMgLTIzOCAxMTA3IC0yMTNRMTA4MiAtMTg5IDEwNDUgLTE0M1ExMDA4IC05NyA5NjYgLTE0UTk1OSAtMSA5NTAgMFE5NDIgMCA5MjggMVE5MTkgMiA5MTAgMlE5MDEgMyA4OTUgOFoiLz48cGF0aCBmaWxsPSIjYTk3NzFjIiBzdHJva2U9IiNhOTc3MWMiIHN0cm9rZS13aWR0aD0iMTIiIGQ9Ik0xMzYzIDIzUTEzNTcgMTkgMTM1OSAxM1ExMzYwIDExIDEzNjMgOFExNDc1IC03MiAxNTU1IC0xNzZRMTYzNSAtMjgwIDE2NzAgLTQxNlExNjc2IC00MzkgMTY3OCAtNDU1UTE2ODEgLTQ3MSAxNjgxIC00ODlRMTY4MSAtNTE4IDE2NjggLTUzOFExNjU2IC01NTkgMTYyNCAtNTU5UTE1ODggLTU1OSAxNTU0IC01MzVRMTUyMCAtNTExIDE0OTIgLTQ3NFExNDY0IC00MzcgMTQ0OCAtMzk2UTE0MzEgLTM1NiAxNDMxIC0zMjNRMTQzMSAtMjk5IDE0NDQgLTI4M1ExNDU2IC0yNjcgMTQ4MiAtMjY3UTE1MTcgLTI2NyAxNTQ0IC0yOTBRMTU3MCAtMzE0IDE1ODkgLTM0NlExNjA4IC0zNzkgMTYyMCAtNDA2UTE2MjEgLTQwOSAxNjI0IC00MTBRMTYyOSAtNDEyIDE2MzUgLTQwOVExNjM4IC00MDYgMTYzNiAtNDAzUTE2MjYgLTM3NiAxNjA4IC0zNDNRMTU4OSAtMzEwIDE1NjQgLTI3OVExNTM5IC0yNDggMTUwOSAtMjI4UTE0NzkgLTIwOSAxNDQ2IC0yMDlRMTQxMCAtMjA5IDEzOTIgLTIzMlExMzc0IC0yNTQgMTM3NCAtMjg3UTEzNzQgLTMyMSAxMzkwIC0zNjBRMTQwNyAtNDAwIDE0MzUgLTQzOFExNDYzIC00NzcgMTQ5OCAtNTA5UTE1MzMgLTU0MSAxNTcwIC01NjBRMTYwNyAtNTc5IDE2NDIgLTU3OVExNjc3IC01NzkgMTY5OSAtNTYyUTE3MjEgLTU0NCAxNzMyIC01MTZRMTc0MiAtNDg5IDE3NDIgLTQ1OFExNzQyIC00MDIgMTcxOCAtMzQ2UTE2OTMgLTI4OSAxNjUyIC0yMzZRMTYxMiAtMTgyIDE1NjIgLTEzNFExNTEzIC04NSAxNDYzIC00NlExNDEzIC02IDEzNzAgMjNRMTM2NyAyNSAxMzYzIDIzWk0xNzY1IDIzUTE3NTkgMTkgMTc2MSAxM1ExNzYyIDExIDE3NjUgOFExODc3IC03MiAxOTU3IC0xNzZRMjAzNyAtMjgwIDIwNzIgLTQxNlEyMDc4IC00MzkgMjA4MCAtNDU1UTIwODMgLTQ3MSAyMDgzIC00ODlRMjA4MyAtNTE4IDIwNzAgLTUzOFEyMDU4IC01NTkgMjAyNiAtNTU5UTE5OTAgLTU1OSAxOTU2IC01MzVRMTkyMiAtNTExIDE4OTQgLTQ3NFExODY2IC00MzcgMTg1MCAtMzk2UTE4MzMgLTM1NiAxODMzIC0zMjNRMTgzMyAtMjk5IDE4NDYgLTI4M1ExODU4IC0yNjcgMTg4NCAtMjY3UTE5MTkgLTI2NyAxOTQ2IC0yOTBRMTk3MiAtMzE0IDE5OTEgLTM0NlEyMDEwIC0zNzkgMjAyMiAtNDA2UTIwMjMgLTQwOSAyMDI2IC00MTBRMjAzMSAtNDEyIDIwMzcgLTQwOVEyMDQwIC00MDYgMjAzOCAtNDAzUTIwMjggLTM3NiAyMDEwIC0zNDNRMTk5MSAtMzEwIDE5NjYgLTI3OVExOTQxIC0yNDggMTkxMSAtMjI4UTE4ODEgLTIwOSAxODQ4IC0yMDlRMTgxMiAtMjA5IDE3OTQgLTIzMlExNzc2IC0yNTQgMTc3NiAtMjg3UTE3NzYgLTMyMSAxNzkyIC0zNjBRMTgwOSAtNDAwIDE4MzcgLTQzOFExODY1IC00NzcgMTkwMCAtNTA5UTE5MzUgLTU0MSAxOTcyIC01NjBRMjAwOSAtNTc5IDIwNDQgLTU3OVEyMDc5IC01NzkgMjEwMSAtNTYyUTIxMjMgLTU0NCAyMTM0IC01MTZRMjE0NCAtNDg5IDIxNDQgLTQ1OFEyMTQ0IC00MDIgMjEyMCAtMzQ2UTIwOTUgLTI4OSAyMDU0IC0yMzZRMjAxNCAtMTgyIDE5NjQgLTEzNFExOTE1IC04NSAxODY1IC00NlExODE1IC02IDE3NzIgMjNRMTc2OSAyNSAxNzY1IDIzWk0yMTQ4IDEyUTIxMjUgMTIgMjEwMCA3UTIwNzUgMiAyMDU2IC0xMlYtMThMMjA2MiAtMjRMMjA2OCAtMjZRMjA4MiAtMTkgMjEwMiAtMTVRMjEyMSAtMTEgMjEzNyAtMTFRMjE3NiAtMTEgMjIxOCAtMzJRMjI2MCAtNTMgMjI5NiAtODhRMjMzMiAtMTIyIDIzNTQgLTE2M1EyMzc3IC0yMDQgMjM3NyAtMjQ0UTIzNzcgLTI3NiAyMzU2IC0yOTFRMjMzNiAtMzA2IDIzMDggLTMwNlEyMjkxIC0zMDYgMjI3MiAtMzAyUTIyNTQgLTI5NyAyMjM3IC0yOTJMMjIzMCAtMjk1TDIyMjkgLTMwNEwyMjMzIC0zMTBRMjI2MCAtMzIxIDIyOTkgLTM0MFEyMzM4IC0zNTkgMjM3NiAtMzg1UTI0MTQgLTQxMSAyNDM5IC00NDNRMjQ2NCAtNDc1IDI0NjQgLTUxMlEyNDY0IC01NDggMjQyNiAtNTQ4UTI0MDAgLTU0OCAyMzc0IC01MzNRMjM0NyAtNTE4IDIzMjQgLTQ5OFEyMzAyIC00NzcgMjI4NiAtNDU4SDIyODFMMjI3NCAtNDY1Vi00NzBRMjI5NyAtNDk4IDIzMjUgLTUyM1EyMzUzIC01NDggMjM4NiAtNTY0UTI0MjAgLTU4MCAyNDU4IC01ODBRMjQ4OCAtNTgwIDI1MTEgLTU2NlEyNTM0IC01NTIgMjUzNCAtNTE5UTI1MzQgLTQ4MSAyNTEwIC00NTBRMjQ4NyAtNDIwIDI0NTIgLTM5NlEyNDE2IC0zNzMgMjM3OCAtMzU2UTIzNDAgLTMzOSAyMzEwIC0zMjhRMjM0MCAtMzI4IDIzNzIgLTMyMFEyNDA0IC0zMTIgMjQyNiAtMjkyUTI0NDggLTI3MiAyNDQ4IC0yMzZRMjQ0OCAtMTkwIDI0MjAgLTE0NlEyMzkxIC0xMDIgMjM0NSAtNjZRMjI5OSAtMzAgMjI0NyAtOVEyMTk1IDEyIDIxNDggMTJaIi8+PC9zdmc+" alt="Th993" style="display:block;width:104px!important;height:36px!important;max-width:104px!important;max-height:36px!important;margin:0!important;padding:0!important;object-fit:contain;transform:none!important;"></span>' + (x ? ' — ' + escHtml(x.subjectName + ' · ' + x.gradeName + ' ' + x.sectionCode) : '') + '</b>' +
-        b('open', icon('file') + 'فتح ملف', 'PDF وWord وExcel وPowerPoint وفيديو وصور') + b('yt', '<span style="width:22px;height:22px;border-radius:50%;background:#dc2626;color:#fff;font-size:10px;display:inline-flex;align-items:center;justify-content:center;">▶</span> يوتيوب', 'عرض مقطع يوتيوب') + b('math', '<span style="font-size:18px;font-weight:800;color:#0e7c6b;">∑</span> الرياضيات', 'معمل الرياضيات التفاعلي') + b('labs', icon('lab') + 'المعامل', 'معامل الفيزياء والكيمياء والأحياء داخل السبورة') + b('graph', '📈 رسم وهندسة', 'رسم الدوال والأشكال الهندسية داخل السبورة') + b('maps', '🌍 الخرائط', 'خرائط سياسية وكرة أرضية وخرائط جوجل') + b('quran', '📖 القرآن', 'مصحف المدينة وتلاوات أئمة الحرمين') + b('english', 'ABC English', 'مساعد اللغة الإنجليزية') + b('desmos', 'Desmos', 'حاسبة ديزموس البيانية في نافذة عائمة') + b('fn', 'ƒ(x)', 'رسم الدوال') +
+        b('open', icon('file') + 'فتح ملف', 'PDF وWord وExcel وPowerPoint وفيديو وصور') + b('yt', '<span style="width:22px;height:22px;border-radius:50%;background:#dc2626;color:#fff;font-size:10px;display:inline-flex;align-items:center;justify-content:center;">▶</span> يوتيوب', 'عرض مقطع يوتيوب') + b('labs', icon('lab') + 'المعامل<span style="font-size:19px;font-weight:800;color:#0e7c6b;line-height:1;">∑</span>', 'معامل الرياضيات والفيزياء والكيمياء والأحياء داخل السبورة') + b('graph', '📈 رسم وهندسة', 'رسم الدوال والأشكال الهندسية داخل السبورة') + b('maps', '🌍 الخرائط', 'خرائط سياسية وكرة أرضية وخرائط جوجل') + b('quran', '📖 القرآن', 'مصحف المدينة وتلاوات أئمة الحرمين') + b('english', 'ABC English', 'مساعد اللغة الإنجليزية') + b('desmos', 'Desmos', 'حاسبة ديزموس البيانية في نافذة عائمة') + b('fn', 'ƒ(x)', 'رسم الدوال') +
         b('arabic', '<span style="font-family:\'Noto Naskh Arabic\',Tahoma,serif;font-size:21px;font-weight:700;line-height:1;">ع</span> العربية', 'القراءة والإملاء والإعراب والخط العربي') + b('drill', '🎯 قدرات ونافس', 'مسائل القدرات ونافس مع الشرح') +
         b('prev', '‹', 'الصفحة السابقة') + '<span data-page style="flex:none;font-weight:800;font-size:13px;min-width:44px;text-align:center;"></span>' + b('next', '›', 'الصفحة التالية') + b('add', '＋', 'صفحة جديدة') +
         b('full', '⛶', 'ملء الشاشة') + b('close', '✕', 'إغلاق السبورة') + '</div>' +
@@ -7605,7 +7605,7 @@
     oneRow(root);
     const q = (s) => root.querySelector(s), stage = q('[data-stage]'), bgc = q('[data-bgc]'), ink = q('[data-ink]'), top = q('[data-top]'), g = ink.getContext('2d'), tg = top.getContext('2d'), dpr = Math.min(2, window.devicePixelRatio || 1);
     const view = { k: 1, x: 0, y: 0 }, tools = [], fingers = new Map();
-    let pinch = null, W = 0, H = 0, cur = null, anim = 0, rec = null, recT = 0, sel = [], drag = null, spot = null, mag = null;
+    let pinch = null, W = 0, H = 0, cur = null, anim = 0, rec = null, recT = 0, recBusy = false, sel = [], drag = null, spot = null, mag = null;
     const page = () => board.pages[board.i];
     const snap = () => { const h = board.hist[board.i]; h.push(page().map(cloneItem)); if (h.length > 60) h.shift(); board.fwd[board.i] = []; };
     const commit = (it) => { snap(); page().push(it); };
@@ -8137,14 +8137,34 @@
     const paste = (e) => { const it = Array.from((e.clipboardData || {}).items || []).find(v => /^image\//.test(v.type)); if (it) { e.preventDefault(); openFile(it.getAsFile()); } };
     const snapshot = (c) => { c.width = ink.width; c.height = ink.height; const o = c.getContext('2d'); o.drawImage(bgc, 0, 0); o.drawImage(ink, 0, 0); return c; };
     const download = (href, name) => { const l = document.createElement('a'); l.href = href; l.download = name; root.appendChild(l); l.click(); l.remove(); };
-    function record(btn) {
+    async function record(btn) {
       if (rec) { rec.stop(); return; }
+      if (recBusy) return;
+      recBusy = true;
+      let mic = null, why = '';
+      try {
+        note('اسمح باستخدام المايك ليُسجَّل صوتك');
+        mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      } catch (e) {
+        why = e && e.name === 'NotFoundError' ? 'لا يوجد مايك في الجهاز' : 'المايك غير مسموح لهذا الموقع';
+      }
+      recBusy = false;
+      const release = () => { if (mic) mic.getTracks().forEach(t => t.stop()); };
+      if (!root.isConnected) return release();
       const c = snapshot(document.createElement('canvas')), o = c.getContext('2d'), chunks = [];
-      try { rec = new MediaRecorder(c.captureStream(15)); } catch (e) { rec = null; return note('التسجيل غير مدعوم في هذا المتصفح'); }
+      try {
+        const video = c.captureStream(15);
+        const stream = mic ? new MediaStream(video.getVideoTracks().concat(mic.getAudioTracks())) : video;
+        const want = mic ? ['video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'] : [];
+        const type = want.find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+        rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+        rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+        rec.onstop = () => { clearInterval(recT); release(); const t = rec.mimeType || type || 'video/webm'; rec = null; btn.innerHTML = icon('rec'); download(URL.createObjectURL(new Blob(chunks, { type: t })), 'شرح السبورة.' + (t.includes('mp4') ? 'mp4' : 'webm')); };
+        rec.start(1000);
+      } catch (e) { rec = null; release(); return note('التسجيل غير مدعوم في هذا المتصفح'); }
       recT = setInterval(() => { o.drawImage(bgc, 0, 0); o.drawImage(ink, 0, 0); }, 66);
-      rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-      rec.onstop = () => { clearInterval(recT); const type = rec.mimeType || 'video/webm'; rec = null; btn.innerHTML = icon('rec'); download(URL.createObjectURL(new Blob(chunks, { type })), 'شرح السبورة.' + (type.includes('mp4') ? 'mp4' : 'webm')); };
-      rec.start(); btn.innerHTML = icon('stop'); note('بدأ التسجيل (دون صوت). اضغط المربع للإيقاف');
+      btn.innerHTML = icon('stop');
+      note(mic ? '🎙️ بدأ التسجيل بالصوت. اضغط المربع للإيقاف' : '⚠️ التسجيل دون صوت: ' + why);
     }
     // نافذة صغيرة فوق السبورة (المنصة تمنع تضمين هذه المواقع داخل صفحتها)
     const floatWin = (url, name) => { const w = Math.round(screen.availWidth * .65), h = Math.round(screen.availHeight * .75); if (!window.open(url, name, 'popup=yes,width=' + w + ',height=' + h + ',left=' + Math.round((screen.availWidth - w) / 2) + ',top=' + Math.round((screen.availHeight - h) / 2))) note('اسمح بالنوافذ المنبثقة لهذا الموقع ثم أعد المحاولة'); };
@@ -9628,7 +9648,7 @@
     const g = gridScan(true);
     const rng = syncRealWeekDateFromMadrasati(true);
     const info = {
-      version: '19.9', source: scanSource, url: location.pathname,
+      version: '20.0', source: scanSource, url: location.pathname,
       range: rng ? rng.label : null, arrows: !!findWeekArrows(), schoolPage: isSchoolSelectionPage(),
       att: safeParse(getState('td_v5_att_diag'), null),
       slots: (g || []).map(x => ({ day: x.slot.dayName, p: x.slot.periodOrder, subj: x.slot.subjectName, grade: x.slot.gradeName, sec: x.slot.sectionCode, status: x.slot.status, att: x.slot.attendanceDone })),
@@ -9638,7 +9658,7 @@
     // نحذف المعرّفات والأرقام الطويلة قبل الإرسال
     const text = JSON.stringify(info, null, 1).replace(/[A-Fa-f0-9]{24,}/g, '#').replace(/[A-Za-z0-9+\/]{40,}={0,2}/g, '#').replace(/\d{7,}/g, '#');
     const done = () => showToast('نُسخ التشخيص — الصقه في الرسالة ثم أرسلها');
-    const subject = encodeURIComponent('دعم التحضير الذكي 19.9'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
+    const subject = encodeURIComponent('دعم التحضير الذكي 20.0'), mail = encodeURIComponent('اكتب هنا ما حدث:\n\n\nثم الصق التشخيص أسفل هذا السطر:\n');
     const open = () => window.open(via === 'mail' ? 'mailto:' + SUPPORT_EMAIL + '?subject=' + subject + '&body=' + mail : 'https://mail.google.com/mail/?view=cm&fs=1&to=' + SUPPORT_EMAIL + '&su=' + subject + '&body=' + mail, '_blank');
     const manual = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (x) {} ta.remove(); };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, manual); else manual();
@@ -9965,7 +9985,7 @@
       '</div>' +
       '<div id="td-full-wrap" style="display:flex;flex-direction:column;width:100%;height:100%;background:' + p.surface + ';color:' + p.text + ';">' +
         '<div class="td-hdr" style="display:grid;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid ' + p.borderSoft + ';background:' + p.surface + ';">' +
-          '<small class="td-ver" dir="ltr" style="align-self:flex-start;font-size:9.5px;line-height:1;color:' + p.muted + ';margin-inline-end:6px;">19.9</small>' +
+          '<small class="td-ver" dir="ltr" style="align-self:flex-start;font-size:9.5px;line-height:1;color:' + p.muted + ';margin-inline-end:6px;">20.0</small>' +
           '<div class="td-ttl" style="display:flex;align-items:center;gap:8px;padding:3px 16px 3px 8px;border-radius:14px;background:linear-gradient(135deg,#0369a1,#0284c7);color:#fff;box-shadow:0 4px 12px rgba(3,105,161,.3);white-space:nowrap;">' +
             '<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="#fff" fill-opacity=".18"/><path d="M8 17l5.5 5.5L24 10.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
             '<span style="font-family:TdSh,Tajawal,serif;font-weight:700;font-size:23px;line-height:1.6;">التحضير الذكي</span></div>' +
