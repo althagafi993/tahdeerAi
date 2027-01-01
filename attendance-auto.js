@@ -13,7 +13,9 @@
     return {
       acceptedTerms: GM_getValue("rollcall_accepted_terms", false),
       periodDuration: Number(GM_getValue("rollcall_period_duration", 45)),
-      enabled: GM_getValue("rollcall_enabled", true)
+      enabled: GM_getValue("rollcall_enabled", true),
+      tgEnabled: GM_getValue("rollcall_tg_enabled", false),
+      tgChatId: String(GM_getValue("rollcall_tg_chat_id", "")).trim()
     };
   }
 
@@ -89,11 +91,18 @@
   }
 
   function reportStatusToCloud(payload) {
+    const s = getSettings();
+    const enrichedPayload = {
+      ...payload,
+      notifyEnabled: Boolean(s.tgEnabled && s.tgChatId),
+      telegramChatId: s.tgEnabled ? s.tgChatId : ""
+    };
+
     GM_xmlhttpRequest({
       method: "POST",
       url: API_BASE + "/report-status",
       headers: { "Content-Type": "application/json" },
-      data: JSON.stringify(payload),
+      data: JSON.stringify(enrichedPayload),
       onload: (res) => console.log("[التحضير الآلي للطلاب] تم إرسال التقرير:", res.responseText),
       onerror: (err) => console.error("[التحضير الآلي للطلاب] فشل إرسال التقرير:", err)
     });
@@ -101,13 +110,17 @@
 
   function syncScheduleToCloud(lessons, duration) {
     if (!lessons.length) return;
+    const s = getSettings();
     const payloadLessons = lessons.map(({ element, ...rest }) => rest);
+
     GM_xmlhttpRequest({
       method: "POST",
       url: API_BASE + "/sync-schedule",
       headers: { "Content-Type": "application/json" },
       data: JSON.stringify({
         periodDuration: duration,
+        notifyEnabled: Boolean(s.tgEnabled && s.tgChatId),
+        telegramChatId: s.tgEnabled ? s.tgChatId : "",
         lessons: payloadLessons
       }),
       onload: (res) => console.log("[التحضير الآلي للطلاب] تمت مزامنة الجدول:", res.responseText),
@@ -248,6 +261,23 @@
         <span>تفعيل الرصد التلقائي في آخر 5 دقائق من الحصة</span>
       </label>
 
+      <div style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;padding:10px 12px;margin-bottom:12px;">
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:bold;color:#0f766e;cursor:pointer;">
+          <input id="rc-tg-enabled-check" type="checkbox" ${s.tgEnabled ? "checked" : ""} />
+          <span>تفعيل إشعارات تليجرام الفورية (اختياري)</span>
+        </label>
+        <div id="rc-tg-fields" style="display:${s.tgEnabled ? "block" : "none"};margin-top:8px;">
+          <label style="display:block;font-size:12px;color:#334155;margin-bottom:4px;">
+            معرّف تليجرام الخاص بك (Chat ID):
+          </label>
+          <input id="rc-tg-chat-id" type="text" placeholder="مثال: 123456789" value="${s.tgChatId}"
+            style="width:100%;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;box-sizing:border-box;direction:ltr;text-align:left;" />
+          <div style="font-size:11px;color:#64748b;margin-top:4px;">
+            للحصول على المعرّف: أرسل أي رسالة إلى البوت <b>@userinfobot</b> في تليجرام وانسخ رقم Id، وتأكد من الضغط على /start في بوت الإشعارات.
+          </div>
+        </div>
+      </div>
+
       <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:12px;color:#334155;margin-bottom:14px;">
         <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;">
           <input id="rc-terms-check" type="checkbox" ${s.acceptedTerms ? "checked" : ""} style="margin-top:4px;" />
@@ -266,6 +296,12 @@
     overlay.appendChild(box);
     document.body.appendChild(overlay);
 
+    const tgCheck = box.querySelector("#rc-tg-enabled-check");
+    const tgFields = box.querySelector("#rc-tg-fields");
+    tgCheck.onchange = () => {
+      tgFields.style.display = tgCheck.checked ? "block" : "none";
+    };
+
     const closeBtn = box.querySelector("#rc-close-btn");
     if (closeBtn) closeBtn.onclick = () => overlay.remove();
 
@@ -273,6 +309,8 @@
       const dur = parseInt(box.querySelector("#rc-duration-input").value, 10);
       const accepted = box.querySelector("#rc-terms-check").checked;
       const enabled = box.querySelector("#rc-enabled-check").checked;
+      const tgEnabled = box.querySelector("#rc-tg-enabled-check").checked;
+      const tgChatId = box.querySelector("#rc-tg-chat-id").value.trim();
 
       if (!accepted) {
         alert("يرجى الموافقة على التعهد أولاً لتفعيل الأداة.");
@@ -282,10 +320,16 @@
         alert("يرجى إدخال زمن حصة صحيح بين 15 و 90 دقيقة.");
         return;
       }
+      if (tgEnabled && !/^-?\d+$/.test(tgChatId)) {
+        alert("يرجى إدخال معرّف تليجرام صحيح (أرقام فقط)، أو إلغاء تفعيل خيار الإشعارات.");
+        return;
+      }
 
       GM_setValue("rollcall_accepted_terms", true);
       GM_setValue("rollcall_period_duration", dur);
       GM_setValue("rollcall_enabled", enabled);
+      GM_setValue("rollcall_tg_enabled", tgEnabled);
+      GM_setValue("rollcall_tg_chat_id", tgEnabled ? tgChatId : "");
 
       overlay.remove();
       initializeRollCall();
@@ -308,7 +352,7 @@
     }
   }
 
-if (window.self !== window.top) return;
+  if (window.self !== window.top) return;
   function startSafe() {
     if (!document.body) {
       setTimeout(startSafe, 500);
