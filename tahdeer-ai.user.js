@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         أداة تحضير الدروس - منصة مدرستي
 // @namespace    https://althagafi993.github.io/tahdeerAi/
-// @version      17.5
+// @version      17.6
 // @description  تحضير الدروس والطلاب في منصة مدرستي: تحضير دفعي، تعديل وحذف الدرس، وتنبيهات الحصص.
 // @author       عبد الرحمن الثقفي
 // @match        https://althagafi993.github.io/tahdeerAi/*
@@ -13,7 +13,11 @@
 // @downloadURL  https://althagafi993.github.io/tahdeerAi/tahdeer-ai.user.js
 // @run-at       document-start
 // @allFrames    true
-// @grant        none
+// @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @connect      rollcall.althagafi993.workers.dev
+// @require      https://raw.githubusercontent.com/althagafi993/tahdeerAi/refs/heads/main/attendance-auto.js
 // ==/UserScript==
 
 (function () {
