@@ -308,5 +308,17 @@
     }
   }
 
-  setTimeout(initializeRollCall, 1800);
+if (window.self !== window.top) return;
+  function startSafe() {
+    if (!document.body) {
+      setTimeout(startSafe, 500);
+      return;
+    }
+    initializeRollCall();
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => setTimeout(startSafe, 1000));
+  } else {
+    setTimeout(startSafe, 1000);
+  }
 })();
