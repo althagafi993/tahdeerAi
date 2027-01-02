@@ -266,15 +266,34 @@
           <input id="rc-tg-enabled-check" type="checkbox" ${s.tgEnabled ? "checked" : ""} />
           <span>تفعيل إشعارات تليجرام الفورية (اختياري)</span>
         </label>
-        <div id="rc-tg-fields" style="display:${s.tgEnabled ? "block" : "none"};margin-top:8px;">
-          <label style="display:block;font-size:12px;color:#334155;margin-bottom:4px;">
+        <div id="rc-tg-fields" style="display:${s.tgEnabled ? "block" : "none"};margin-top:10px;border-top:1px dashed #5eead4;padding-top:10px;">
+          <div style="font-size:12px;color:#0f172a;margin-bottom:10px;line-height:1.8;">
+            <strong style="color:#0f766e;display:block;margin-bottom:4px;">خطوات تفعيل الإشعارات (لمرة واحدة فقط):</strong>
+            <ol style="margin:0;padding-right:18px;font-size:12px;color:#334155;">
+              <li style="margin-bottom:4px;">
+                افتح بوت الإشعارات
+                <a href="https://t.me/RollCall993bot" target="_blank" rel="noopener noreferrer"
+                  style="color:#0f766e;font-weight:bold;text-decoration:underline;direction:ltr;display:inline-block;">
+                  @RollCall993bot
+                </a>
+                في تليجرام واضغط على زر <b>بدء (Start)</b>.
+              </li>
+              <li style="margin-bottom:4px;">
+                افتح البوت
+                <a href="https://t.me/userinfobot" target="_blank" rel="noopener noreferrer"
+                  style="color:#0f766e;font-weight:bold;text-decoration:underline;direction:ltr;display:inline-block;">
+                  @userinfobot
+                </a>
+                وأرسل له أي رسالة، ثم انسخ الرقم الذي يظهر بجانب <b>Id</b>.
+              </li>
+              <li>الصق الرقم في الحقل التالي ثم اضغط «حفظ واعتماد الإعدادات».</li>
+            </ol>
+          </div>
+          <label style="display:block;font-size:12px;font-weight:bold;color:#334155;margin-bottom:4px;">
             معرّف تليجرام الخاص بك (Chat ID):
           </label>
           <input id="rc-tg-chat-id" type="text" placeholder="مثال: 123456789" value="${s.tgChatId}"
             style="width:100%;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;box-sizing:border-box;direction:ltr;text-align:left;" />
-          <div style="font-size:11px;color:#64748b;margin-top:4px;">
-            للحصول على المعرّف: أرسل أي رسالة إلى البوت <b>@userinfobot</b> في تليجرام وانسخ رقم Id، وتأكد من الضغط على /start في بوت الإشعارات.
-          </div>
         </div>
       </div>
 
